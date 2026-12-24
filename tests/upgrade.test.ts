@@ -1,4 +1,5 @@
 // A database from before there were events must keep everything, inside a first event.
+import type { User } from '../shared/types.js';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, expect, it } from 'vitest';
@@ -38,7 +39,7 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   await db.closePool();
   await db.prepareDatabase(); // the next start of the server changes nothing
 
-  const list = await events.list();
+  const list = await events.list({ id: '', role: 'Owner' } as User);
   expect(list).toEqual([expect.objectContaining({ name: 'Test event', place: 'Loyadham', startDate: '2026-01-10', rooms: 2, bookings: 1, staying: 1, people: 1 })]);
   const { id } = list[0];
   expect((await events.settings(id)).roomTypes).toEqual(['Tent']);

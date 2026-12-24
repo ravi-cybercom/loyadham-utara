@@ -331,6 +331,21 @@ export function checkUser(body: Body, existing?: UserFields): UserFields {
   };
 }
 
+export interface Place { id: string; role: 'Editor' | 'Viewer'; permissions: Permissions }
+
+/** The events someone is in, with a role and pages for each. Nothing sent means nothing changes. */
+export function checkPlaces(value: unknown): Place[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 500) throw bad('Please choose the events again');
+  const places = value.map((p: Body): Place => {
+    const id = text(p?.id, 36);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw bad('Please choose the events again');
+    const sent = (p.permissions ?? {}) as Partial<Permissions>;
+    return { id, role: oneOf(p.role, ['Editor', 'Viewer'], 'Role', 'Viewer'), permissions: permissionSet(PERMISSIONS.map(x => x.key).filter(k => sent[k] === true)) };
+  });
+  return [...new Map(places.map(p => [p.id, p])).values()];
+}
+
 export function checkEmail(value: unknown): string {
   const email = text(value, 254).toLowerCase();
   if (!isEmail(email)) throw bad('Please enter a valid email address');

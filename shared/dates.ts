@@ -35,3 +35,15 @@ export function showDay(date: string | null | undefined): string {
   if (!date) return '–';
   return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
+
+/** 22 Nov 2026 to 1 Jan 2027, or 2 to 7 Feb 2027 */
+export function showDays(from: string, to: string): string {
+  const year = (d: string) => d.slice(0, 4);
+  const end = `${showDay(to)} ${year(to)}`;
+  if (from === to) return end;
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${showDay(from).split(' ')[0]} to ${end}`;
+  return year(from) === year(to) ? `${showDay(from)} to ${end}` : `${showDay(from)} ${year(from)} to ${end}`;
+}
+
+/** The year only when it isn't this one: 24 Dec, or 1 Jan 2027 */
+export const showNear = (date: string) => (date.slice(0, 4) === today().slice(0, 4) ? showDay(date) : `${showDay(date)} ${date.slice(0, 4)}`);

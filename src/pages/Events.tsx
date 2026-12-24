@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarPlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ROUTES } from '../../shared/access';
 import { eventState, type EventState } from '../../shared/rules';
 import type { EventDetails, EventInfo } from '../../shared/types';
-import { EventFacts, StateChip } from '../components/events';
+import { DateTile, EventFacts, StateChip } from '../components/events';
+import { DateField } from '../components/fields';
 import { toast } from '../components/toast';
 import { Button, Chip, Dialog, Empty, IconButton, Loaded, Notice, PageHead, TextArea, TextField, useAction } from '../components/ui';
 import { api, refreshMe } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
-import { useSession } from '../lib/session';
+import { useCan, useSession } from '../lib/session';
 
 const GROUPS: [EventState, string][] = [['current', 'Running now'], ['upcoming', 'Upcoming'], ['past', 'Past']];
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -16,6 +18,7 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 export default function Events() {
   const state = useApi<EventDetails[]>('/api/events');
   const { eventId, openEvent } = useSession();
+  const owner = useCan(ROUTES['POST /api/events']);
   const navigate = useNavigate();
   const [editing, setEditing] = useState<EventDetails | 'new' | null>(null);
   const [deleting, setDeleting] = useState<EventDetails | null>(null);
@@ -23,8 +26,8 @@ export default function Events() {
 
   return (
     <>
-      <PageHead title="Events" note="Each event has its own rooms, guests, staff, services, reports and settings">
-        <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add event</Button>
+      <PageHead title="Events" note={owner ? 'Each event has its own rooms, guests, staff, services, reports and settings' : 'The events you’re in'}>
+        {owner && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add event</Button>}
       </PageHead>
       <Loaded state={state}>{events => !events.length
         ? <div className="card"><Empty icon={CalendarPlus} title="Add your first event">Give it a name and a place, then add its rooms and people.</Empty></div>
@@ -36,24 +39,31 @@ export default function Events() {
               return (
                 <section key={key}>
                   <h2 className="mb-3 text-[21px]">{title} <span className="font-normal text-muted">{list.length}</span></h2>
-                  <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
                     {list.map(e => (
-                      <li key={e.id} className={`card flex flex-col gap-3 p-5 ${e.id === eventId ? '!border-(--accent)' : ''}`}>
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="min-w-0 text-[19px] [overflow-wrap:anywhere]">{e.name}</h3>
+                      <li key={e.id} className={`card flex flex-col gap-4 p-5 ${e.id === eventId ? '!border-(--accent)' : ''}`}>
+                        <div className="flex items-start gap-3">
+                          <DateTile date={e.startDate} on={e.id === eventId} />
+                          <div className="min-w-0 flex-1">
+                            <h3 className="mb-1.5 text-[19px] [overflow-wrap:anywhere]">{e.name}</h3>
+                            <EventFacts event={e} />
+                          </div>
                           {e.id === eventId ? <Chip tone="accent">Open</Chip> : <StateChip event={e} />}
                         </div>
-                        <EventFacts event={e} />
-                        <p className="text-[14px] text-muted">
-                          {[many(e.rooms, 'room'), many(e.bookings, 'booking'), `${e.staying} staying`, many(e.people, 'user')].join(', ')}
-                        </p>
+                        <dl className="grid grid-cols-4 gap-1 rounded-[12px] border border-line px-1 py-2.5 text-center">
+                          {([['Rooms', e.rooms], ['Bookings', e.bookings], ['Staying', e.staying], ['Users', e.people]] as const).map(([label, n]) => (
+                            <div key={label} className="flex min-w-0 flex-col-reverse"><dt className="text-[12px] text-muted">{label}</dt><dd className="text-[18px] leading-tight font-semibold">{n}</dd></div>
+                          ))}
+                        </dl>
                         {e.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{e.notes}</p>}
-                        <div className="mt-auto flex items-center justify-between gap-2">
-                          <Button small onClick={() => open(e)} >{e.id === eventId ? 'Go to Today' : 'Open event'}<span className="sr-only">: {e.name}</span></Button>
-                          <div className="-mr-2 flex">
-                            <IconButton icon={Pencil} label={`Edit ${e.name}`} onClick={() => setEditing(e)} />
-                            <IconButton icon={Trash2} label={`Delete ${e.name}`} onClick={() => setDeleting(e)} />
-                          </div>
+                        <div className="mt-auto flex min-h-11 items-center justify-between gap-2">
+                          <Button small onClick={() => open(e)}>{e.id === eventId ? 'Go to Today' : 'Open event'}<span className="sr-only">: {e.name}</span></Button>
+                          {owner && (
+                            <div className="-mr-2 flex">
+                              <IconButton icon={Pencil} label={`Edit ${e.name}`} onClick={() => setEditing(e)} />
+                              <IconButton icon={Trash2} label={`Delete ${e.name}`} onClick={() => setDeleting(e)} />
+                            </div>
+                          )}
                         </div>
                       </li>
                     ))}
@@ -99,8 +109,8 @@ function EventDialog({ event, onClose }: { event?: EventDetails; onClose: () => 
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <TextField label="Event name" wide required maxLength={100} value={form.name} onChange={e => set({ name: e.target.value })} />
         <TextField label="Place" wide required maxLength={100} value={form.place} onChange={e => set({ place: e.target.value })} />
-        <TextField label="First day" type="date" required value={form.startDate} onChange={e => set({ startDate: e.target.value })} />
-        <TextField label="Last day" type="date" required min={form.startDate} value={form.endDate} onChange={e => set({ endDate: e.target.value })} />
+        <DateField label="First day" required value={form.startDate} onChange={v => set({ startDate: v })} />
+        <DateField label="Last day" required min={form.startDate} value={form.endDate} onChange={v => set({ endDate: v })} />
         <TextArea label="Notes (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
     </Dialog>

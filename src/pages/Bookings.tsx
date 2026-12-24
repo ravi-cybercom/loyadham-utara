@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarCheck, Check, Search, Users } from 'lucide-react';
+import { CalendarCheck, Check, Users } from 'lucide-react';
 import { today } from '../../shared/dates';
 import { AGES, dueState, GENDERS } from '../../shared/rules';
 import type { Booking, RoomWithCounts } from '../../shared/types';
 import { GuestRow, MoveDialog, RoomPicker, useForceable, type Move } from '../components/bookings';
+import { DateField, SearchBox, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Bedding, Button, Empty, Loaded, NO_EXTRAS, Notice, PageHead, Segments, SelectField, TextArea, TextField } from '../components/ui';
+import { Bedding, Button, Empty, Loaded, NO_EXTRAS, Notice, PageHead, Segments, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -63,14 +64,14 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
           <label htmlFor="guest-name" className="mb-1 block text-[14px] font-semibold">Guest’s name</label>
           <input id="guest-name" className="input" required maxLength={100} autoComplete="off" value={form.guestName} onChange={e => set({ guestName: e.target.value })} />
         </div>
-        <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={e => set({ gender: e.target.value })} />
-        <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={e => set({ ageCategory: e.target.value })} />
+        <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => set({ gender: v })} />
+        <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
         <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
         <TextField label="Phone" type="tel" inputMode="tel" maxLength={20} value={form.contact} onChange={e => set({ contact: e.target.value })} />
         {walkIn
-          ? <TextField label="Check-in date" type="date" required max={today()} value={form.checkIn} onChange={e => set({ checkIn: e.target.value })} />
-          : <TextField label="Arrives on" type="date" required min={today()} value={form.estCheckIn} onChange={e => set({ estCheckIn: e.target.value })} />}
-        <TextField label="Leaves on" type="date" min={arrival || today()} value={form.estCheckOut} onChange={e => set({ estCheckOut: e.target.value })} />
+          ? <DateField label="Check-in date" required max={today()} value={form.checkIn} onChange={v => set({ checkIn: v })} />
+          : <DateField label="Arrives on" required min={today()} value={form.estCheckIn} onChange={v => set({ estCheckIn: v })} />}
+        <DateField label="Leaves on" min={arrival || today()} value={form.estCheckOut} onChange={v => set({ estCheckOut: v })} />
         {walkIn && <Bedding value={form} onChange={extras => set(extras)} />}
         <TextArea label="Notes (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
@@ -98,10 +99,7 @@ function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
     <section className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <h2 className="text-[21px]">{walkIn ? 'Guests staying' : 'Reservations'} <span className="font-normal text-muted">{list.length}</span></h2>
-        <div className="relative max-sm:w-full">
-          <Search size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" aria-hidden />
-          <input type="search" className="input !rounded-full !pl-10" aria-label="Find by name, room, city or phone" placeholder="Name, room, city or phone" value={q} onChange={e => setQ(e.target.value)} />
-        </div>
+        <SearchBox label="Name, room, city or phone" className="flex-1 basis-52 sm:max-w-72" value={q} onChange={setQ} />
       </div>
       {list.length ? <>
         <ul>{list.slice(0, limit).map(b => <GuestRow key={b.id} booking={b} room act={setMove} />)}</ul>

@@ -48,7 +48,7 @@ open('POST', '/api/auth/login', ({ body }) => login(body));
 route('GET /api/auth/me', ({ user }) => events.me(user));
 route('POST /api/auth/change-password', ({ user, body }) => changePassword(user, body));
 
-route('GET /api/events', () => events.list());
+route('GET /api/events', ({ user }) => events.list(user));
 route('POST /api/events', ({ user, body }) => events.create(user, body), 201);
 route('PUT /api/events/:id', ({ user, id, body }) => events.update(user, id, body));
 route('DELETE /api/events/:id', ({ user, id, body }) => events.remove(user, id, body));

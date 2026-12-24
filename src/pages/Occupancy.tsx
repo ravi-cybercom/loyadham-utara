@@ -1,11 +1,12 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BedDouble, Clock, DoorClosed, Plus, Search, TriangleAlert, Wrench } from 'lucide-react';
+import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { dueState, occupancyStatus } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import { beddingText, GuestRow, MoveDialog, type Move } from '../components/bookings';
-import { Button, Chip, Dialog, Empty, Filter, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
+import { Filter, Filters, SearchBox } from '../components/fields';
+import { Chip, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 
@@ -90,7 +91,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
 
   const count = (n: (r: RoomWithGuests) => number) => shown.reduce((sum, r) => sum + n(r), 0);
   const beds = count(r => (r.active ? r.capacity : 0));
-  const active = [f.q, dorm, type, f.status, city, f.gender].filter(Boolean).length + [f.closed, f.reserved, f.due].filter(Boolean).length;
+  const picked = [dorm, type, f.status, city, f.gender].filter(Boolean).length + [f.closed, f.reserved, f.due].filter(Boolean).length;
   const buildings = unique(shown.map(r => r.dormName || 'Other rooms'));
   const open = useCallback((id: string) => onOpen(id), [onOpen]);
 
@@ -103,24 +104,18 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
         <Stat label="Rooms shown" value={shown.length} note={`of ${rooms.length}`} />
       </div>
 
-      <div className="space-y-3">
-        <div className="relative">
-          <Search size={18} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-muted" aria-hidden />
-          <input type="search" className="input !rounded-full !pl-11" aria-label="Find a room or guest" placeholder="Find a room or guest" value={f.q} onChange={e => change({ q: e.target.value })} />
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      <div>
+        <SearchBox label="Find a room or guest" className="mb-3" value={f.q} onChange={q => change({ q })} />
+        <Filters count={picked} onClear={() => change({ ...NONE, q: f.q })} className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <Filter all="All buildings" value={dorm} options={lists.dorms} onChange={v => change({ dorm: v })} />
           <Filter all="All types" value={type} options={lists.types} onChange={v => change({ type: v })} />
           <Filter all="Any occupancy" value={f.status} options={['Vacant', 'Partial', 'Full', 'Overbooked']} onChange={v => change({ status: v })} />
           <Filter all="All cities" value={city} options={lists.cities} onChange={v => change({ city: v })} />
           <Filter all="Any gender" value={f.gender} options={['Male', 'Female', 'Other']} onChange={v => change({ gender: v })} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
           {([['due', 'Due today or late'], ['reserved', 'With reservations'], ['closed', 'Show closed rooms']] as const).map(([key, label]) => (
-            <button key={key} className="toggle-chip" aria-pressed={f[key]} onClick={() => change({ [key]: !f[key] })}>{label}</button>
+            <button key={key} className="toggle-chip max-sm:justify-center max-sm:!rounded-[11px] max-sm:!px-2" aria-pressed={f[key]} onClick={() => change({ [key]: !f[key] })}>{label}</button>
           ))}
-          {active > 0 && <Button small onClick={() => change(NONE)}>Clear {active} filter{active > 1 ? 's' : ''}</Button>}
-        </div>
+        </Filters>
       </div>
 
       {!shown.length && <div className="card"><Empty icon={BedDouble} title={rooms.length ? 'No room matches these filters' : 'No rooms yet'} /></div>}

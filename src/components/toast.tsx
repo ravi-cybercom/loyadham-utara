@@ -16,8 +16,8 @@ export function Toasts() {
   return (
     <div role="status" className="no-print pointer-events-none fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-6">
       {message && (
-        <div key={id} className="flex animate-[toast-in_.2s_ease-out] items-center gap-2 rounded-full bg-ink px-5 py-3 text-[15px] font-semibold text-page">
-          <CheckCircle2 size={18} aria-hidden />{message}
+        <div key={id} className="flex animate-[toast-in_.2s_ease-out] items-center gap-2 rounded-[22px] bg-ink px-5 py-3 text-[15px] font-semibold text-page">
+          <CheckCircle2 size={18} className="flex-none" aria-hidden />{message}
         </div>
       )}
     </div>

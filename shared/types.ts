@@ -1,5 +1,5 @@
 export type Role = 'Owner' | 'Editor' | 'Viewer';
-export type Permission = 'occupancy' | 'bookings' | 'services' | 'rooms' | 'history' | 'reports' | 'details';
+export type Permission = 'occupancy' | 'bookings' | 'services' | 'rooms' | 'history' | 'reports' | 'details' | 'events';
 export type Permissions = Record<Permission, boolean>;
 
 export type BookingStatus = 'Checked In' | 'Reserved' | 'Checked Out' | 'Cancelled';

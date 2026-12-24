@@ -1,6 +1,6 @@
 import {
   useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent,
-  type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes,
 } from 'react';
 import { AlertTriangle, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import type { BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
@@ -53,27 +53,6 @@ export const TextField = ({ label, hint, wide, ...rest }: Own & InputHTMLAttribu
 export const TextArea = ({ label, hint, wide, ...rest }: Own & TextareaHTMLAttributes<HTMLTextAreaElement>) => (
   <Field {...{ label, hint, wide }}>{id => <textarea id={id} className="input" rows={3} {...rest} />}</Field>
 );
-
-type Option = string | { value: string; label: string };
-const options = (list: readonly Option[]) => list.map(o => {
-  const { value, label } = typeof o === 'string' ? { value: o, label: o } : o;
-  return <option key={value} value={value}>{label}</option>;
-});
-
-export const SelectField = ({ label, hint, wide, options: list, ...rest }: Own & { options: readonly Option[] } & SelectHTMLAttributes<HTMLSelectElement>) => (
-  <Field {...{ label, hint, wide }}>{id => <select id={id} className="input" {...rest}>{options(list)}</select>}</Field>
-);
-
-/** A filter above a list: its first choice says what it filters. */
-export function Filter({ all, value, options: list, onChange }: { all: string; value: string; options: readonly Option[]; onChange: (v: string) => void }) {
-  return (
-    <select className="input !w-auto min-w-0 max-w-full max-sm:!w-full" aria-label={all} value={value} onChange={e => onChange(e.target.value)}
-      style={value ? { borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 600 } : undefined}>
-      <option value="">{all}</option>
-      {options(list)}
-    </select>
-  );
-}
 
 export function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
   return (

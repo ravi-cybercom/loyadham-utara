@@ -3,6 +3,7 @@
 // can't drift apart.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { permissionSet, ROUTES } from '../shared/access.js';
+import type { Permission } from '../shared/types.js';
 import { addDays, today } from '../shared/dates.js';
 import { HttpError } from '../shared/rules.js';
 
@@ -125,6 +126,7 @@ describe.each(backends)('%s', (name, make) => {
       'GET /api/maintenance': ['owner', 'editor', 'desk'],
       'GET /api/staff': ['owner', 'editor'],
       'GET /api/users': ['owner'],
+      'GET /api/events': ['owner', 'editor'],
       'GET /api/audit-logs': ['owner'],
       'GET /api/errorlogs': ['owner'],
       'GET /api/rooms': ['owner', 'editor', 'desk', 'viewer'],
@@ -309,7 +311,6 @@ describe.each(backends)('%s', (name, make) => {
       }
       for (const who of ['editor', 'desk', 'viewer'] as const) {
         expect((await api.call(who, 'POST', '/api/events', NEW)).status).toBe(403);
-        expect((await api.call(who, 'GET', '/api/events')).status).toBe(403);
         expect((await api.call(who, 'DELETE', `/api/events/${main}`, { name: 'Mahotsav 2026' })).status).toBe(403);
       }
     });
@@ -367,6 +368,29 @@ describe.each(backends)('%s', (name, make) => {
       await ok('owner', 'DELETE', `/api/users/${editor}`, undefined, other);
       expect((await api.call('editor', 'GET', '/api/dashboard', undefined, other)).status).toBe(403);
       expect((await api.call('editor', 'GET', '/api/dashboard')).status).toBe(200);
+    });
+
+    it('sets someone’s whole list of events at once', async () => {
+      const place = (id: string, role: string, ...on: Permission[]) => ({ id, role, permissions: permissionSet(on) });
+      const u = await ok('owner', 'POST', '/api/users', { email: 'many@example.org', name: 'Many', password: 'long enough', events: [place(main, 'Viewer', 'reports'), place(other, 'Editor', 'rooms', 'events')] });
+      const places = (a: { events: { id: string; role: string }[] }) => Object.fromEntries(a.events.map(e => [e.id, e.role]));
+      expect(places(u)).toEqual({ [main]: 'Viewer', [other]: 'Editor' });
+      // A change without the list leaves it alone; with it, a missing event is taken away
+      expect(places(await ok('owner', 'PUT', `/api/users/${u.id}`, { name: 'Many More', role: 'Viewer', events: [place(main, 'Editor', 'history')] }))).toEqual({ [main]: 'Editor' });
+      expect((await api.call('owner', 'PUT', `/api/users/${u.id}`, { events: [place(crypto.randomUUID(), 'Viewer')] })).body.code).toBe('NO_EVENT');
+      expect((await api.call('owner', 'PUT', `/api/users/${u.id}`, { events: [place('nonsense', 'Viewer')] })).status).toBe(400);
+      expect(places((await ok('owner', 'GET', '/api/users')).find((a: { id: string }) => a.id === u.id))).toEqual({ [main]: 'Editor' });
+      expect((await api.call('owner', 'PUT', `/api/users/${u.id}`, { events: [place(main, 'Owner')] })).status).toBe(400);
+      await ok('owner', 'DELETE', `/api/accounts/${u.id}`);
+    });
+
+    it('shows the Events page to those who have it, with their own events only', async () => {
+      const mine = await ok('editor', 'GET', '/api/events');
+      expect(mine.map((e: { id: string }) => e.id)).toContain(main);
+      expect(mine.map((e: { id: string }) => e.id)).not.toContain(other);
+      for (const [method, path] of [['POST', '/api/events'], ['PUT', `/api/events/${main}`], ['DELETE', `/api/events/${main}`]]) {
+        expect((await api.call('editor', method, path, { name: 'X' })).status, method).toBe(403);
+      }
     });
 
     it('lists past and running events for the Owner, and edits one', async () => {

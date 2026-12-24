@@ -3,8 +3,9 @@ import { BedDouble, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import type { RoomWithCounts, Settings } from '../../shared/types';
 import { bedsText } from '../components/bookings';
+import { Filter, SearchBox, SelectField, SuggestField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Button, Chip, Confirm, Dialog, Empty, Field, Filter, IconButton, Loaded, Notice, PageHead, SelectField, Switch, TextArea, TextField, useAction } from '../components/ui';
+import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -30,7 +31,7 @@ export default function Rooms() {
         {canEdit && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add room</Button>}
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-        <input type="search" className="input max-sm:col-span-2 sm:!w-56" aria-label="Room number" placeholder="Room number" value={q} onChange={e => setQ(e.target.value)} />
+        <SearchBox label="Room number" className="max-sm:col-span-2 sm:w-60" value={q} onChange={setQ} />
         <Filter all="All buildings" value={dorm} options={dorms} onChange={setDorm} />
         <Filter all="All types" value={type} options={types} onChange={setType} />
       </div>
@@ -101,11 +102,8 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
       {error && <Notice tone="red">{error}</Notice>}
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <TextField label="Room number" required maxLength={20} readOnly={!!room} value={form.number} onChange={e => set({ number: e.target.value })} hint={room && 'The number can’t change, as bookings use it'} />
-        <SelectField label="Type" options={types} value={form.type || types[0]} onChange={e => set({ type: e.target.value })} />
-        <Field label="Building" wide>{id => <>
-          <input id={id} className="input" list={`${id}-list`} maxLength={50} autoComplete="off" value={form.dormName} onChange={e => set({ dormName: e.target.value })} />
-          <datalist id={`${id}-list`}>{dorms.map(d => <option key={d} value={d} />)}</datalist>
-        </>}</Field>
+        <SelectField label="Type" options={types} value={form.type || types[0]} onChange={v => set({ type: v })} />
+        <SuggestField label="Building" wide maxLength={50} options={dorms} value={form.dormName} onChange={dormName => set({ dormName })} />
         <TextField label="Beds" type="number" inputMode="numeric" required min={1} max={500} value={form.capacity} onChange={e => set({ capacity: e.target.value })}
           hint={taken > Number(form.capacity) ? `${taken} beds are taken, so it will show as overbooked` : undefined} />
         <TextField label="Floor" type="number" inputMode="numeric" required min={-5} max={100} value={form.floor} onChange={e => set({ floor: e.target.value })} />

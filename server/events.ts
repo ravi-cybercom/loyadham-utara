@@ -1,7 +1,7 @@
 // Events, and who belongs to them.
 import { permissionSet } from '../shared/access.js';
 import {
-  checkEmail, checkEvent, checkPassword, checkUser, DEFAULT_SETTINGS, HttpError, sortEvents, type UserFields,
+  checkEmail, checkEvent, checkPassword, checkPlaces, checkUser, DEFAULT_SETTINGS, HttpError, sortEvents, type Place,
 } from '../shared/rules.js';
 import type { Account, EventDetails, EventInfo, Me, MyEvent, User } from '../shared/types.js';
 import { audit, getPool, tx, type Db, type Row } from './db.js';
@@ -41,14 +41,16 @@ export async function inEvent(user: User, event: string | undefined): Promise<Us
 }
 
 // ── The Events page ───────────────────────────────────────────────────────────
-export async function list(): Promise<EventDetails[]> {
+export async function list(user: User): Promise<EventDetails[]> {
+  const mine = (await me(user)).events;
+  if (user.role !== 'Owner' && !mine.some(e => e.permissions.events)) throw new HttpError(403, 'You don’t have permission to do that');
   const { rows } = await getPool().query(`
     SELECT e.*,
       (SELECT COUNT(*) FROM rooms r WHERE r.event_id = e.id)::int AS rooms,
       (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL)::int AS bookings,
       (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL AND b.status = 'Checked In')::int AS staying,
       (SELECT COUNT(*) FROM event_users m JOIN users u ON u.id = m.user_id WHERE m.event_id = e.id AND u.role <> 'Owner')::int AS people
-    FROM events e`);
+    FROM events e WHERE e.id = ANY($1)`, [mine.map(e => e.id)]);
   return sortEvents(rows.map(r => ({ ...toEvent(r), rooms: r.rooms, bookings: r.bookings, staying: r.staying, people: r.people })));
 }
 
@@ -111,34 +113,40 @@ async function account(db: Db, id: string): Promise<Account> {
   return toAccount(rows[0]);
 }
 
-/** Owners need no place in an event, because they have them all. */
-async function setPlace(db: Db, event: string, id: string, u: UserFields) {
-  if (u.role === 'Owner') return;
+async function setPlace(db: Db, user: string, p: Place) {
   await db.query(
     `INSERT INTO event_users (event_id, user_id, role, permissions) VALUES ($1,$2,$3,$4)
      ON CONFLICT (event_id, user_id) DO UPDATE SET role = $3, permissions = $4`,
-    [event, id, u.role, JSON.stringify(u.permissions)]);
+    [p.id, user, p.role, JSON.stringify(p.permissions)]);
 }
 
-const accountRole = (u: UserFields) => (u.role === 'Owner' ? 'Owner' : 'Viewer');
+/** Puts someone in exactly these events. Owners need no place, because they have every event. */
+async function setPlaces(db: Db, user: string, places: Place[]) {
+  await db.query('DELETE FROM event_users WHERE user_id = $1 AND event_id <> ALL($2)', [user, places.map(p => p.id)]);
+  for (const p of places) await setPlace(db, user, p);
+}
+
+const accountRole = (u: { role: string }) => (u.role === 'Owner' ? 'Owner' : 'Viewer');
 
 export async function addUser(user: User, event: string, body: Body): Promise<Account> {
   const email = checkEmail(body.email);
   const u = checkUser(body);
+  const places = checkPlaces(body.events) ?? [{ ...u, id: event, role: u.role as Place['role'] }];
   const hash = await hashPassword(checkPassword(body.password));
   return tx(async db => {
     const { rows } = await db.query(
       'INSERT INTO users (email, password_hash, name, role, force_change_pw) VALUES ($1,$2,$3,$4,$5) RETURNING id',
       [email, hash, u.name, accountRole(u), u.forceChangePw]);
-    await setPlace(db, event, rows[0].id, u);
+    if (u.role !== 'Owner') await setPlaces(db, rows[0].id, places);
     const created = await account(db, rows[0].id);
     await audit(db, event, user.email, 'create_user', 'users', created.id, null, created);
     return created;
   });
 }
 
-/** Changes someone's place in this event, or gives them one. The name and password are theirs everywhere. */
+/** Changes someone's events and roles: the whole list when it is sent, or else their place in this event. */
 export async function setUser(user: User, event: string, id: string, body: Body): Promise<Account> {
+  const places = checkPlaces(body.events);
   const hash = body.password ? await hashPassword(checkPassword(body.password)) : null;
   return tx(async db => {
     await db.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [id]);
@@ -154,9 +162,12 @@ export async function setUser(user: User, event: string, id: string, body: Body)
       `UPDATE users SET name=$1, role=$2, force_change_pw=$3, password_hash=COALESCE($4, password_hash),
          failed_attempts=0, locked_until=NULL, updated_at=NOW() WHERE id=$5`,
       [u.name, accountRole(u), u.forceChangePw, hash, id]);
-    await setPlace(db, event, id, u);
+    if (u.role !== 'Owner') {
+      if (places) await setPlaces(db, id, places);
+      else await setPlace(db, id, { ...u, id: event, role: u.role });
+    }
     const after = await account(db, id);
-    await audit(db, event, user.email, place || before.owner ? 'update_user' : 'add_user', 'users', id, before, after);
+    await audit(db, event, user.email, places || place || before.owner ? 'update_user' : 'add_user', 'users', id, before, after);
     return after;
   });
 }

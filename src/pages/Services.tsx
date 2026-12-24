@@ -4,9 +4,11 @@ import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
 import { PRIORITIES, TICKET_STATUSES } from '../../shared/rules';
 import type { RoomWithCounts, Settings, Ticket, TicketStatus } from '../../shared/types';
+import { DateField, SelectField } from '../components/fields';
+import { RoomPicker } from '../components/bookings';
 import { toast } from '../components/toast';
 import {
-  Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, PRIORITY_TONE, Segments, SelectField,
+  Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, PRIORITY_TONE, Segments,
   TextArea, TextField, TICKET_TONE, useAction,
 } from '../components/ui';
 import { api } from '../lib/api';
@@ -99,16 +101,15 @@ function TicketDialog({ ticket, onClose }: { ticket?: Ticket; onClose: () => voi
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy}>Save ticket</Button></>}>
       {error && <Notice tone="red">{error}</Notice>}
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-        <SelectField label="Room" required value={form.roomNo} onChange={e => set({ roomNo: e.target.value })}
-          options={[{ value: '', label: 'Choose a room' }, ...withOld(rooms.map(r => r.number), form.roomNo)]} />
-        <SelectField label="Kind" value={form.category || categories[0]} options={categories} onChange={e => set({ category: e.target.value })} />
+        <RoomPicker repairs rooms={rooms} value={form.roomNo} onChange={roomNo => set({ roomNo })} />
+        <SelectField label="Kind" value={form.category || categories[0]} options={categories} onChange={v => set({ category: v })} />
         <TextArea label="What’s wrong?" wide required maxLength={500} value={form.description} onChange={e => set({ description: e.target.value })} />
-        <SelectField label="Priority" options={PRIORITIES} value={form.priority} onChange={e => set({ priority: e.target.value })} hint="High and Critical mark the room" />
-        <SelectField label="Status" options={TICKET_STATUSES} value={form.status} onChange={e => set({ status: e.target.value })} />
+        <SelectField label="Priority" options={PRIORITIES} value={form.priority} onChange={v => set({ priority: v })} hint="High and Critical mark the room" />
+        <SelectField label="Status" options={TICKET_STATUSES} value={form.status} onChange={v => set({ status: v })} />
         <TextField label="Reported by" maxLength={100} value={form.reportedBy} onChange={e => set({ reportedBy: e.target.value })} hint={ticket ? undefined : 'Your email if left empty'} />
         <TextField label="Assigned to" maxLength={100} value={form.assignedTo} onChange={e => set({ assignedTo: e.target.value })} />
-        <TextField label="Work started" type="date" value={form.startDate} onChange={e => set({ startDate: e.target.value })} />
-        <TextField label="Work finished" type="date" min={form.startDate} value={form.endDate} onChange={e => set({ endDate: e.target.value })} />
+        <DateField label="Work started" value={form.startDate} onChange={v => set({ startDate: v })} />
+        <DateField label="Work finished" min={form.startDate} value={form.endDate} onChange={v => set({ endDate: v })} />
         <TextArea label="Comments" wide rows={2} maxLength={1000} value={form.comments} onChange={e => set({ comments: e.target.value })} />
       </div>
     </Dialog>
