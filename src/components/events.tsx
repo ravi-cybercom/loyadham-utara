@@ -1,5 +1,6 @@
 // Showing and switching events.
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { CalendarDays, Check, ChevronsUpDown, MapPin, Settings2 } from 'lucide-react';
 import { showDate } from '../../shared/dates';
@@ -38,18 +39,17 @@ export function EventSwitcher() {
   if (events.length < 2 && !owner) return <div className="flex min-w-0 items-center py-1">{name}</div>;
 
   return <>
-    <button className="-ml-2 flex min-h-11 min-w-0 items-center gap-2 rounded-[11px] px-2 hover:bg-sunken" onClick={() => setOpen(true)}
-      aria-label={`${event.name}, ${event.place}. Change event`} aria-haspopup="dialog">
-      {name}<ChevronsUpDown size={16} className="flex-none text-muted" aria-hidden />
+    <button className="-ml-2 flex min-h-11 min-w-0 items-center gap-2 rounded-[11px] px-2 hover:bg-sunken" onClick={() => setOpen(true)} aria-haspopup="dialog">
+      {name}<span className="sr-only">Change event</span><ChevronsUpDown size={16} className="flex-none text-muted" aria-hidden />
     </button>
-    {open && (
+    {open && createPortal(
       <Dialog title="Change event" note="Every page shows the event you choose" onClose={() => setOpen(false)}
         footer={owner && <Link to="/events" className="btn btn-quiet" onClick={() => setOpen(false)}><Settings2 size={17} aria-hidden />Manage events</Link>}>
         <ul className="-mx-2 space-y-1">
           {sortEvents(events).map(e => (
             <li key={e.id}>
               <button aria-current={e.id === event.id || undefined}
-                className={`flex w-full items-center gap-3 rounded-[11px] px-3 py-2.5 text-left ${e.id === event.id ? 'bg-accent-soft' : 'hover:bg-sunken'}`}
+                className={`flex w-full items-center gap-3 rounded-[11px] px-3 py-2.5 text-left ${e.id === event.id ? 'ring-1 ring-(--accent)' : 'hover:bg-sunken'}`}
                 onClick={() => {
                   setOpen(false);
                   if (e.id === event.id) return;
@@ -65,8 +65,7 @@ export function EventSwitcher() {
             </li>
           ))}
         </ul>
-      </Dialog>
-    )}
+      </Dialog>, document.body)}
   </>;
 }
 

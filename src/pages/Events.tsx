@@ -49,7 +49,7 @@ export default function Events() {
                         </p>
                         {e.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{e.notes}</p>}
                         <div className="mt-auto flex items-center justify-between gap-2">
-                          <Button small onClick={() => open(e)} aria-label={`Open ${e.name}`}>{e.id === eventId ? 'Go to Today' : 'Open event'}</Button>
+                          <Button small onClick={() => open(e)} >{e.id === eventId ? 'Go to Today' : 'Open event'}<span className="sr-only">: {e.name}</span></Button>
                           <div className="-mr-2 flex">
                             <IconButton icon={Pencil} label={`Edit ${e.name}`} onClick={() => setEditing(e)} />
                             <IconButton icon={Trash2} label={`Delete ${e.name}`} onClick={() => setDeleting(e)} />
