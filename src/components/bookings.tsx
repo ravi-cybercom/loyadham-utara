@@ -96,7 +96,7 @@ export function GuestRow({ booking: b, room, act, children }: { booking: Booking
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3 last:border-0">
       {room && <span className="grid min-h-11 w-16 flex-none place-items-center rounded-[11px] bg-sunken px-1 text-center text-[14px] leading-tight font-semibold [overflow-wrap:anywhere]"><span className="sr-only">Room</span>{b.roomNo}</span>}
-      <div className="min-w-0 flex-1 basis-44">
+      <div className="min-w-0 flex-1 basis-40">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-semibold [overflow-wrap:anywhere]">{b.guestName}</span>
           {b.status === 'Reserved' && !room && <Chip tone="blue">Reserved</Chip>}
@@ -152,7 +152,7 @@ export function RoomPicker({ rooms, value, onChange, repairs }: { rooms: RoomWit
         <div>
           <input ref={input} id={id} className="input" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
             aria-activedescendant={open && found[at] ? `${id}-${at}` : undefined} autoComplete="off" required
-            placeholder="Room number or building" value={text ?? (picked ? `${picked.number}, ${picked.dormName || picked.type}` : value)}
+            placeholder={repairs ? 'Choose a room' : 'Room number or building'} value={text ?? (picked ? `${picked.number}, ${picked.dormName || picked.type}` : value)}
             onFocus={e => { setText(''); setAt(0); e.target.select(); }}
             onBlur={() => setText(null)}
             onChange={e => { setText(e.target.value); setAt(0); }}

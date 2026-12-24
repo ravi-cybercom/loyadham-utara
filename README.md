@@ -7,7 +7,8 @@ Rooms and guests for the Loyadham Mahotsav: who is staying where, who arrives an
 Everything belongs to one event: rooms, guests, bookings, services, staff, history, reports and settings. The name at the top of each page shows the open event, and a press changes it.
 
 - **Owners** are the admins. They see every event, past and coming, and add, edit or delete them on the **Events** page.
-- **Editors and Viewers** see only the events an Owner added them to, on the **Users** page, with a role and pages of their own in each.
+- **Editors and Viewers** see only the events an Owner ticked for them on the **Users** page, with a role and pages of their own in each. With the **Events** page they can also see a list of their own events.
+- Anyone with two or more events gets a button to change event at the top of every page.
 
 ## Two ways to run it
 

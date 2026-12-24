@@ -50,7 +50,7 @@ export default function Events() {
                           </div>
                           {e.id === eventId ? <Chip tone="accent">Open</Chip> : <StateChip event={e} />}
                         </div>
-                        <dl className="grid grid-cols-4 gap-1 rounded-[12px] bg-sunken px-1 py-2.5 text-center">
+                        <dl className="grid grid-cols-4 gap-1 rounded-[12px] border border-line px-1 py-2.5 text-center">
                           {([['Rooms', e.rooms], ['Bookings', e.bookings], ['Staying', e.staying], ['Users', e.people]] as const).map(([label, n]) => (
                             <div key={label} className="flex min-w-0 flex-col-reverse"><dt className="text-[12px] text-muted">{label}</dt><dd className="text-[18px] leading-tight font-semibold">{n}</dd></div>
                           ))}

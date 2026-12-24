@@ -99,7 +99,7 @@ function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
     <section className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <h2 className="text-[21px]">{walkIn ? 'Guests staying' : 'Reservations'} <span className="font-normal text-muted">{list.length}</span></h2>
-        <SearchBox label="Name, room, city or phone" className="w-full sm:max-w-72" value={q} onChange={setQ} />
+        <SearchBox label="Name, room, city or phone" className="flex-1 basis-52 sm:max-w-72" value={q} onChange={setQ} />
       </div>
       {list.length ? <>
         <ul>{list.slice(0, limit).map(b => <GuestRow key={b.id} booking={b} room act={setMove} />)}</ul>

@@ -72,6 +72,7 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
     expect(box.y + box.height).toBeLessThanOrEqual(size.height);
     const { violations } = await new AxeBuilder({ page }).include('.drop').analyze();
     expect.soft(violations.map(v => `${v.id}: ${v.nodes[0].target.join(' ')}`), name).toEqual([]);
+    expect(await page.locator('.drop').evaluate((el, scrolls) => scrolls || el.scrollHeight <= el.clientHeight + 1, name !== 'calendar'), `${name} is cut off`).toBe(true);
     await page.screenshot({ path: `screens/${info.project.name}/panel-${name}.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
     await page.keyboard.press('Escape');
     await expect(what).toHaveCount(0);

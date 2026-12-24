@@ -176,8 +176,8 @@ test('makes an event, keeps its data apart, and deletes it', async ({ page }) =>
   await dialog(page).getByLabel('First day', { exact: true }).fill('10/02/2027');
   // The last day from the calendar, which opens on the first day it may be
   await dialog(page).getByRole('button', { name: 'Open the calendar for Last day' }).click();
-  await expect(page.getByRole('button', { name: '9 February 2027' })).toBeDisabled();
-  await page.getByRole('button', { name: '14 February 2027' }).click();
+  await expect(page.getByRole('button', { name: '9 February 2027', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '14 February 2027', exact: true }).click();
   await expect(dialog(page).getByLabel('Last day', { exact: true })).toHaveValue('14/02/2027');
   await dialog(page).getByRole('button', { name: 'Add event' }).click();
 
@@ -218,7 +218,7 @@ test('gives someone a role in one event only', async ({ page }) => {
   await signInAs(page, 'Test Owner');
   await changeEvent(page, 'Youth shibir');
   await open(page, '/users', 'Users');
-  await page.getByRole('button', { name: 'Add to this event: Test Viewer' }).click();
+  await page.getByRole('button', { name: /^Add to this event.*Test Viewer/ }).click();
   await expect(dialog(page).getByRole('checkbox', { name: 'Test event' })).toBeChecked();
   const rights = dialog(page).getByRole('group', { name: 'Rights in Youth shibir' });
   await choose(rights, 'Role', 'Editor');
@@ -309,7 +309,7 @@ test('works from the keyboard', async ({ page, isMobile }) => {
   await page.keyboard.type('05032027');
   await expect(day).toHaveValue('05/03/2027');
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('button', { name: '5 March 2027' })).toBeFocused();
+  await expect(page.getByRole('button', { name: '5 March 2027', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   await expect(day).toHaveValue('06/03/2027');

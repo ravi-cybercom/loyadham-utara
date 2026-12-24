@@ -28,9 +28,17 @@ export function Drop({ anchor, list, children, className = '', ...rest }: DropPr
       const below = window.innerHeight - a.bottom - 14;
       const above = a.top - 14;
       const up = el.offsetHeight > below && above > below;
-      el.style.maxHeight = `${Math.min(list ? 320 : 640, up ? above : below)}px`;
-      el.style.top = `${up ? a.top - el.offsetHeight - 6 : a.bottom + 6}px`;
-      el.style.left = `${Math.max(8, Math.min(a.left, width - el.offsetWidth - 8))}px`;
+      const inside = (at: number, size: number, room: number) => `${Math.max(8, Math.min(at, room - size - 8))}px`;
+      if (list || el.offsetHeight <= Math.max(above, below)) {
+        el.style.maxHeight = `${Math.min(list ? 320 : 640, up ? above : below)}px`;
+        el.style.top = `${up ? a.top - el.offsetHeight - 6 : a.bottom + 6}px`;
+        el.style.left = inside(a.left, el.offsetWidth, width);
+      } else {
+        // Too tall for either side: beside the field, or over it, but all of it in view
+        el.style.maxHeight = `${window.innerHeight - 16}px`;
+        el.style.top = inside(a.top, el.offsetHeight, window.innerHeight);
+        el.style.left = inside(a.right + 6 + el.offsetWidth < width ? a.right + 6 : a.left, el.offsetWidth, width);
+      }
     };
     place();
     const watch = new ResizeObserver(place);
