@@ -1,0 +1,75 @@
+name: Test
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: utara_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres@localhost:5432/utara_test
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [computer, phone, real server]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: utara_site
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx vite build --outDir dist-server-site
+        env:
+          VITE_API_URL: http://localhost:3001
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npm run test:browser -- --project "${{ matrix.project }}"
+        env:
+          DATABASE_URL: postgres://postgres@localhost:5432/utara_site
+          JWT_SECRET: only-for-this-test-run-0123456789abcdef
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens ${{ matrix.project }}
+          path: |
+            screens
+            playwright-report
+          retention-days: 7
+          if-no-files-found: ignore

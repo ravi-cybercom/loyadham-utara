@@ -1,0 +1,117 @@
+import { useMemo, useState } from 'react';
+import { BedDouble, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ROUTES } from '../../shared/access';
+import type { RoomWithCounts, Settings } from '../../shared/types';
+import { bedsText } from '../components/bookings';
+import { toast } from '../components/toast';
+import { Button, Chip, Confirm, Dialog, Empty, Field, Filter, IconButton, Loaded, Notice, PageHead, SelectField, Switch, TextArea, TextField, useAction } from '../components/ui';
+import { api } from '../lib/api';
+import { refresh, useApi } from '../lib/data';
+import { useCan } from '../lib/session';
+
+const unique = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+export default function Rooms() {
+  const state = useApi<RoomWithCounts[]>('/api/rooms');
+  const canEdit = useCan(ROUTES['POST /api/rooms']);
+  const [q, setQ] = useState('');
+  const [dorm, setDorm] = useState('');
+  const [type, setType] = useState('');
+  const [editing, setEditing] = useState<RoomWithCounts | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<RoomWithCounts | null>(null);
+  const rooms = useMemo(() => state.data ?? [], [state.data]);
+  const dorms = useMemo(() => unique(rooms.map(r => r.dormName)), [rooms]);
+  const types = useMemo(() => unique(rooms.map(r => r.type)), [rooms]);
+  const shown = rooms.filter(r => (!dorm || r.dormName === dorm) && (!type || r.type === type) && r.number.toLowerCase().includes(q.trim().toLowerCase()));
+
+  return (
+    <>
+      <PageHead title="Rooms" note={state.data && `${rooms.length} rooms, ${rooms.reduce((n, r) => n + r.capacity, 0)} beds`}>
+        {canEdit && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add room</Button>}
+      </PageHead>
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <input type="search" className="input max-sm:col-span-2 sm:!w-56" aria-label="Room number" placeholder="Room number" value={q} onChange={e => setQ(e.target.value)} />
+        <Filter all="All buildings" value={dorm} options={dorms} onChange={setDorm} />
+        <Filter all="All types" value={type} options={types} onChange={setType} />
+      </div>
+      <Loaded state={state}>{() => (
+        <div className="card overflow-hidden">
+          {shown.length ? (
+            <table className="table table-cards">
+              <thead><tr><th>Room</th><th>Building</th><th>Type</th><th className="num">Floor</th><th className="num">Beds</th><th>Now</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+              <tbody>
+                {shown.map(r => {
+                  const beds = bedsText(r);
+                  return (
+                    <tr key={r.id}>
+                      <td className="lead font-semibold">{r.number}</td>
+                      <td data-label="Building">{r.dormName || '–'}</td>
+                      <td data-label="Type">{r.type}</td>
+                      <td data-label="Floor" className="num">{r.floor}</td>
+                      <td data-label="Beds" className="num">{r.capacity}</td>
+                      <td data-label="Now"><Chip tone={beds.tone}>{beds.text}</Chip></td>
+                      {canEdit && (
+                        <td className="actions">
+                          <IconButton icon={Pencil} label={`Edit room ${r.number}`} onClick={() => setEditing(r)} />
+                          <IconButton icon={Trash2} label={`Delete room ${r.number}`} onClick={() => setDeleting(r)} />
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : <Empty icon={BedDouble} title={rooms.length ? 'No room matches' : 'No rooms yet'}>{!rooms.length && canEdit && 'Add your first room to start taking guests.'}</Empty>}
+        </div>
+      )}</Loaded>
+      {editing && <RoomDialog room={editing === 'new' ? undefined : editing} dorms={dorms} onClose={() => setEditing(null)} />}
+      {deleting && (
+        <Confirm title={`Delete room ${deleting.number}?`} action="Delete room" look="danger" onClose={() => setDeleting(null)} onConfirm={async () => {
+          await api('DELETE', `/api/rooms/${deleting.id}`);
+          refresh();
+          toast(`Room ${deleting.number} is deleted`);
+        }}>Past stays in this room stay in History. To stop using it for a while, close it instead.</Confirm>
+      )}
+    </>
+  );
+}
+
+function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: string[]; onClose: () => void }) {
+  const settings = useApi<Settings>('/api/settings').data;
+  const [form, setForm] = useState({
+    number: room?.number ?? '', dormName: room?.dormName ?? '', type: room?.type ?? '', floor: String(room?.floor ?? 1),
+    capacity: String(room?.capacity ?? 4), active: room?.active ?? true, description: room?.description ?? '',
+  });
+  const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
+  const { busy, error, run } = useAction();
+  const known = settings?.roomTypes ?? [];
+  const types = form.type && !known.includes(form.type) ? [form.type, ...known] : known;
+  const taken = room ? room.checkedIn + room.reserved : 0;
+
+  return (
+    <Dialog title={room ? `Edit room ${room.number}` : 'Add a room'} onClose={onClose}
+      onSubmit={() => run(async () => {
+        const body = { ...form, type: form.type || types[0], floor: Number(form.floor), capacity: Number(form.capacity) };
+        await (room ? api('PUT', `/api/rooms/${room.id}`, body) : api('POST', '/api/rooms', body));
+        refresh();
+        toast(room ? `Room ${form.number} is updated` : `Room ${form.number} is added`);
+        onClose();
+      })}
+      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy}>Save room</Button></>}>
+      {error && <Notice tone="red">{error}</Notice>}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+        <TextField label="Room number" required maxLength={20} readOnly={!!room} value={form.number} onChange={e => set({ number: e.target.value })} hint={room && 'The number can’t change, as bookings use it'} />
+        <SelectField label="Type" options={types} value={form.type || types[0]} onChange={e => set({ type: e.target.value })} />
+        <Field label="Building" wide>{id => <>
+          <input id={id} className="input" list={`${id}-list`} maxLength={50} autoComplete="off" value={form.dormName} onChange={e => set({ dormName: e.target.value })} />
+          <datalist id={`${id}-list`}>{dorms.map(d => <option key={d} value={d} />)}</datalist>
+        </>}</Field>
+        <TextField label="Beds" type="number" inputMode="numeric" required min={1} max={500} value={form.capacity} onChange={e => set({ capacity: e.target.value })}
+          hint={taken > Number(form.capacity) ? `${taken} beds are taken, so it will show as overbooked` : undefined} />
+        <TextField label="Floor" type="number" inputMode="numeric" required min={-5} max={100} value={form.floor} onChange={e => set({ floor: e.target.value })} />
+        <TextArea label="Notes" wide rows={2} maxLength={500} value={form.description} onChange={e => set({ description: e.target.value })} />
+        <div className="col-span-full"><Switch label="Open for guests" hint={form.active ? 'New guests can be added' : 'No new guests; people already here stay'} checked={form.active} onChange={active => set({ active })} /></div>
+      </div>
+    </Dialog>
+  );
+}

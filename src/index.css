@@ -1,0 +1,224 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * The look follows docs/design.md: quiet surfaces, hairlines instead of shadows,
+ * pill buttons and one accent colour. Here that accent is kesari (saffron),
+ * for the Mahotsav.
+ */
+:root {
+  color-scheme: light;
+  --page: #f5f5f7;
+  --card: #ffffff;
+  --sunken: #f0f0f2;
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #e0e0e0;
+  --line-strong: #c4c4c9;
+
+  --accent: #b4470e;
+  --accent-fill: #b4470e;
+  --accent-soft: #fbeee6;
+
+  --green: #1d6b38;   --green-soft: #e6f4ea;
+  --amber: #7a5200;   --amber-soft: #fbf0d9;
+  --red: #a8231c;     --red-soft: #fce9e7;
+  --purple: #5f3a94;  --purple-soft: #f0e9f8;
+  --blue: #0a5aa8;    --blue-soft: #e6f0fb;
+  --grey: #55555a;    --grey-soft: #ececef;
+  --red-fill: #b3261e;
+
+  --chart-in: #2a78d6;
+  --chart-out: #d9701a;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #141415;
+  --card: #1f1f21;
+  --sunken: #2a2a2c;
+  --ink: #f5f5f7;
+  --muted: #a1a1a6;
+  --line: #37373a;
+  --line-strong: #56565b;
+
+  --accent: #f29a5c;
+  --accent-fill: #b4470e;
+  --accent-soft: #3a2a20;
+
+  --green: #7fd19b;   --green-soft: #1c3324;
+  --amber: #f0c36a;   --amber-soft: #3a2f17;
+  --red: #ff9d94;     --red-soft: #402220;
+  --purple: #c9adf0;  --purple-soft: #30263f;
+  --blue: #8fc1f5;    --blue-soft: #1c2e42;
+  --grey: #c4c4c9;    --grey-soft: #323235;
+
+  --chart-in: #4d94e8;
+  --chart-out: #d97a2b;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-green: var(--green);
+  --color-red: var(--red);
+  --color-amber: var(--amber);
+  --color-blue: var(--blue);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Gujarati", "Gujarati Sangam MN", "Nirmala UI", sans-serif;
+    font-size: 16px;
+    line-height: 1.47;
+    font-variant-numeric: tabular-nums;
+  }
+  h1, h2, h3 { letter-spacing: -0.012em; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: var(--accent); color: var(--card); }
+}
+
+@layer components {
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 8px 20px; border-radius: 999px; border: 1px solid transparent;
+    font-weight: 600; font-size: 15px; line-height: 1.2; white-space: nowrap; text-decoration: none;
+    transition: transform .12s ease, background-color .15s ease, opacity .15s ease;
+  }
+  .btn:active:not(:disabled) { transform: scale(.96); }
+  .btn:disabled { opacity: .5; }
+  .btn-main { background: var(--accent-fill); color: #fff; }
+  .btn-quiet { background: var(--card); border-color: var(--line-strong); color: var(--ink); }
+  .btn-danger { background: var(--red-fill); color: #fff; }
+  .btn-small { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+  @media (hover: hover) {
+    .btn-main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
+    .btn-quiet:hover:not(:disabled) { background: var(--sunken); }
+    .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red-fill) 88%, #000); }
+    .icon-btn:hover:not(:disabled) { background: var(--sunken); color: var(--ink); }
+  }
+
+  .icon-btn {
+    display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; flex: none;
+    color: var(--muted); background: transparent; border: 0; transition: background-color .15s ease;
+  }
+
+  .input {
+    width: 100%; min-height: 44px; padding: 9px 14px; border-radius: 11px;
+    background: var(--card); color: var(--ink); border: 1px solid var(--line-strong);
+    font: inherit; line-height: 1.35;
+  }
+  .input::placeholder { color: var(--muted); opacity: 1; }
+  .input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+  .input[aria-invalid="true"] { border-color: var(--red); }
+  select.input {
+    appearance: none; padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23858589' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center;
+    text-overflow: ellipsis;
+  }
+  textarea.input { resize: vertical; min-height: 84px; }
+  input[type="date"].input { min-width: 0; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+  }
+
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--sunken); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg button {
+    min-height: 38px; padding: 6px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--grey);
+    white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+
+  .toggle-chip {
+    min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-strong);
+    background: var(--card); color: var(--ink); font-size: 14px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .toggle-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  /* Tables read as tables on a computer and as cards on a phone */
+  .table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .table th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); padding: 12px 16px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  .table td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .table tbody tr:last-child td { border-bottom: 0; }
+  .table .total-row td { border-top: 1px solid var(--line-strong); border-bottom: 0; }
+  .room-rows td[rowspan] { border-bottom: 0; }
+  .room-rows + .room-rows tr:first-child td { border-top: 1px solid var(--line-strong); }
+  .table .num { text-align: right; }
+  .table .actions { text-align: right; white-space: nowrap; }
+  @media (max-width: 767px) {
+    .table:not(.table-cards) :is(td, th) { padding-inline: 10px; }
+    .table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .table-cards, .table-cards tbody, .table-cards tr, .table-cards td { display: block; }
+    .table-cards tr { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    .table-cards tbody tr:last-child { border-bottom: 0; }
+    .table-cards td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; gap: 16px; text-align: right; overflow-wrap: anywhere; }
+    .table-cards td::before { content: attr(data-label); color: var(--muted); font-size: 14px; flex: none; text-align: left; }
+    .table-cards td.lead { font-size: 16px; font-weight: 600; text-align: left; padding-bottom: 6px; }
+    .table-cards td.lead::before, .table-cards td.actions::before { content: none; }
+    .table-cards td.actions { justify-content: flex-start; padding-top: 10px; }
+    .table-cards td:empty { display: none; }
+  }
+
+  dialog.dialog {
+    margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink);
+    width: min(calc(100vw - 24px), var(--dialog-width, 520px)); max-height: min(calc(100dvh - 24px), 860px);
+    overflow: hidden; flex-direction: column;
+  }
+  dialog.dialog[open] { display: flex; animation: dialog-in .18s ease-out; }
+  dialog.dialog::backdrop { background: rgb(0 0 0 / .5); }
+  @media (max-width: 639px) {
+    dialog.dialog { margin: auto 0 0; width: 100vw; max-width: 100vw; max-height: 92dvh; border-radius: 18px 18px 0 0; border-width: 1px 0 0; }
+  }
+
+  .beds-held { background: repeating-linear-gradient(135deg, var(--blue) 0 2px, var(--blue-soft) 2px 5px); }
+  .skeleton { background: var(--sunken); border-radius: 8px; animation: pulse 1.4s ease-in-out infinite; }
+  .link { color: var(--accent); font-weight: 600; text-decoration: none; }
+  .link:hover { text-decoration: underline; }
+}
+
+@keyframes dialog-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes pulse { 50% { opacity: .5; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+
+.print-only { display: none; }
+
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --page: #fff; --card: #fff; --sunken: #fff; --ink: #000; --muted: #333; --line: #999; --line-strong: #999;
+    --chart-in: #2a78d6; --chart-out: #d9701a;
+  }
+  body { font-family: "Noto Serif Gujarati", "Noto Sans Gujarati", system-ui, sans-serif; font-size: 11pt; }
+  .no-print, dialog { display: none !important; }
+  .print-only { display: block; }
+  /* "Print" on one part of a report prints that part alone */
+  html.print-part [data-part]:not(.printing) { display: none !important; }
+  .card { border: 0; border-radius: 0; }
+  .table { font-size: 10pt; }
+  .table th, .table td { border: 1px solid #999; padding: 4px 8px; }
+  tr, h2 { break-inside: avoid; }
+  h2 { break-after: avoid; }
+}

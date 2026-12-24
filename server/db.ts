@@ -1,0 +1,292 @@
+import pg from 'pg';
+import type { Booking, Room, RoomWithCounts, StaffMember, Ticket, User } from '../shared/types.js';
+
+// Dates stay plain YYYY-MM-DD text; turning them into Date objects shifts days.
+pg.types.setTypeParser(1082, value => value);
+
+export type Db = pg.Pool | pg.PoolClient;
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+let pool: pg.Pool | undefined;
+
+export function getPool(): pg.Pool {
+  if (!pool) {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) throw new Error('Set DATABASE_URL to your PostgreSQL connection string');
+    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
+    pool = new pg.Pool({
+      connectionString,
+      ssl: local ? undefined : true,
+      max: 5,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    });
+    pool.on('error', e => console.error('[db]', e.message));
+  }
+  return pool;
+}
+
+export async function closePool() {
+  await pool?.end();
+  pool = undefined;
+  ready = undefined;
+}
+
+export async function tx<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+// ── Tables ────────────────────────────────────────────────────────────────────
+// Only ever adds to an existing database; it never drops a table or a row.
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'Viewer' CHECK (role IN ('Owner','Editor','Viewer')),
+    permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
+    force_change_pw BOOLEAN NOT NULL DEFAULT true,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS rooms (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    number TEXT NOT NULL UNIQUE,
+    dorm_name TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT 'General',
+    floor INTEGER NOT NULL DEFAULT 1,
+    capacity INTEGER NOT NULL DEFAULT 2,
+    status TEXT NOT NULL DEFAULT 'Available',
+    description TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dorm_name TEXT NOT NULL DEFAULT '';
+  -- Room types come from Settings, so the old fixed list must not block new ones
+  ALTER TABLE rooms DROP CONSTRAINT IF EXISTS rooms_type_check;
+
+  CREATE SEQUENCE IF NOT EXISTS booking_id_seq START 10001;
+
+  CREATE TABLE IF NOT EXISTS bookings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    booking_id INTEGER UNIQUE DEFAULT nextval('booking_id_seq'),
+    room_no TEXT NOT NULL DEFAULT '',
+    room_id UUID REFERENCES rooms(id) ON DELETE SET NULL,
+    guest_name TEXT NOT NULL,
+    gender TEXT NOT NULL DEFAULT 'Male',
+    age_category TEXT NOT NULL DEFAULT 'Adult',
+    contact TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    check_in DATE,
+    check_out DATE,
+    est_check_in DATE,
+    est_check_out DATE,
+    days_stay INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Reserved' CHECK (status IN ('Checked In','Reserved','Checked Out','Cancelled')),
+    booking_type TEXT NOT NULL DEFAULT 'Walk-In',
+    pillow INTEGER NOT NULL DEFAULT 0,
+    blanket INTEGER NOT NULL DEFAULT 0,
+    mattress INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+  CREATE TABLE IF NOT EXISTS staff (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT 'Front Office',
+    email TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    shift TEXT NOT NULL DEFAULT 'Morning',
+    status TEXT NOT NULL DEFAULT 'Active',
+    join_date TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS maintenance_tickets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    date_reported DATE NOT NULL DEFAULT CURRENT_DATE,
+    room_no TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'Other',
+    description TEXT NOT NULL DEFAULT '',
+    priority TEXT NOT NULL DEFAULT 'Medium',
+    reported_by TEXT NOT NULL DEFAULT '',
+    assigned_to TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Reported',
+    start_date DATE,
+    end_date DATE,
+    comments TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS error_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    user_email TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    stack TEXT NOT NULL DEFAULT '',
+    browser TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    user_email TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL DEFAULT '',
+    entity TEXT NOT NULL DEFAULT '',
+    entity_id TEXT NOT NULL DEFAULT '',
+    before_json JSONB,
+    after_json JSONB
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT 'null'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_bookings_active ON bookings(room_no) WHERE deleted_at IS NULL AND status IN ('Checked In','Reserved');
+  CREATE INDEX IF NOT EXISTS idx_bookings_check_in ON bookings(check_in DESC);
+  CREATE INDEX IF NOT EXISTS idx_bookings_check_out ON bookings(check_out DESC);
+  CREATE INDEX IF NOT EXISTS idx_maint_room ON maintenance_tickets(room_no);
+  CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(timestamp DESC);
+`;
+
+// Only this server may read the tables. Neon's Data API, if someone turns it on, gives
+// every signed-in visitor its "authenticated" role; with row security on and no policy,
+// that role sees nothing. The server owns the tables, so it isn't affected.
+const LOCK = `
+  DO $$ DECLARE t text; BEGIN
+    FOR t IN SELECT c.relname FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND NOT c.relrowsecurity
+        AND pg_get_userbyid(c.relowner) = current_user
+    LOOP EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t); END LOOP;
+  END $$;
+`;
+
+let ready: Promise<void> | undefined;
+
+/** Creates missing tables, once per server start. */
+export function prepareDatabase(): Promise<void> {
+  ready ??= tx(async client => {
+    await client.query('SELECT pg_advisory_xact_lock(724108)');
+    await client.query(SCHEMA);
+    await client.query(LOCK);
+  }).catch(e => {
+    ready = undefined;
+    throw e;
+  });
+  return ready;
+}
+
+// ── Rows to objects ───────────────────────────────────────────────────────────
+export const toRoom = (r: Row): Room => ({
+  id: r.id,
+  number: r.number,
+  dormName: r.dorm_name,
+  type: r.type,
+  floor: r.floor,
+  capacity: r.capacity,
+  active: r.status !== 'Maintenance',
+  description: r.description,
+});
+
+export const toRoomWithCounts = (r: Row): RoomWithCounts => ({
+  ...toRoom(r),
+  checkedIn: Number(r.checked_in),
+  reserved: Number(r.reserved),
+  needsRepair: r.needs_repair,
+});
+
+export const toBooking = (r: Row): Booking => ({
+  id: r.id,
+  bookingId: r.booking_id,
+  roomNo: r.room_no,
+  guestName: r.guest_name,
+  gender: r.gender,
+  ageCategory: r.age_category,
+  contact: r.contact,
+  city: r.city,
+  checkIn: r.check_in ?? '',
+  checkOut: r.check_out ?? '',
+  estCheckIn: r.est_check_in ?? '',
+  estCheckOut: r.est_check_out ?? '',
+  daysStay: r.days_stay,
+  status: r.status,
+  bookingType: r.booking_type,
+  pillow: r.pillow,
+  blanket: r.blanket,
+  mattress: r.mattress,
+  notes: r.notes,
+  createdBy: r.created_by,
+  updatedBy: r.updated_by,
+  createdAt: r.created_at.toISOString(),
+  updatedAt: r.updated_at.toISOString(),
+});
+
+export const toTicket = (r: Row): Ticket => ({
+  id: r.id,
+  dateReported: r.date_reported,
+  roomNo: r.room_no,
+  category: r.category,
+  description: r.description,
+  priority: r.priority,
+  reportedBy: r.reported_by,
+  assignedTo: r.assigned_to,
+  status: r.status,
+  startDate: r.start_date ?? '',
+  endDate: r.end_date ?? '',
+  comments: r.comments,
+});
+
+export const toStaff = (r: Row): StaffMember => ({
+  id: r.id,
+  name: r.name,
+  role: r.role,
+  department: r.department,
+  email: r.email,
+  phone: r.phone,
+  shift: r.shift,
+  status: r.status,
+  joinDate: r.join_date,
+});
+
+export const toUser = (r: Row): User => ({
+  id: r.id,
+  email: r.email,
+  name: r.name,
+  role: r.role,
+  permissions: r.permissions,
+  forceChangePw: r.force_change_pw,
+  createdAt: r.created_at.toISOString(),
+});
+
+// ── Audit ─────────────────────────────────────────────────────────────────────
+export async function audit(db: Db, user: string, action: string, entity: string, id: string, before: unknown, after: unknown) {
+  await db.query(
+    `INSERT INTO audit_logs (user_email, action, entity, entity_id, before_json, after_json) VALUES ($1,$2,$3,$4,$5,$6)`,
+    [user, action, entity, id, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null],
+  );
+}

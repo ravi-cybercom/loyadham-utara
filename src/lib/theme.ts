@@ -1,0 +1,36 @@
+import { create } from 'zustand';
+
+export type Theme = 'system' | 'light' | 'dark';
+const KEY = 'utara-theme';
+
+const stored = (): Theme => {
+  try {
+    const t = localStorage.getItem(KEY);
+    if (t === 'light' || t === 'dark') return t;
+  } catch { /* storage is blocked */ }
+  return 'system';
+};
+
+const dark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function apply(theme: Theme) {
+  const on = theme === 'dark' || (theme === 'system' && dark.matches);
+  if (on) document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#141415' : '#f5f5f7');
+}
+
+export const useTheme = create<{ theme: Theme; setTheme: (t: Theme) => void }>(set => ({
+  theme: stored(),
+  setTheme: theme => {
+    try {
+      if (theme === 'system') localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, theme);
+    } catch { /* storage is blocked */ }
+    apply(theme);
+    set({ theme });
+  },
+}));
+
+apply(stored());
+dark.addEventListener('change', () => apply(useTheme.getState().theme));

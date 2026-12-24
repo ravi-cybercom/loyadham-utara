@@ -1,0 +1,58 @@
+// The whole site against the real server and a real database.
+import { execFileSync } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+import { open } from './helpers';
+
+test('first Owner signs in, changes the password, sets up a room and checks a guest in', async ({ page, browser }) => {
+  const out = execFileSync('npm', ['run', '-s', 'create-owner', '--', 'first@example.org', 'First Owner'], { encoding: 'utf8' });
+  const first = /password: (\S+)/.exec(out)![1];
+
+  await page.goto('./');
+  await page.getByLabel('Email').fill('first@example.org');
+  await page.getByRole('textbox', { name: 'Password' }).fill('wrong password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toHaveText('That email or password is not right');
+  await page.getByRole('textbox', { name: 'Password' }).fill(first);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Choose your own password' })).toBeVisible();
+  await page.getByLabel('Present password').fill(first);
+  await page.getByLabel('New password', { exact: true }).fill('my own long password');
+  await page.getByLabel('New password again').fill('my own long password');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByRole('heading', { name: 'Jay Swaminarayan, First' })).toBeVisible();
+  await expect(page.getByText('Test data')).toHaveCount(0);
+
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByLabel('Room number').last().fill('R-7');
+  await page.getByLabel('Building', { exact: true }).fill('Real Bhavan');
+  await page.getByRole('button', { name: 'Save room' }).click();
+  await open(page, '/bookings', 'Bookings');
+  await page.getByRole('combobox', { name: 'Room', exact: true }).fill('R-7');
+  await page.getByRole('option', { name: /^R-7/ }).click();
+  await page.getByLabel('Guest’s name').fill('ગીતાબેન પટેલ');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/ગીતાબેન પટેલ is checked in to R-7/)).toBeVisible();
+
+  // A second device sees it, and is signed out when its token stops working
+  const other = await (await browser.newContext()).newPage();
+  await other.goto(page.url().split('#')[0]);
+  await other.getByLabel('Email').fill('first@example.org');
+  await other.getByRole('textbox', { name: 'Password' }).fill('my own long password');
+  await other.getByRole('button', { name: 'Sign in' }).click();
+  await other.getByRole('link', { name: 'Occupancy' }).first().click();
+  await expect(other.getByRole('button', { name: /^R-7/ })).toBeVisible();
+  execFileSync('npm', ['run', '-s', 'create-owner', '--', 'first@example.org', 'First Owner']);
+  await other.getByRole('button', { name: 'Load again' }).click();
+  await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('says so when the server can’t be reached', async ({ page }) => {
+  await page.route('**/api/**', r => r.abort());
+  await page.goto('./');
+  await page.getByLabel('Email').fill('a@example.org');
+  await page.getByRole('textbox', { name: 'Password' }).fill('x');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toContainText('Can’t reach the server');
+});

@@ -1,0 +1,122 @@
+import { useState } from 'react';
+import { History as HistoryIcon, Pencil, Trash2 } from 'lucide-react';
+import { ROUTES } from '../../shared/access';
+import { showDate } from '../../shared/dates';
+import { AGES, BOOKING_STATUSES, GENDERS } from '../../shared/rules';
+import type { Booking, Page, RoomWithCounts } from '../../shared/types';
+import { RoomPicker, useForceable } from '../components/bookings';
+import { toast } from '../components/toast';
+import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, Filter, IconButton, Loaded, Notice, PageHead, Pager, Scroll, SelectField, TextArea, TextField } from '../components/ui';
+import { api } from '../lib/api';
+import { query, refresh, useApi, useDebounced } from '../lib/data';
+import { useCan } from '../lib/session';
+
+const NONE = { name: '', room: '', city: '', status: '', bookingType: '', gender: '', from: '', to: '' };
+
+export default function History() {
+  const [filters, setFilters] = useState(NONE);
+  const [page, setPage] = useState(1);
+  const slow = useDebounced(filters);
+  const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`);
+  const canEdit = useCan(ROUTES['PUT /api/bookings/:id']);
+  const [editing, setEditing] = useState<Booking | null>(null);
+  const [deleting, setDeleting] = useState<Booking | null>(null);
+  const set = (patch: Partial<typeof NONE>) => { setFilters(f => ({ ...f, ...patch })); setPage(1); };
+  const any = Object.values(filters).some(Boolean);
+  const found = Object.values(slow).some(Boolean); // what the list on the screen was asked for
+
+  return (
+    <>
+      <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`} />
+      <div className="mb-4 grid grid-cols-2 items-end gap-2 md:grid-cols-4">
+        <TextField label="Name" type="search" value={filters.name} onChange={e => set({ name: e.target.value })} />
+        <TextField label="Room" type="search" value={filters.room} onChange={e => set({ room: e.target.value })} />
+        <TextField label="City" type="search" value={filters.city} onChange={e => set({ city: e.target.value })} />
+        <Filter all="Any status" value={filters.status} options={BOOKING_STATUSES} onChange={status => set({ status })} />
+        <TextField label="Arrived from" type="date" max={filters.to} value={filters.from} onChange={e => set({ from: e.target.value })} />
+        <TextField label="Arrived until" type="date" min={filters.from} value={filters.to} onChange={e => set({ to: e.target.value })} />
+        <Filter all="Any kind" value={filters.bookingType} options={[{ value: 'Walk-In', label: 'Walk-ins' }, { value: 'Reservation', label: 'Reservations' }]} onChange={bookingType => set({ bookingType })} />
+        <Filter all="Any gender" value={filters.gender} options={GENDERS} onChange={gender => set({ gender })} />
+      </div>
+      {any && <Button small className="mb-4" onClick={() => { setFilters(NONE); setPage(1); }}>Clear filters</Button>}
+      <Loaded state={state}>{({ data, pages, total }) => (
+        <div className="card overflow-hidden">
+          {data.length ? (
+            <Scroll label="Bookings">
+              <table className="table table-cards">
+                <thead><tr><th>Guest</th><th>Room</th><th>City</th><th>Stay</th><th>Status</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+                <tbody>
+                  {data.map(b => (
+                    <tr key={b.id}>
+                      <td className="lead"><div><div className="font-semibold">{b.guestName}</div><div className="text-[13px] font-normal text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></td>
+                      <td data-label="Room" className="whitespace-nowrap">{b.roomNo}</td>
+                      <td data-label="City"><div>{b.city || '–'}<div className="text-[13px] whitespace-nowrap text-muted">{b.contact}</div></div></td>
+                      <td data-label="Stay" className="whitespace-nowrap"><div>
+                        {b.checkIn ? showDate(b.checkIn) : <span className="text-muted">due {showDate(b.estCheckIn)}</span>}
+                        {(b.checkOut || b.status === 'Checked In') && <div className="text-[13px] text-muted">{b.checkOut ? `to ${showDate(b.checkOut)}` : 'still here'}</div>}
+                      </div></td>
+                      <td data-label="Status"><BookingChip status={b.status} /></td>
+                      {canEdit && (
+                        <td className="actions">
+                          <IconButton icon={Pencil} label={`Edit ${b.guestName}’s booking`} onClick={() => setEditing(b)} />
+                          <IconButton icon={Trash2} label={`Delete ${b.guestName}’s booking`} onClick={() => setDeleting(b)} />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Scroll>
+          ) : <Empty icon={HistoryIcon} title={any ? 'No booking matches' : 'No bookings yet'} />}
+          <Pager page={page} pages={pages} total={total} onPage={p => { setPage(p); window.scrollTo(0, 0); }} />
+        </div>
+      )}</Loaded>
+      {editing && <EditDialog booking={editing} onClose={() => setEditing(null)} />}
+      {deleting && (
+        <Confirm title={`Delete ${deleting.guestName}’s booking?`} action="Delete booking" look="danger" onClose={() => setDeleting(null)} onConfirm={async () => {
+          await api('DELETE', `/api/bookings/${deleting.id}`);
+          refresh();
+          toast('The booking is deleted');
+        }}>Booking {deleting.bookingId}, room {deleting.roomNo}. It leaves History and the reports.</Confirm>
+      )}
+    </>
+  );
+}
+
+function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
+  const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
+  const [form, setForm] = useState(booking);
+  const set = (patch: Partial<Booking>) => setForm(f => ({ ...f, ...patch }));
+  const save = useForceable(async force => {
+    await api('PUT', `/api/bookings/${booking.id}`, { ...form, updatedAt: booking.updatedAt, force });
+    refresh();
+    toast('The booking is updated');
+    onClose();
+  });
+  const day = (label: string, key: 'checkIn' | 'checkOut' | 'estCheckIn' | 'estCheckOut', min?: string) =>
+    <TextField label={label} type="date" min={min} value={form[key]} onChange={e => set({ [key]: e.target.value })} />;
+
+  return (
+    <Dialog title={`Booking ${booking.bookingId}`} width={640} onClose={onClose} onSubmit={save.submit}
+      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={save.busy}>Save changes</Button></>}>
+      {save.error && <Notice tone="red">{save.error}</Notice>}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+        <TextField label="Guest’s name" wide required maxLength={100} value={form.guestName} onChange={e => set({ guestName: e.target.value })} />
+        <RoomPicker rooms={rooms} value={form.roomNo} onChange={roomNo => set({ roomNo })} />
+        <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={e => set({ gender: e.target.value as Booking['gender'] })} />
+        <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={e => set({ ageCategory: e.target.value as Booking['ageCategory'] })} />
+        <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
+        <TextField label="Phone" type="tel" maxLength={20} value={form.contact} onChange={e => set({ contact: e.target.value })} />
+        <SelectField label="Status" wide options={BOOKING_STATUSES} value={form.status} onChange={e => set({ status: e.target.value as Booking['status'] })} />
+        {/* Each status has its own pair of dates */}
+        {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}
+        {form.status === 'Checked Out' && <>{day('Checked in', 'checkIn')}{day('Checked out', 'checkOut', form.checkIn)}</>}
+        {(form.status === 'Reserved' || form.status === 'Cancelled') && <>{day('Arrives on', 'estCheckIn')}{day('Leaves on', 'estCheckOut', form.estCheckIn)}</>}
+        <Bedding value={form} onChange={extras => set(extras)} />
+        <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
+      </div>
+      <p className="mt-4 text-[14px] text-muted">Added by {booking.createdBy || 'unknown'}{booking.updatedBy && booking.updatedBy !== booking.createdBy ? `, last changed by ${booking.updatedBy}` : ''}</p>
+      {save.question}
+    </Dialog>
+  );
+}

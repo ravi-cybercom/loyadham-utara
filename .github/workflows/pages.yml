@@ -1,0 +1,110 @@
+name: Put online
+
+# After every change to main: test, then the server on Neon, then the site on GitHub Pages.
+# Until Neon is connected the site runs on test data in the browser.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reset_owner:
+        description: Give the Owner the password again (from OWNER_PASSWORD)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  server:
+    needs: test
+    if: ${{ vars.NEON_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      HAS_OWNER: ${{ secrets.OWNER_EMAIL != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --global neon@9.23.0
+      - name: Put the server on Neon
+        id: deploy
+        run: |
+          branch=$(neon branches list --project-id "$NEON_PROJECT_ID" -o json | jq -r '[.[] | select(.default)][0].name')
+          neon functions deploy api --project-id "$NEON_PROJECT_ID" --branch "$branch" --src server/neon.ts \
+            --config-var "ALLOWED_ORIGINS=https://${GITHUB_REPOSITORY_OWNER,,}.github.io"
+          url=$(neon functions list --project-id "$NEON_PROJECT_ID" --branch "$branch" -o json | jq -r '.[] | select(.slug == "api").invocation_url')
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Prepare the database and the first Owner
+        if: ${{ env.HAS_OWNER == 'true' }}
+        env:
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          OWNER_PASSWORD: ${{ secrets.OWNER_PASSWORD }}
+          OWNER_NAME: ${{ vars.OWNER_NAME }}
+          RESET_OWNER: ${{ inputs.reset_owner }}
+          BRANCH: ${{ steps.deploy.outputs.branch }}
+        run: |
+          DATABASE_URL=$(neon connection-string "$BRANCH" --project-id "$NEON_PROJECT_ID")
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          npm run -s create-owner -- --first
+      - name: Check that the server answers, and only to people who sign in
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          curl --fail-with-body --silent --show-error --retry 10 --retry-all-errors --retry-delay 6 "$URL/api/health"; echo
+          for path in dashboard bookings bookings/active guests rooms staff users reports audit-logs; do
+            code=$(curl --silent --output /dev/null --write-out '%{http_code}' "$URL/api/$path")
+            echo "$path without signing in: $code"
+            [ "$code" = 401 ]
+          done
+          site="https://${GITHUB_REPOSITORY_OWNER,,}.github.io"
+          allowed() { curl --silent --request OPTIONS --header "Origin: $1" --dump-header - --output /dev/null "$URL/api/auth/login" | grep -ic "^access-control-allow-origin: $1" || true; }
+          [ "$(allowed "$site")" = 1 ]; echo "$site may use the server"
+          [ "$(allowed https://elsewhere.example)" = 0 ]; echo "other sites may not"
+          curl --silent --output /dev/null --write-out 'answer time: %{time_total}s\n' "$URL/api/health"
+
+  site:
+    needs: [test, server]
+    # Pages needs a public repository on the free plan
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.server.result != 'failure' && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_API_URL: ${{ needs.server.outputs.url }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

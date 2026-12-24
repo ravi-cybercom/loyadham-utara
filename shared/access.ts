@@ -1,0 +1,88 @@
+import type { Permission, Permissions, Role, User } from './types.js';
+
+export const PERMISSIONS: { key: Permission; label: string }[] = [
+  { key: 'occupancy', label: 'Occupancy' },
+  { key: 'bookings', label: 'Bookings' },
+  { key: 'services', label: 'Services' },
+  { key: 'rooms', label: 'Rooms' },
+  { key: 'history', label: 'History and guests' },
+  { key: 'reports', label: 'Reports' },
+  { key: 'details', label: 'Room details' },
+];
+
+export const ROLES: Role[] = ['Owner', 'Editor', 'Viewer'];
+
+export function permissionSet(on: Permission[] | 'all'): Permissions {
+  return Object.fromEntries(
+    PERMISSIONS.map(({ key }) => [key, on === 'all' || on.includes(key)]),
+  ) as Permissions;
+}
+
+export interface Rule {
+  /** the user needs one of these roles */
+  roles?: Role[];
+  /** the user needs at least one of these permissions (Owners have them all) */
+  any?: Permission[];
+}
+
+const EDITORS: Role[] = ['Owner', 'Editor'];
+const OWNER: Role[] = ['Owner'];
+
+/**
+ * Who may call what. The real server and the browser-only test version both
+ * read this table, and a route that isn't listed here can't be registered.
+ */
+export const ROUTES = {
+  'GET /api/auth/me': {},
+  'POST /api/auth/change-password': {},
+
+  'GET /api/dashboard': { any: ['occupancy', 'details'] },
+
+  'GET /api/rooms': {},
+  'POST /api/rooms': { any: ['rooms'], roles: EDITORS },
+  'PUT /api/rooms/:id': { any: ['rooms'], roles: EDITORS },
+  'DELETE /api/rooms/:id': { any: ['rooms'], roles: EDITORS },
+
+  'GET /api/bookings/active': { any: ['bookings'] },
+  'GET /api/bookings': { any: ['history'] },
+  'POST /api/bookings': { any: ['bookings'] },
+  'POST /api/bookings/:id/check-in': { any: ['bookings'] },
+  'POST /api/bookings/:id/check-out': { any: ['bookings'] },
+  'POST /api/bookings/:id/cancel': { any: ['bookings'] },
+  'PUT /api/bookings/:id': { any: ['history'], roles: EDITORS },
+  'DELETE /api/bookings/:id': { any: ['history'], roles: EDITORS },
+
+  'GET /api/guests': { any: ['history'] },
+  'GET /api/reports': { any: ['reports'] },
+
+  'GET /api/maintenance': { any: ['services'] },
+  'POST /api/maintenance': { any: ['services'] },
+  'PUT /api/maintenance/:id': { any: ['services'] },
+  'DELETE /api/maintenance/:id': { any: ['services'], roles: EDITORS },
+
+  'GET /api/settings': {},
+  'PUT /api/settings': { roles: EDITORS },
+
+  'GET /api/staff': { roles: EDITORS },
+  'POST /api/staff': { roles: EDITORS },
+  'PUT /api/staff/:id': { roles: EDITORS },
+  'DELETE /api/staff/:id': { roles: EDITORS },
+
+  'GET /api/users': { roles: OWNER },
+  'POST /api/users': { roles: OWNER },
+  'PUT /api/users/:id': { roles: OWNER },
+  'DELETE /api/users/:id': { roles: OWNER },
+
+  'GET /api/audit-logs': { roles: OWNER },
+  'POST /api/errorlogs': {},
+  'GET /api/errorlogs': { roles: OWNER },
+} satisfies Record<string, Rule>;
+
+export type RouteKey = keyof typeof ROUTES;
+
+export function can(user: Pick<User, 'role' | 'permissions'> | null, rule: Rule): boolean {
+  if (!user) return false;
+  if (rule.roles && !rule.roles.includes(user.role)) return false;
+  if (rule.any && user.role !== 'Owner' && !rule.any.some(p => user.permissions?.[p])) return false;
+  return true;
+}

@@ -1,0 +1,141 @@
+import { useState, type ReactNode } from 'react';
+import { BarChart3, Printer } from 'lucide-react';
+import { addDays, showDate, showDay, today } from '../../shared/dates';
+import type { GenderCount, Report, RoomWithCounts } from '../../shared/types';
+import PrintHead from '../components/PrintHead';
+import { Button, Empty, Filter, IconButton, Loaded, PageHead, Scroll, Stat, TextField } from '../components/ui';
+import { query, useApi, useDebounced } from '../lib/data';
+import { print } from '../lib/print';
+
+export default function Reports() {
+  const [to, setTo] = useState(today);
+  const [from, setFrom] = useState(() => addDays(today(), -30));
+  const [dorm, setDorm] = useState('');
+  const [city, setCity] = useState('');
+  const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
+  const dorms = [...new Set(rooms.map(r => r.dormName).filter(Boolean))];
+  const state = useApi<Report>(`/api/reports${query({ from, to, dorm, city: useDebounced(city.trim()) })}`);
+  const range = `${showDate(from)} to ${showDate(to)}${dorm ? `, ${dorm}` : ''}${city ? `, ${city}` : ''}`;
+
+  return (
+    <>
+      <PageHead title="Reports" note="Arrivals and departures between two dates">
+        <Button icon={Printer} onClick={() => print()}>Print all</Button>
+      </PageHead>
+      <PrintHead title="Arrivals and departures" note={range} />
+      <div className="no-print mb-5 grid grid-cols-2 items-end gap-2 md:grid-cols-4">
+        <TextField label="From" type="date" max={to} value={from} onChange={e => e.target.value && setFrom(e.target.value)} />
+        <TextField label="To" type="date" min={from} value={to} onChange={e => e.target.value && setTo(e.target.value)} />
+        <Filter all="All buildings" value={dorm} options={dorms} onChange={setDorm} />
+        <TextField label="City" type="search" value={city} onChange={e => setCity(e.target.value)} />
+      </div>
+      <Loaded state={state}>{r => (
+        <div className="space-y-5">
+          <div className="no-print grid grid-cols-2 gap-3 sm:grid-cols-3 [&>:last-child]:max-sm:col-span-2">
+            <Stat label="Checked in" value={r.totals.checkIns} />
+            <Stat label="Checked out" value={r.totals.checkOuts} />
+            <Stat label="Reserved, still to arrive" value={r.totals.pending} note="on any date" />
+          </div>
+          <Part id="traffic" title="Each day"><DailyChart daily={r.daily} /></Part>
+          <Part id="cities" title="By city">
+            {r.cities.length ? (
+              <Scroll label="By city">
+                <table className="table">
+                  <thead>
+                    <tr><th rowSpan={2}>City</th><Group>Checked in</Group><Group>Checked out</Group></tr>
+                    <tr><Heads /><Heads /></tr>
+                  </thead>
+                  <tbody>{r.cities.map(c => <tr key={c.city}><td className="font-semibold">{c.city}</td><Counts of={c.checkIns} /><Counts of={c.checkOuts} /></tr>)}</tbody>
+                  <tfoot><tr className="font-semibold total-row"><td>Total</td><Counts of={sum(r.cities.map(c => c.checkIns))} /><Counts of={sum(r.cities.map(c => c.checkOuts))} /></tr></tfoot>
+                </table>
+              </Scroll>
+            ) : <Empty icon={BarChart3} title="No one came or left in these dates" />}
+          </Part>
+          <Part id="pending" title="Reservations still to arrive">
+            {r.pending.length ? (
+              <Scroll label="Reservations by city">
+                <table className="table">
+                  <thead><tr><th>City</th><Heads /></tr></thead>
+                  <tbody>{r.pending.map(c => <tr key={c.city}><td className="font-semibold">{c.city}</td><Counts of={c} /></tr>)}</tbody>
+                  <tfoot><tr className="font-semibold total-row"><td>Total</td><Counts of={sum(r.pending)} /></tr></tfoot>
+                </table>
+              </Scroll>
+            ) : <Empty icon={BarChart3} title="No reservations are waiting" />}
+          </Part>
+          <Part id="days" title="Day by day">
+            <Scroll label="Day by day" className="max-h-[480px] print:max-h-none">
+              <table className="table">
+                <thead className="sticky top-0 bg-card"><tr><th>Date</th><th className="num">Checked in</th><th className="num">Checked out</th></tr></thead>
+                <tbody>{[...r.daily].reverse().map(d => <tr key={d.date}><td>{showDate(d.date)}</td><td className="num">{d.checkIns || '–'}</td><td className="num">{d.checkOuts || '–'}</td></tr>)}</tbody>
+                <tfoot><tr className="font-semibold total-row"><td>Total</td><td className="num">{r.totals.checkIns}</td><td className="num">{r.totals.checkOuts}</td></tr></tfoot>
+              </table>
+            </Scroll>
+          </Part>
+        </div>
+      )}</Loaded>
+    </>
+  );
+}
+
+const Part = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
+  <section className="card overflow-hidden" data-part={id}>
+    <div className="flex items-center justify-between border-b border-line py-2 pr-3 pl-5">
+      <h2 className="text-[21px]">{title}</h2>
+      <IconButton icon={Printer} label={`Print “${title}”`} onClick={() => print(id)} className="no-print" />
+    </div>
+    {children}
+  </section>
+);
+
+const sum = (list: GenderCount[]) => list.reduce(
+  (a, c) => ({ male: a.male + c.male, female: a.female + c.female, other: a.other + c.other, total: a.total + c.total }),
+  { male: 0, female: 0, other: 0, total: 0 });
+const Group = ({ children }: { children: string }) => <th colSpan={4} scope="colgroup" className="!text-center">{children}</th>;
+const Heads = () => <><th className="num">Male</th><th className="num">Female</th><th className="num">Other</th><th className="num">Total</th></>;
+const Counts = ({ of: c }: { of: GenderCount }) => <>
+  <td className="num">{c.male || '–'}</td><td className="num">{c.female || '–'}</td><td className="num">{c.other || '–'}</td><td className="num font-semibold">{c.total}</td>
+</>;
+
+/** Two thin bars a day on one shared scale. The table under it holds the same numbers. */
+function DailyChart({ daily }: { daily: Report['daily'] }) {
+  const [at, setAt] = useState<number | null>(null);
+  const top = Math.max(1, ...daily.map(d => Math.max(d.checkIns, d.checkOuts)));
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => top / s <= 4) ?? 1000;
+  const max = Math.ceil(top / step) * step;
+  const ticks = Array.from({ length: max / step + 1 }, (_, i) => i * step);
+  const every = Math.ceil(daily.length / 5);
+  const day = at !== null ? daily[at] : null;
+  const wide = daily.length > 62;
+
+  return (
+    <div className="p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[14px]" aria-hidden>
+        <span className="flex items-center gap-2"><i className="size-3 rounded-[3px] bg-(--chart-in)" />Checked in{day && <strong>{day.checkIns}</strong>}</span>
+        <span className="flex items-center gap-2"><i className="size-3 rounded-[3px] bg-(--chart-out)" />Checked out{day && <strong>{day.checkOuts}</strong>}</span>
+        <span className="text-muted">{day ? showDate(day.date) : 'Point at a day for its numbers'}</span>
+      </div>
+      <div className="flex gap-2" role="img" aria-label={`Bars for ${daily.length} days, the busiest with ${top}. The table “Day by day” has every number.`}>
+        <div className="relative h-52 w-7 flex-none text-right text-[12px] text-muted">
+          {ticks.map(t => <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / max) * 100}%` }}>{t}</span>)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="relative h-52" onMouseLeave={() => setAt(null)}>
+            {ticks.map(t => <div key={t} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${(t / max) * 100}%` }} />)}
+            <div className="absolute inset-0 flex items-stretch">
+              {daily.map((d, i) => (
+                <div key={d.date} className={`flex min-w-0 flex-1 items-end justify-center gap-[2px] ${at === i ? 'bg-sunken' : ''}`} onMouseEnter={() => setAt(i)} onTouchStart={() => setAt(i)}>
+                  {([['checkIns', '--chart-in'], ['checkOuts', '--chart-out']] as const).map(([k, color]) => (
+                    <span key={k} className="w-[38%] max-w-3 rounded-t-[4px]" style={{ height: `${(d[k] / max) * 100}%`, background: `var(${color})`, borderRadius: wide ? 0 : undefined }} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="mt-1.5 flex text-[12px] text-muted">
+            {daily.map((d, i) => <span key={d.date} className="relative h-4 min-w-0 flex-1">{i % every === 0 && (i === 0 || daily.length - i > every * 0.7) && <span className="absolute left-0 whitespace-nowrap">{showDay(d.date)}</span>}</span>)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

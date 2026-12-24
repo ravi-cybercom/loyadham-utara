@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { KeyRound, LogOut, Menu, RefreshCw, RotateCcw } from 'lucide-react';
+import { TEST_MODE } from '../lib/api';
+import { refresh, useApi } from '../lib/data';
+import { useCan, useSession } from '../lib/session';
+import { pagesFor, type NavItem } from '../nav';
+import type { Ticket } from '../../shared/types';
+import { ROUTES } from '../../shared/access';
+import { Mark, Toran } from './art';
+import { Button, Confirm, Dialog, IconButton } from './ui';
+import { toast } from './toast';
+
+function Badge({ count }: { count: number }) {
+  if (!count) return null;
+  return <span className="ml-auto rounded-full px-2 text-[13px] font-semibold" style={{ background: 'var(--red-soft)', color: 'var(--red)' }} aria-label={`${count} open`}>{count}</span>;
+}
+
+function NavLinks({ items, open, onPick }: { items: NavItem[]; open: number; onPick?: () => void }) {
+  const groups = [...new Set(items.map(i => i.group))];
+  return groups.map(group => (
+    <div key={group} className="mb-4">
+      <div className="px-3 pb-1 text-[13px] text-muted">{group}</div>
+      {items.filter(i => i.group === group).map(({ to, label, icon: Icon }) => (
+        <NavLink key={to} to={to} end onClick={onPick} className={({ isActive }) =>
+          `flex min-h-11 items-center gap-3 rounded-[11px] px-3 text-[15px] ${isActive ? 'bg-accent-soft font-semibold text-accent' : 'hover:bg-sunken'}`}>
+          <Icon size={19} aria-hidden />{label}
+          {to === '/services' && <Badge count={open} />}
+        </NavLink>
+      ))}
+    </div>
+  ));
+}
+
+export default function Layout() {
+  const { user, signOut } = useSession();
+  const [menu, setMenu] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [spin, setSpin] = useState(false);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const main = useRef<HTMLElement>(null);
+  const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) ? '/api/maintenance' : null);
+  const open = tickets.data?.filter(t => t.status !== 'Completed').length ?? 0;
+
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    window.scrollTo(0, 0);
+    main.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
+  if (!user) return null;
+  const items = pagesFor(user);
+  const tabs = items.slice(0, 4);
+  const leave = () => { signOut(); navigate('/login'); };
+
+  const account = (
+    <div className="border-t border-line p-3">
+      <div className="px-3 pt-1 pb-2">
+        <div className="truncate font-semibold">{user.name}</div>
+        <div className="truncate text-[14px] text-muted">{user.role}</div>
+      </div>
+      {!TEST_MODE && (
+        <Link to="/change-password" className="flex min-h-11 items-center gap-3 rounded-[11px] px-3 text-[15px] hover:bg-sunken"><KeyRound size={19} aria-hidden />Change password</Link>
+      )}
+      <button onClick={leave} className="flex min-h-11 w-full items-center gap-3 rounded-[11px] px-3 text-[15px] hover:bg-sunken">
+        <LogOut size={19} aria-hidden />{TEST_MODE ? 'Switch test user' : 'Sign out'}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="lg:grid lg:grid-cols-[248px_minmax(0,1fr)] print:block">
+      <a href="#main" onClick={e => { e.preventDefault(); main.current?.focus(); }}
+        className="btn btn-main no-print fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">Skip to the page</a>
+
+      <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-line bg-card lg:flex">
+        <Toran className="flex-none opacity-90" />
+        <div className="flex items-center gap-3 px-5 pt-3 pb-5">
+          <Mark size={36} />
+          <div className="leading-tight">
+            <div className="font-semibold">Loyadham Utara</div>
+            <div lang="gu" className="text-[14px] text-muted">લોયાધામ મહોત્સવ</div>
+          </div>
+        </div>
+        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-3"><NavLinks items={items} open={open} /></nav>
+        {account}
+      </aside>
+
+      <div className="min-w-0">
+        <header className="no-print sticky top-0 z-20 border-b border-line bg-page/85 backdrop-blur-xl">
+          <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-3 px-4 md:px-8">
+            <span className="flex items-center gap-2 font-semibold lg:hidden"><Mark size={28} />Loyadham Utara</span>
+            {TEST_MODE && (
+              <span className="hidden text-[14px] text-muted sm:block">Test data, kept in this browser only</span>
+            )}
+            <div className="ml-auto flex items-center">
+              {TEST_MODE && <Button small icon={RotateCcw} onClick={() => setResetting(true)}><span className="max-[399px]:sr-only">Fresh data</span></Button>}
+              <IconButton icon={() => <RefreshCw size={19} aria-hidden className={spin ? 'animate-spin' : ''} />} label="Load again" onClick={() => {
+                refresh();
+                setSpin(true);
+                setTimeout(() => setSpin(false), 700);
+              }} />
+            </div>
+          </div>
+        </header>
+        <main ref={main} id="main" tabIndex={-1} className="mx-auto max-w-[1400px] px-4 pt-6 pb-28 outline-none md:px-8 lg:pb-12 print:p-0">
+          <Outlet />
+        </main>
+      </div>
+
+      <nav aria-label="Main pages" className="no-print fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:hidden">
+        {tabs.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} end className={({ isActive }) => `flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px] ${isActive ? 'font-semibold text-accent' : 'text-muted'}`}>
+            <Icon size={21} aria-hidden />{label}
+          </NavLink>
+        ))}
+        <button onClick={() => setMenu(true)} className="flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px] text-muted">
+          <Menu size={21} aria-hidden />More
+        </button>
+      </nav>
+
+      {menu && (
+        <Dialog title="All pages" onClose={() => setMenu(false)}>
+          <nav aria-label="All pages"><NavLinks items={items} open={open} onPick={() => setMenu(false)} /></nav>
+          <div className="-mx-5 -mb-5" onClick={() => setMenu(false)}>{account}</div>
+        </Dialog>
+      )}
+      {resetting && (
+        <Confirm title="Start again with fresh data?" action="Fresh data" onClose={() => setResetting(false)} onConfirm={async () => {
+          (await import('../lib/demo')).resetDemo();
+          refresh();
+          toast('Fresh test data is ready');
+        }}>
+          Everything you entered in this browser is replaced with new test data.
+        </Confirm>
+      )}
+    </div>
+  );
+}
+

@@ -1,0 +1,203 @@
+import {
+  arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkRoomCanTake, editBooking, HttpError,
+  leave, newBooking, paging, reportRange, takesBed, type BookingFields,
+} from '../shared/rules.js';
+import type { Booking, GuestSummary, Page, User } from '../shared/types.js';
+import { audit, getPool, toBooking, toRoom, toRoomWithCounts, tx, type Db } from './db.js';
+
+type Body = Record<string, unknown>;
+type Query = Record<string, unknown>;
+
+const LIVE = `deleted_at IS NULL`;
+const ACTIVE = `deleted_at IS NULL AND status IN ('Checked In','Reserved')`;
+
+export async function roomsWithCounts() {
+  const { rows } = await getPool().query(`
+    SELECT r.*,
+      COALESCE(b.checked_in, 0) AS checked_in,
+      COALESCE(b.reserved, 0) AS reserved,
+      EXISTS (SELECT 1 FROM maintenance_tickets m
+        WHERE m.room_no = r.number AND m.status <> 'Completed' AND m.priority IN ('High','Critical')) AS needs_repair
+    FROM rooms r
+    LEFT JOIN (
+      SELECT room_no,
+        COUNT(*) FILTER (WHERE status = 'Checked In') AS checked_in,
+        COUNT(*) FILTER (WHERE status = 'Reserved') AS reserved
+      FROM bookings WHERE ${ACTIVE} GROUP BY room_no
+    ) b ON b.room_no = r.number`);
+  return rows.map(toRoomWithCounts);
+}
+
+export async function active(): Promise<Booking[]> {
+  const { rows } = await getPool().query(`SELECT * FROM bookings WHERE ${ACTIVE} ORDER BY created_at DESC`);
+  return rows.map(toBooking);
+}
+
+export async function dashboard() {
+  const [rooms, guests] = await Promise.all([roomsWithCounts(), active()]);
+  return buildDashboard(rooms, guests);
+}
+
+/** Locks the room row, so two desks can't both take the last bed. */
+async function claimBed(db: Db, roomNo: string, force: boolean, except?: string) {
+  const { rows } = await db.query('SELECT * FROM rooms WHERE number = $1 FOR UPDATE', [roomNo]);
+  const room = rows[0] ? toRoom(rows[0]) : null;
+  const { rows: taken } = await db.query(
+    `SELECT COUNT(*)::int AS n FROM bookings WHERE room_no = $1 AND ${ACTIVE} AND ($2::uuid IS NULL OR id <> $2)`,
+    [roomNo, except ?? null]);
+  checkRoomCanTake(room, taken[0].n, force);
+  return room!.id;
+}
+
+const values = (b: BookingFields) => [
+  b.roomNo, b.guestName, b.gender, b.ageCategory, b.contact, b.city,
+  b.checkIn || null, b.checkOut || null, b.estCheckIn || null, b.estCheckOut || null,
+  b.daysStay, b.status, b.bookingType, b.pillow, b.blanket, b.mattress, b.notes,
+];
+
+export async function create(user: User, body: Body): Promise<Booking> {
+  const b = newBooking(body);
+  return tx(async db => {
+    const roomId = await claimBed(db, b.roomNo, body.force === true);
+    const { rows } = await db.query(
+      `INSERT INTO bookings (room_no, guest_name, gender, age_category, contact, city, check_in, check_out,
+         est_check_in, est_check_out, days_stay, status, booking_type, pillow, blanket, mattress, notes, room_id, created_by, updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$19) RETURNING *`,
+      [...values(b), roomId, user.email]);
+    const saved = toBooking(rows[0]);
+    await audit(db, user.email, saved.status === 'Reserved' ? 'reserve' : 'check_in', 'bookings', saved.id, null, saved);
+    return saved;
+  });
+}
+
+async function lockBooking(db: Db, id: string): Promise<Booking> {
+  const { rows } = await db.query(`SELECT * FROM bookings WHERE id = $1 AND ${LIVE} FOR UPDATE`, [id]);
+  if (!rows.length) throw new HttpError(404, 'That booking no longer exists');
+  return toBooking(rows[0]);
+}
+
+export async function update(user: User, id: string, body: Body): Promise<Booking> {
+  return tx(async db => {
+    const before = await lockBooking(db, id);
+    checkEdit(body.updatedAt, before.updatedAt);
+    const b = editBooking(before, body);
+    const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
+    if (movesIn) await claimBed(db, b.roomNo, body.force === true, id);
+    const { rows } = await db.query(
+      `UPDATE bookings SET room_no=$1, guest_name=$2, gender=$3, age_category=$4, contact=$5, city=$6,
+         check_in=$7, check_out=$8, est_check_in=$9, est_check_out=$10, days_stay=$11, status=$12, booking_type=$13,
+         pillow=$14, blanket=$15, mattress=$16, notes=$17,
+         room_id=(SELECT id FROM rooms WHERE number=$1), updated_by=$18, updated_at=NOW()
+       WHERE id=$19 RETURNING *`,
+      [...values(b), user.email, id]);
+    const after = toBooking(rows[0]);
+    await audit(db, user.email, 'update_booking', 'bookings', id, before, after);
+    return after;
+  });
+}
+
+/** Moves a booking along: reserved, checked in, checked out or cancelled. */
+async function move(user: User, id: string, action: string, change: (b: Booking) => Partial<Booking>): Promise<Booking> {
+  return tx(async db => {
+    const before = await lockBooking(db, id);
+    const b = { ...before, ...change(before) };
+    const { rows } = await db.query(
+      `UPDATE bookings SET status=$1, check_in=$2, check_out=$3, est_check_out=$4, days_stay=$5,
+         pillow=$6, blanket=$7, mattress=$8, updated_by=$9, updated_at=NOW() WHERE id=$10 RETURNING *`,
+      [b.status, b.checkIn || null, b.checkOut || null, b.estCheckOut || null, b.daysStay, b.pillow, b.blanket, b.mattress, user.email, id]);
+    const after = toBooking(rows[0]);
+    await audit(db, user.email, action, 'bookings', id, before, after);
+    return after;
+  });
+}
+
+export const checkIn = (user: User, id: string, body: Body) => move(user, id, 'check_in', b => arrive(b, body));
+export const checkOut = (user: User, id: string) => move(user, id, 'check_out', leave);
+export const cancel = (user: User, id: string) => move(user, id, 'cancel', cancelled);
+
+export async function remove(user: User, id: string) {
+  return tx(async db => {
+    const before = await lockBooking(db, id);
+    await db.query('UPDATE bookings SET deleted_at = NOW(), updated_by = $1, updated_at = NOW() WHERE id = $2', [user.email, id]);
+    await audit(db, user.email, 'delete_booking', 'bookings', id, before, null);
+    return { success: true };
+  });
+}
+
+// ── Searching ─────────────────────────────────────────────────────────────────
+const like = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
+
+function where(query: Query, extra: string[] = []) {
+  const f = bookingFilters(query);
+  const parts = [LIVE, ...extra];
+  const params: unknown[] = [];
+  const add = (sql: string, value: unknown) => {
+    params.push(value);
+    parts.push(sql.replaceAll('?', `$${params.length}`));
+  };
+  if (f.room) add('room_no ILIKE ?', like(f.room));
+  if (f.name) add('guest_name ILIKE ?', like(f.name));
+  if (f.city) add('city ILIKE ?', like(f.city));
+  if (f.contact) add('contact ILIKE ?', like(f.contact));
+  if (f.status) add('status = ?', f.status);
+  if (f.gender) add('gender = ?', f.gender);
+  if (f.bookingType) add('booking_type = ?', f.bookingType);
+  if (f.from) add('COALESCE(check_in, est_check_in) >= ?', f.from);
+  if (f.to) add('COALESCE(check_in, est_check_in) <= ?', f.to);
+  return { sql: parts.join(' AND '), params };
+}
+
+export async function search(query: Query): Promise<Page<Booking>> {
+  const { page, pageSize, offset } = paging(query);
+  const { sql, params } = where(query);
+  const n = params.length;
+  const [counted, found] = await Promise.all([
+    getPool().query(`SELECT COUNT(*)::int AS n FROM bookings WHERE ${sql}`, params),
+    getPool().query(
+      `SELECT * FROM bookings WHERE ${sql}
+       ORDER BY COALESCE(check_in, est_check_in) DESC NULLS LAST, booking_id DESC LIMIT $${n + 1} OFFSET $${n + 2}`,
+      [...params, pageSize, offset]),
+  ]);
+  const total = counted.rows[0].n;
+  return { data: found.rows.map(toBooking), total, page, pages: Math.max(1, Math.ceil(total / pageSize)) };
+}
+
+/** One line per guest, taken from their bookings. */
+export async function guests(query: Query): Promise<Page<GuestSummary>> {
+  const { page, pageSize, offset } = paging(query);
+  const q = bookingFilters({ name: query.q }).name;
+  const { rows } = await getPool().query(
+    `WITH g AS (
+       SELECT DISTINCT ON (LOWER(guest_name), contact)
+         guest_name, contact, city, gender, status, room_no, COALESCE(check_in, est_check_in) AS last_date,
+         COUNT(*) OVER (PARTITION BY LOWER(guest_name), contact)::int AS stays
+       FROM bookings
+       WHERE ${LIVE} AND status <> 'Cancelled'
+         AND ($1 = '' OR guest_name ILIKE $2 OR contact ILIKE $2 OR city ILIKE $2)
+       ORDER BY LOWER(guest_name), contact, COALESCE(check_in, est_check_in) DESC NULLS LAST, booking_id DESC
+     )
+     SELECT *, COUNT(*) OVER ()::int AS total FROM g ORDER BY last_date DESC NULLS LAST, guest_name LIMIT $3 OFFSET $4`,
+    [q, like(q), pageSize, offset]);
+  const total = rows[0]?.total ?? 0;
+  return {
+    data: rows.map(r => ({
+      name: r.guest_name, contact: r.contact, city: r.city, gender: r.gender, stays: r.stays,
+      lastStatus: r.status, lastRoom: r.room_no, lastDate: r.last_date ?? '',
+    })),
+    total, page, pages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+export async function report(query: Query) {
+  const range = reportRange(query);
+  const [found, rooms] = await Promise.all([
+    getPool().query(
+      `SELECT * FROM bookings WHERE ${LIVE} AND (
+         status = 'Reserved'
+         OR (status IN ('Checked In','Checked Out') AND check_in BETWEEN $1 AND $2)
+         OR (status = 'Checked Out' AND check_out BETWEEN $1 AND $2))`,
+      [range.from, range.to]),
+    getPool().query('SELECT number, dorm_name FROM rooms'),
+  ]);
+  return buildReport(found.rows.map(toBooking), new Map(rooms.rows.map(r => [r.number, r.dorm_name])), range);
+}

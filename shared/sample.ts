@@ -1,0 +1,133 @@
+// Made-up rooms and guests, for trying the site out. No real people.
+import { addDays, today } from './dates.js';
+import { newBooking, type BookingFields } from './rules.js';
+import type { Room, StaffMember, Ticket } from './types.js';
+
+/** Small seeded random generator, so every reset gives the same test data. */
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const MALE = ['Ramesh', 'Suresh', 'Jayesh', 'Manish', 'Paresh', 'Dinesh', 'Nilesh', 'Hitesh', 'Arvind', 'Kiran', 'Bhavesh', 'Mukesh', 'રમેશભાઈ', 'જયેશભાઈ'];
+const FEMALE = ['Priya', 'Neha', 'Bharti', 'Kavita', 'Gita', 'Varsha', 'Hansa', 'Jyoti', 'Meena', 'Rekha', 'Daksha', 'Asha', 'ગીતાબેન', 'મીનાબેન'];
+const SURNAME = ['Patel', 'Shah', 'Mehta', 'Desai', 'Trivedi', 'Joshi', 'Pandya', 'Rathod', 'Modi', 'Dave', 'Parmar', 'Solanki'];
+const SURNAME_GU = ['પટેલ', 'શાહ', 'મહેતા', 'દેસાઈ'];
+const CITIES = ['Ahmedabad', 'Surat', 'Vadodara', 'Rajkot', 'Bhavnagar', 'Gandhinagar', 'Anand', 'Mumbai'];
+
+const ROOMS: [dorm: string, prefix: string, type: string, beds: number, perFloor: number][] = [
+  ['Akshar Bhavan', 'A', 'General', 6, 5],
+  ['Gopal Bhavan', 'G', 'VIP', 2, 3],
+  ['Mukta Bhavan', 'M', 'Guest', 4, 4],
+  ['Seva Nivas', 'S', 'Volunteer', 8, 2],
+];
+
+export interface Sample {
+  rooms: Omit<Room, 'id'>[];
+  bookings: BookingFields[];
+  tickets: Omit<Ticket, 'id'>[];
+  staff: Omit<StaffMember, 'id'>[];
+}
+
+export function sampleData(now = today()): Sample {
+  const next = random(108);
+  const pick = <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)];
+  const between = (min: number, max: number) => min + Math.floor(next() * (max - min + 1));
+
+  const rooms: Sample['rooms'] = ROOMS.flatMap(([dormName, prefix, type, capacity, perFloor]) =>
+    [1, 2].flatMap(floor => Array.from({ length: perFloor }, (_, i) => ({
+      number: `${prefix}-${floor}0${i + 1}`,
+      dormName,
+      type: prefix === 'G' && floor === 2 ? 'NRI' : type,
+      floor,
+      capacity,
+      active: true,
+      description: '',
+    }))));
+  const closed = rooms.find(r => r.number === 'A-205')!;
+  closed.active = false;
+  closed.description = 'Closed while the bathroom pipe is repaired.';
+
+  const person = () => {
+    const female = next() < 0.48;
+    const first = pick(female ? FEMALE : MALE);
+    const gujarati = /[^\p{ASCII}]/u.test(first);
+    return {
+      guestName: `${first} ${pick(gujarati ? SURNAME_GU : SURNAME)}`,
+      gender: female ? 'Female' : 'Male',
+      ageCategory: next() < 0.14 ? 'Child' : 'Adult',
+      // 00000 can't start a real Indian mobile number
+      contact: `00000 ${String(between(10000, 99999))}`,
+      city: pick(CITIES),
+    };
+  };
+
+  const bookings: BookingFields[] = [];
+  // Past stays, spread over the last month
+  for (let i = 0; i < 70; i++) {
+    const checkOut = addDays(now, -between(0, 28));
+    const checkIn = addDays(checkOut, -between(1, 4));
+    const room = pick(rooms.filter(r => r.active));
+    bookings.push({
+      ...newBooking({ ...person(), roomNo: room.number, checkIn, bookingType: 'Walk-In', pillow: 1, blanket: 1 }, now),
+      status: 'Checked Out', checkOut, estCheckOut: checkOut, daysStay: Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000),
+    });
+  }
+  // Tonight: some rooms empty, most part full, a few full, one over
+  for (const room of rooms.filter(r => r.active)) {
+    const taken = room.number === 'M-101' ? room.capacity + 1
+      : ['A-101', 'G-102', 'M-203'].includes(room.number) ? room.capacity
+        : next() < 0.25 ? 0 : between(1, Math.max(1, room.capacity - 1));
+    for (let i = 0; i < taken; i++) {
+      const reserved = i > 0 && next() < 0.2;
+      const base = { ...person(), roomNo: room.number };
+      bookings.push(reserved
+        ? newBooking({ ...base, bookingType: 'Reservation', estCheckIn: addDays(now, between(0, 4)), estCheckOut: addDays(now, between(5, 8)) }, now)
+        : newBooking({
+          ...base, bookingType: 'Walk-In', checkIn: addDays(now, -between(0, 3)), estCheckOut: addDays(now, between(1, 5)),
+          mattress: next() < 0.3 ? 1 : 0, pillow: 1, blanket: next() < 0.8 ? 1 : 0,
+        }, now));
+    }
+  }
+  // Something for each alert
+  const inHouse = bookings.filter(b => b.status === 'Checked In');
+  for (const b of inHouse.slice(2, 6)) b.estCheckOut = now;
+  for (const b of inHouse.slice(9, 11)) {
+    b.checkIn = addDays(now, -4);
+    b.estCheckOut = addDays(now, -1);
+  }
+  const reserved = bookings.filter(b => b.status === 'Reserved');
+  if (reserved[0]) reserved[0].estCheckIn = addDays(now, -1);
+  if (reserved[1]) reserved[1].estCheckIn = now;
+  bookings.push({ ...newBooking({ ...person(), roomNo: 'M-104', bookingType: 'Reservation', estCheckIn: addDays(now, -3) }, now), status: 'Cancelled' });
+
+  const ticket = (roomNo: string, category: string, description: string, priority: Ticket['priority'], status: Ticket['status'], ago: number, assignedTo = '') => ({
+    roomNo, category, description, priority, status, assignedTo,
+    dateReported: addDays(now, -ago), reportedBy: 'Front desk', comments: '',
+    startDate: status === 'Reported' ? '' : addDays(now, -ago + 1),
+    endDate: status === 'Completed' ? addDays(now, -ago + 2) : '',
+  });
+
+  return {
+    rooms,
+    bookings,
+    tickets: [
+      ticket('A-205', 'Plumbing', 'Water leaking from the bathroom pipe', 'High', 'In Process', 2, 'Maintenance team'),
+      ticket('G-101', 'Electrical', 'Ceiling fan not working', 'Medium', 'Reported', 1),
+      ticket('S-201', 'Furniture', 'Two chairs broken', 'Low', 'Reported', 4),
+      ticket('M-102', 'Electrical', 'Sparks from the switch near the door', 'Critical', 'Reported', 0),
+      ticket('A-101', 'Cleaning', 'Deep clean needed after checkout', 'Medium', 'Completed', 6, 'Housekeeping'),
+    ],
+    staff: [
+      { name: 'Harish Vyas', role: 'Utara coordinator', department: 'Management', email: '', phone: '00000 11111', shift: 'Morning', status: 'Active', joinDate: addDays(now, -400) },
+      { name: 'Smita Raval', role: 'Front desk', department: 'Front Office', email: '', phone: '00000 22222', shift: 'Morning', status: 'Active', joinDate: addDays(now, -200) },
+      { name: 'Ketan Bhatt', role: 'Front desk', department: 'Front Office', email: '', phone: '00000 33333', shift: 'Evening', status: 'Active', joinDate: addDays(now, -90) },
+      { name: 'Lata Chauhan', role: 'Bedding store', department: 'Housekeeping', email: '', phone: '00000 44444', shift: 'Morning', status: 'On Leave', joinDate: addDays(now, -120) },
+      { name: 'Yash Gohil', role: 'Electrician', department: 'Engineering', email: '', phone: '00000 55555', shift: 'Night', status: 'Active', joinDate: addDays(now, -30) },
+    ],
+  };
+}

@@ -1,0 +1,133 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { open, signInAs, watch } from './helpers';
+
+const PAGES: [path: string, heading: string | RegExp][] = [
+  ['/', /Jay Swaminarayan/], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
+  ['/services', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
+  ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'],
+];
+
+/** Nothing may stick out to the right. On a fault it names what does. */
+async function fits(page: Page, name: string) {
+  const out = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth <= width) return [];
+    return [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > width + 1)
+      .slice(0, 6).map(e => `${e.tagName} .${e.className} "${e.textContent?.slice(0, 30)}"`);
+  });
+  expect.soft(out, `${name} scrolls sideways`).toEqual([]);
+}
+
+async function check(page: Page, name: string, project: string) {
+  await fits(page, name);
+  await page.waitForTimeout(250); // let fades finish, or their colours read as low contrast
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect.soft(violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`), name).toEqual([]);
+  await page.screenshot({ path: `screens/${project}/${name}.jpg`, fullPage: true, animations: 'disabled', type: 'jpeg', quality: 60, scale: 'css' });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`every page in ${theme}`, async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme: theme });
+    const problems = watch(page);
+    await page.goto('./');
+    await expect(page.getByRole('button', { name: 'Test Owner' })).toBeVisible();
+    await check(page, `${theme}-sign-in`, info.project.name);
+    await signInAs(page, 'Test Owner');
+    for (const [path, heading] of PAGES) {
+      await open(page, path, heading);
+      await check(page, `${theme}-${path.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'today'}`, info.project.name);
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+test('dialogs fit the screen and pass the same checks', async ({ page }, info) => {
+  const problems = watch(page);
+  const shot = async (name: string) => {
+    const dialog = page.getByRole('dialog').last();
+    await expect(dialog).toBeVisible();
+    await page.waitForTimeout(250); // it slides in
+    const box = (await dialog.boundingBox())!;
+    const size = page.viewportSize()!;
+    expect(box.x).toBeGreaterThanOrEqual(-1);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width + 1);
+    expect(box.y).toBeGreaterThanOrEqual(-1);
+    expect(box.y + box.height).toBeLessThanOrEqual(size.height + 1);
+    const { violations } = await new AxeBuilder({ page }).include('dialog[open]').analyze();
+    expect.soft(violations.map(v => `${v.id}: ${v.nodes[0].target.join(' ')}`), name).toEqual([]);
+    await page.screenshot({ path: `screens/${info.project.name}/dialog-${name}.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
+  };
+  const close = async () => { await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); };
+  await signInAs(page, 'Test Owner');
+
+  await open(page, '/occupancy', 'Occupancy');
+  await page.getByRole('button', { name: /^A-101/ }).click();
+  await shot('room');
+  await close();
+  await open(page, '/bookings', 'Bookings');
+  await page.getByRole('button', { name: /^Check out / }).first().click();
+  await shot('check-out');
+  await close();
+  await open(page, '/bookings?tab=reservations', 'Bookings');
+  await page.getByRole('button', { name: /^Check in / }).nth(1).click();
+  await shot('check-in');
+  await close();
+  await open(page, '/services', 'Services');
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  await shot('ticket');
+  await close();
+  await open(page, '/history', 'History');
+  await page.getByRole('button', { name: /^Edit / }).first().click();
+  await shot('edit-booking');
+  await close();
+  await open(page, '/guests', 'Guests');
+  await page.locator('td.lead button').first().click();
+  await shot('guest');
+  await close();
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await shot('add-room');
+  await close();
+  await open(page, '/staff', 'Staff');
+  await page.getByRole('button', { name: 'Add person' }).click();
+  await shot('staff');
+  await close();
+  await open(page, '/users', 'Users');
+  await page.getByRole('button', { name: 'Add user' }).click();
+  await shot('user');
+  await close();
+  expect(problems).toEqual([]);
+});
+
+test('works at the narrowest and widest screens', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  for (const width of [320, 768, 1024, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [path, heading] of PAGES) {
+      await open(page, path, heading);
+      await fits(page, `${path} at ${width}px`);
+    }
+  }
+});
+
+test('prints the report and the room list without the menus', async ({ page }, info) => {
+  await signInAs(page, 'Test Owner');
+  for (const [path, heading] of [['/reports', 'Reports'], ['/room-details', 'Room details']] as const) {
+    await open(page, path, heading);
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.getByText('લોયાધામ મહોત્સવ ઉતારા')).toBeVisible();
+    await expect(page.locator('nav:visible, aside:visible, header:visible, button:visible')).toHaveCount(0);
+    await expect(page.getByRole('table').first()).toBeVisible();
+    await page.pdf({ path: `screens/${info.project.name}/print-${path.slice(1)}.pdf`, format: 'A4', printBackground: true });
+    await page.emulateMedia({ media: null });
+  }
+  // One part prints alone
+  await open(page, '/reports', 'Reports');
+  await page.evaluate(() => { window.print = () => { document.documentElement.dataset.seen = [...document.querySelectorAll('[data-part].printing')].map(e => (e as HTMLElement).dataset.part).join(); window.dispatchEvent(new Event('afterprint')); }; });
+  await page.getByRole('button', { name: 'Print “By city”' }).click();
+  expect(await page.evaluate(() => document.documentElement.dataset.seen)).toBe('cities');
+  expect(await page.locator('.printing').count()).toBe(0);
+});

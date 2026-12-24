@@ -1,0 +1,364 @@
+// The same checks run against the real server (with a PostgreSQL database in
+// TEST_DATABASE_URL) and against the browser-only test version, so the two
+// can't drift apart.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { permissionSet, ROUTES } from '../shared/access.js';
+import { addDays, today } from '../shared/dates.js';
+import { HttpError } from '../shared/rules.js';
+
+type Who = 'owner' | 'editor' | 'desk' | 'viewer' | null;
+interface Result { status: number; body: any } // eslint-disable-line @typescript-eslint/no-explicit-any
+interface Backend {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  call(who: Who, method: string, path: string, body?: unknown): Promise<Result>;
+}
+
+const people = {
+  owner: { role: 'Owner', permissions: permissionSet('all') },
+  editor: { role: 'Editor', permissions: permissionSet('all') },
+  desk: { role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'services']) },
+  viewer: { role: 'Viewer', permissions: permissionSet(['occupancy', 'reports']) },
+} as const;
+
+const PASSWORD = 'correct horse battery';
+
+/** One web request to the real server, without a network in between. */
+async function send(method: string, path: string, body?: unknown, token?: string): Promise<Result> {
+  const { handle } = await import('../server/app.js');
+  const res = await handle(new Request(`http://server.test${path}`, {
+    method: method.toUpperCase(),
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: method.toUpperCase() === 'GET' ? undefined : JSON.stringify(body ?? {}),
+  }));
+  return { status: res.status, body: await res.json() };
+}
+
+function server(): Backend {
+  let db: typeof import('../server/db.js');
+  const tokens = new Map<Who, string>();
+  return {
+    async start() {
+      process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+      db = await import('../server/db.js');
+      const name = (await db.getPool().query('SELECT current_database() AS n')).rows[0].n;
+      if (!name.endsWith('_test')) throw new Error('The test database’s name must end in _test, because it is emptied first');
+      await db.getPool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+      await db.prepareDatabase();
+      const { hashPassword } = await import('../server/auth.js');
+      const hash = await hashPassword(PASSWORD);
+      for (const [name, p] of Object.entries(people)) {
+        await db.getPool().query(
+          'INSERT INTO users (email, name, password_hash, role, permissions, force_change_pw) VALUES ($1,$2,$3,$4,$5,false)',
+          [`${name}@example.org`, name, hash, p.role, JSON.stringify(p.permissions)]);
+        const res = await send('POST', '/api/auth/login', { email: `${name}@example.org`, password: PASSWORD });
+        tokens.set(name as Who, res.body.token);
+      }
+    },
+    async stop() { await db.closePool(); },
+    call: (who, method, path, body) => send(method, path, body, who ? tokens.get(who) : undefined),
+  };
+}
+
+function demo(): Backend {
+  let lib: typeof import('../src/lib/demo');
+  return {
+    async start() {
+      lib = await import('../src/lib/demo');
+      // Start as empty as the real database
+      const call = this.call;
+      for (const b of (await call('owner', 'GET', '/api/bookings?pageSize=200')).body.data) await call('owner', 'DELETE', `/api/bookings/${b.id}`);
+      for (const b of (await call('owner', 'GET', '/api/bookings?pageSize=200')).body.data) await call('owner', 'DELETE', `/api/bookings/${b.id}`);
+      for (const r of (await call('owner', 'GET', '/api/rooms')).body) await call('owner', 'DELETE', `/api/rooms/${r.id}`);
+      for (const t of (await call('owner', 'GET', '/api/maintenance')).body) await call('owner', 'DELETE', `/api/maintenance/${t.id}`);
+      for (const s of (await call('owner', 'GET', '/api/staff')).body) await call('owner', 'DELETE', `/api/staff/${s.id}`);
+    },
+    async stop() {},
+    async call(who, method, path, body) {
+      const user = lib.demoUsers().find(u => u.email === `${who}@example.org`);
+      try {
+        const result = await lib.demoRequest(method, path, body ?? {}, user ? lib.demoToken(user.id) : null);
+        const created = method === 'POST' && /^\/api\/(bookings|rooms|staff|users|maintenance)$/.test(path);
+        return { status: created ? 201 : 200, body: result };
+      } catch (e) {
+        if (e instanceof HttpError) return { status: e.status, body: { error: e.message, code: e.code } };
+        throw e;
+      }
+    },
+  };
+}
+
+const backends: [string, () => Backend][] = [['test version in the browser', demo]];
+if (process.env.TEST_DATABASE_URL) backends.push(['real server', server]);
+
+describe.each(backends)('%s', (name, make) => {
+  const api = make();
+  const now = today();
+  beforeAll(() => api.start(), 60_000);
+  afterAll(() => api.stop());
+
+  const guest = (over = {}) => ({ roomNo: 'T-1', guestName: 'Asha Patel', gender: 'Female', city: 'Surat', contact: '98 765', ...over });
+  const ok = async (who: Who, method: string, path: string, body?: unknown) => {
+    const res = await api.call(who, method, path, body);
+    expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    return res.body;
+  };
+
+  it('turns everyone away without a sign-in', async () => {
+    for (const key of Object.keys(ROUTES)) {
+      const [method, path] = key.split(' ');
+      const res = await api.call(null, method, path.replace(':id', crypto.randomUUID()));
+      expect(res.status, key).toBe(401);
+    }
+  });
+
+  it('enforces roles and permissions on every route', async () => {
+    const allowed: Record<string, Who[]> = {
+      'GET /api/dashboard': ['owner', 'editor', 'desk', 'viewer'],
+      'GET /api/bookings/active': ['owner', 'editor', 'desk'],
+      'GET /api/bookings': ['owner', 'editor'],
+      'GET /api/guests': ['owner', 'editor'],
+      'GET /api/reports': ['owner', 'editor', 'viewer'],
+      'GET /api/maintenance': ['owner', 'editor', 'desk'],
+      'GET /api/staff': ['owner', 'editor'],
+      'GET /api/users': ['owner'],
+      'GET /api/audit-logs': ['owner'],
+      'GET /api/errorlogs': ['owner'],
+      'GET /api/rooms': ['owner', 'editor', 'desk', 'viewer'],
+    };
+    for (const [key, who] of Object.entries(allowed)) {
+      const [method, path] = key.split(' ');
+      for (const p of Object.keys(people) as Who[]) {
+        expect((await api.call(p, method, path)).status, `${p} ${key}`).toBe(who.includes(p) ? 200 : 403);
+      }
+    }
+    const id = crypto.randomUUID();
+    for (const [method, path] of [
+      ['POST', '/api/rooms'], ['PUT', `/api/rooms/${id}`], ['DELETE', `/api/rooms/${id}`], ['PUT', `/api/bookings/${id}`],
+      ['DELETE', `/api/bookings/${id}`], ['PUT', '/api/settings'], ['POST', '/api/staff'], ['POST', '/api/users'], ['DELETE', `/api/maintenance/${id}`],
+    ]) expect((await api.call('desk', method, path)).status, `desk ${method} ${path}`).toBe(403);
+    expect((await api.call('viewer', 'POST', '/api/bookings', guest())).status).toBe(403);
+    expect((await api.call('editor', 'POST', '/api/users', {})).status).toBe(403);
+  });
+
+  it('adds rooms and refuses a number twice', async () => {
+    await ok('editor', 'POST', '/api/rooms', { number: 'T-1', dormName: 'Test Bhavan', type: 'General', capacity: 2 });
+    await ok('editor', 'POST', '/api/rooms', { number: 'T-10', dormName: 'Test Bhavan', type: 'Family', capacity: 4 });
+    await ok('editor', 'POST', '/api/rooms', { number: 'T-2', dormName: 'Test Bhavan', type: 'VIP', capacity: 1, active: false });
+    expect((await api.call('editor', 'POST', '/api/rooms', { number: 'T-1', capacity: 2 })).status).toBe(409);
+    expect((await api.call('editor', 'POST', '/api/rooms', { number: 'T-9', capacity: 0 })).status).toBe(400);
+    expect((await ok('viewer', 'GET', '/api/rooms')).map((r: { number: string }) => r.number)).toEqual(['T-1', 'T-2', 'T-10']);
+  });
+
+  it('checks a guest in and out, freeing the bed', async () => {
+    const before = (await ok('desk', 'POST', '/api/bookings', guest({ estCheckOut: addDays(now, 2), pillow: 2 })));
+    expect(before).toMatchObject({ status: 'Checked In', checkIn: now, checkOut: '', estCheckOut: addDays(now, 2), pillow: 2, createdBy: 'desk@example.org' });
+    expect(before.bookingId).toBeGreaterThanOrEqual(10001);
+    let room = (await ok('desk', 'GET', '/api/dashboard')).rooms.find((r: { number: string }) => r.number === 'T-1');
+    expect(room).toMatchObject({ checkedIn: 1, reserved: 0 });
+    expect(room.guests[0].guestName).toBe('Asha Patel');
+    const out = await ok('desk', 'POST', `/api/bookings/${before.id}/check-out`);
+    expect(out).toMatchObject({ status: 'Checked Out', checkOut: now, daysStay: 0 });
+    room = (await ok('desk', 'GET', '/api/dashboard')).rooms.find((r: { number: string }) => r.number === 'T-1');
+    expect(room.checkedIn).toBe(0);
+    expect((await api.call('desk', 'POST', `/api/bookings/${before.id}/check-out`)).status).toBe(409);
+  });
+
+  it('gives each booking the next number', async () => {
+    const a = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'T-10' }));
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'T-10' }));
+    expect(b.bookingId).toBe(a.bookingId + 1);
+    await ok('desk', 'POST', `/api/bookings/${a.id}/check-out`);
+    await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`);
+  });
+
+  it('asks before overbooking, and never uses a closed room', async () => {
+    const ids: string[] = [];
+    ids.push((await ok('desk', 'POST', '/api/bookings', guest())).id);
+    // A reservation holds a bed too
+    ids.push((await ok('desk', 'POST', '/api/bookings', guest({ bookingType: 'Reservation', estCheckIn: now }))).id);
+    const full = await api.call('desk', 'POST', '/api/bookings', guest());
+    expect(full).toMatchObject({ status: 409, body: { code: 'ROOM_FULL' } });
+    ids.push((await ok('desk', 'POST', '/api/bookings', guest({ force: true }))).id);
+    expect((await api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'T-2', force: true }))).status).toBe(409);
+    expect((await api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'nowhere' }))).status).toBe(400);
+    const room = (await ok('owner', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === 'T-1');
+    expect(room).toMatchObject({ checkedIn: 2, reserved: 1, capacity: 2 });
+    expect((await api.call('editor', 'DELETE', `/api/rooms/${room.id}`)).status).toBe(409);
+    for (const id of ids) await ok('editor', 'DELETE', `/api/bookings/${id}`);
+  });
+
+  it('moves a reservation to checked in, or cancels it', async () => {
+    const r = await ok('desk', 'POST', '/api/bookings', guest({ bookingType: 'Reservation', estCheckIn: addDays(now, 1), estCheckOut: addDays(now, 3) }));
+    expect(r).toMatchObject({ status: 'Reserved', checkIn: '' });
+    const arrived = await ok('desk', 'POST', `/api/bookings/${r.id}/check-in`, { mattress: 1 });
+    expect(arrived).toMatchObject({ status: 'Checked In', checkIn: now, mattress: 1, pillow: 0 });
+    expect((await api.call('desk', 'POST', `/api/bookings/${r.id}/cancel`)).status).toBe(409);
+    await ok('desk', 'POST', `/api/bookings/${r.id}/check-out`);
+
+    const c = await ok('desk', 'POST', '/api/bookings', guest({ bookingType: 'Reservation', estCheckIn: addDays(now, 1) }));
+    expect((await ok('desk', 'POST', `/api/bookings/${c.id}/cancel`)).status).toBe('Cancelled');
+    expect((await ok('desk', 'GET', '/api/bookings/active')).some((b: { id: string }) => b.id === c.id)).toBe(false);
+    expect((await ok('owner', 'GET', '/api/bookings?status=Cancelled')).data.map((b: { id: string }) => b.id)).toContain(c.id);
+  });
+
+  it('keeps Gujarati names and refuses bad input', async () => {
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ guestName: '  રમેશભાઈ પટેલ 12૩ ', contact: '+91 98x7' }));
+    expect(b).toMatchObject({ guestName: 'રમેશભાઈ પટેલ', contact: '+91 987' });
+    for (const wrong of [
+      { guestName: '123' }, { roomNo: '' }, { checkIn: '2026-02-30' }, { estCheckOut: addDays(now, -5) },
+      { gender: 'x' }, { pillow: -1 }, { pillow: 1.5 },
+    ]) expect((await api.call('desk', 'POST', '/api/bookings', guest(wrong))).status, JSON.stringify(wrong)).toBe(400);
+    await ok('editor', 'DELETE', `/api/bookings/${b.id}`);
+  });
+
+  it('edits a booking, clears fields, and spots a clash between two editors', async () => {
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ notes: 'Ground floor please', estCheckOut: addDays(now, 1) }));
+    await new Promise(r => setTimeout(r, 5));
+    const edited = await ok('editor', 'PUT', `/api/bookings/${b.id}`, {
+      updatedAt: b.updatedAt, notes: '', city: '', status: 'Checked Out', checkIn: addDays(now, -3), checkOut: now,
+    });
+    expect(edited).toMatchObject({ notes: '', city: '', status: 'Checked Out', daysStay: 3, updatedBy: 'editor@example.org' });
+    const clash = await api.call('owner', 'PUT', `/api/bookings/${b.id}`, { updatedAt: b.updatedAt, city: 'Rajkot' });
+    expect(clash).toMatchObject({ status: 409, body: { code: 'CHANGED' } });
+    expect((await api.call('owner', 'PUT', `/api/bookings/${b.id}`, { checkOut: addDays(now, -9) })).status).toBe(400);
+    expect((await api.call('owner', 'PUT', `/api/bookings/${crypto.randomUUID()}`, {})).status).toBe(404);
+  });
+
+  it('searches history and lists guests', async () => {
+    await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'Find Me', city: 'Anand', roomNo: 'T-10' }));
+    const second = await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'find me', city: 'Anand', roomNo: 'T-10' }));
+    const found = await ok('editor', 'GET', '/api/bookings?name=FIND&city=ana&pageSize=1');
+    expect(found).toMatchObject({ total: 2, pages: 2, page: 1 });
+    expect(found.data).toHaveLength(1);
+    expect((await ok('editor', 'GET', '/api/bookings?name=%25')).total).toBe(0);
+    expect((await ok('editor', 'GET', `/api/bookings?from=${addDays(now, 1)}`)).data.every((b: { estCheckIn: string }) => b.estCheckIn > now)).toBe(true);
+    const list = await ok('editor', 'GET', '/api/guests?q=find');
+    expect(list).toMatchObject({ total: 1, data: [{ stays: 2, lastRoom: 'T-10', lastStatus: 'Checked In' }] });
+    await ok('desk', 'POST', `/api/bookings/${second.id}/check-out`);
+  });
+
+  it('counts a guest who came and left in both report columns', async () => {
+    const day = addDays(now, -200);
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'Report Person', city: "O'Town", roomNo: 'T-10', checkIn: day }));
+    await ok('editor', 'PUT', `/api/bookings/${b.id}`, { status: 'Checked Out', checkOut: addDays(day, 2) });
+    const r = await ok('viewer', 'GET', `/api/reports?from=${day}&to=${addDays(day, 5)}&city=${encodeURIComponent("o'town")}&dorm=${encodeURIComponent('Test Bhavan')}`);
+    expect(r.cities).toEqual([{
+      city: "O'Town", checkIns: { male: 0, female: 1, other: 0, total: 1 }, checkOuts: { male: 0, female: 1, other: 0, total: 1 },
+    }]);
+    expect(r.daily).toHaveLength(6);
+    expect(r.totals).toMatchObject({ checkIns: 1, checkOuts: 1 });
+    expect((await api.call('viewer', 'GET', `/api/reports?from=${now}&to=${day}`)).status).toBe(400);
+  });
+
+  it('tracks repairs and flags the room', async () => {
+    const t = await ok('desk', 'POST', '/api/maintenance', { roomNo: 'T-10', description: 'Leak', priority: 'High', category: 'Plumbing' });
+    expect(t).toMatchObject({ status: 'Reported', dateReported: now, reportedBy: 'desk@example.org' });
+    const flag = async () => (await ok('owner', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === 'T-10').needsRepair;
+    expect(await flag()).toBe(true);
+    await ok('desk', 'PUT', `/api/maintenance/${t.id}`, { status: 'Completed', assignedTo: 'Yash' });
+    expect(await flag()).toBe(false);
+    await ok('editor', 'DELETE', `/api/maintenance/${t.id}`);
+  });
+
+  it('manages staff without passwords', async () => {
+    const s = await ok('editor', 'POST', '/api/staff', { name: 'Smita', phone: '123', password: 'secret' });
+    expect(JSON.stringify(s)).not.toContain('secret');
+    expect((await ok('editor', 'PUT', `/api/staff/${s.id}`, { phone: '' })).phone).toBe('');
+    await ok('editor', 'DELETE', `/api/staff/${s.id}`);
+  });
+
+  it('manages users and protects the last Owner', async () => {
+    const u = await ok('owner', 'POST', '/api/users', { email: ' New@Example.org ', name: 'New Person', password: 'long enough', role: 'Viewer', permissions: { reports: true, nonsense: true } });
+    expect(u).toMatchObject({ email: 'new@example.org', role: 'Viewer', forceChangePw: true });
+    expect(u.permissions).toEqual(permissionSet(['reports']));
+    expect(JSON.stringify(u)).not.toContain('hash');
+    expect((await api.call('owner', 'POST', '/api/users', { email: 'new@example.org', name: 'X', password: 'long enough' })).status).toBe(409);
+    expect((await api.call('owner', 'POST', '/api/users', { email: 'b@example.org', name: 'X', password: 'short' })).status).toBe(400);
+    await ok('owner', 'DELETE', `/api/users/${u.id}`);
+    const me = (await ok('owner', 'GET', '/api/auth/me')).user;
+    expect((await api.call('owner', 'DELETE', `/api/users/${me.id}`)).status).toBe(400);
+    expect((await api.call('owner', 'PUT', `/api/users/${me.id}`, { role: 'Viewer' })).status).toBe(400);
+  });
+
+  it('saves settings and keeps a log', async () => {
+    await ok('editor', 'PUT', '/api/settings', { key: 'roomTypes', value: ['General', ' Family ', 'General', ''] });
+    expect((await ok('viewer', 'GET', '/api/settings')).roomTypes).toEqual(['General', 'Family']);
+    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'roomTypes', value: [] })).status).toBe(400);
+    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'other', value: ['x'] })).status).toBe(400);
+    const log = await ok('owner', 'GET', '/api/audit-logs');
+    expect(log[0]).toMatchObject({ action: 'update_settings', userEmail: 'editor@example.org' });
+    expect(log.some((l: { action: string; label: string }) => l.action === 'reserve' && l.label === 'Asha Patel')).toBe(true);
+  });
+
+  if (name === 'real server') {
+    it('has no way to wipe or fill the database over the web', async () => {
+      for (const method of ['GET', 'POST']) expect((await api.call(null, method, '/api/seed')).status).toBe(404);
+    });
+
+    it('lets only one of two desks take the last bed', async () => {
+      await ok('editor', 'POST', '/api/rooms', { number: 'R-1', capacity: 1 });
+      const both = await Promise.all([1, 2, 3, 4].map(() => api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'R-1' }))));
+      expect(both.map(r => r.status).sort()).toEqual([201, 409, 409, 409]);
+    });
+
+    it('answers other sites, bad requests and unknown addresses safely', async () => {
+      const { handle } = await import('../server/app.js');
+      process.env.ALLOWED_ORIGINS = 'https://someone.github.io/';
+      const ask = (method: string, origin: string, body?: string) =>
+        handle(new Request('http://server.test/api/auth/login', { method, headers: { Origin: origin }, body }));
+      const before = await ask('OPTIONS', 'https://Someone.github.io');
+      expect(before.status).toBe(204);
+      expect(before.headers.get('access-control-allow-origin')).toBe('https://Someone.github.io');
+      expect(before.headers.get('access-control-allow-headers')).toContain('Authorization');
+      expect((await ask('OPTIONS', 'https://elsewhere.example')).headers.get('access-control-allow-origin')).toBeNull();
+      expect((await ask('POST', 'https://someone.github.io', '{broken')).status).toBe(400);
+      expect((await ask('POST', 'https://someone.github.io', '[1]')).status).toBe(400);
+      expect((await ask('POST', 'https://someone.github.io', JSON.stringify({ email: 'x'.repeat(200_000) }))).status).toBe(413);
+      expect((await send('GET', '/api/nothing')).status).toBe(404);
+      expect((await send('GET', '/api/health')).body).toEqual({ status: 'ok' });
+      expect((await send('PUT', '/api/rooms/not-an-id', { number: 'x' }, (await send('POST', '/api/auth/login', { email: 'owner@example.org', password: PASSWORD })).body.token)).status).toBe(404);
+    });
+
+    it('keeps other database roles away from the tables', async () => {
+      const db = await import('../server/db.js');
+      await ok('owner', 'POST', '/api/rooms', { number: 'LOCK-1', capacity: 1 });
+      const client = await db.getPool().connect();
+      try {
+        // The rights Neon's Data API gives its visitors, taken back at the end
+        await client.query(`BEGIN; CREATE ROLE utara_visitor; GRANT USAGE ON SCHEMA public TO utara_visitor;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO utara_visitor; SET LOCAL ROLE utara_visitor`);
+        for (const table of ['users', 'rooms', 'bookings', 'staff', 'audit_logs']) {
+          expect((await client.query(`SELECT * FROM ${table}`)).rows, table).toEqual([]);
+        }
+        expect((await client.query(`UPDATE users SET role = 'Owner'`)).rowCount).toBe(0);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+      expect((await ok('owner', 'GET', '/api/rooms')).some((r: { number: string }) => r.number === 'LOCK-1')).toBe(true);
+    });
+
+    it('locks an account after five wrong passwords, and signs other devices out on a new one', async () => {
+      const u = { email: 'lock@example.org', name: 'Lock', password: 'first password', role: 'Viewer', permissions: { reports: true } };
+      const { id } = await ok('owner', 'POST', '/api/users', u);
+      const login = (password: string) => api.call(null, 'POST', '/api/auth/login', { email: u.email, password });
+      const as = (token: string, method: 'get' | 'post', path: string, body = {}) => send(method, path, body, token);
+
+      const first = (await login(u.password)).body;
+      expect((await as(first.token, 'get', '/api/reports')).body.code).toBe('CHANGE_PASSWORD');
+      expect((await as(first.token, 'post', '/api/auth/change-password', { oldPassword: 'wrong', newPassword: 'second password' })).status).toBe(400);
+      const changed = await as(first.token, 'post', '/api/auth/change-password', { oldPassword: u.password, newPassword: 'second password' });
+      expect(changed.status).toBe(200);
+      expect((await as(first.token, 'get', '/api/reports')).status).toBe(401);
+      expect((await as(changed.body.token, 'get', '/api/reports')).status).toBe(200);
+
+      for (let i = 0; i < 5; i++) expect((await login('nope')).status).toBe(401);
+      expect((await login('second password')).status).toBe(423);
+      await ok('owner', 'PUT', `/api/users/${id}`, { password: 'third password' });
+      expect((await login('third password')).body.user.forceChangePw).toBe(false);
+      await ok('owner', 'DELETE', `/api/users/${id}`);
+      expect((await as(changed.body.token, 'get', '/api/reports')).status).toBe(401);
+    }, 30_000);
+  }
+});

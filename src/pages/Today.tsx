@@ -1,0 +1,105 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, Plus } from 'lucide-react';
+import { ROUTES } from '../../shared/access';
+import { dueState } from '../../shared/rules';
+import type { Booking, Dashboard } from '../../shared/types';
+import { GuestRow, MoveDialog, type Move } from '../components/bookings';
+import { Empty, Loaded, PageHead, Stat } from '../components/ui';
+import { useApi } from '../lib/data';
+import { useCan, useSession } from '../lib/session';
+
+export default function Today() {
+  const user = useSession(s => s.user)!;
+  const state = useApi<Dashboard>('/api/dashboard');
+  const canBook = useCan(ROUTES['POST /api/bookings']);
+  const [move, setMove] = useState<Move>(null);
+
+  return (
+    <>
+      <PageHead title={`Jay Swaminarayan, ${user.name}`}
+        note={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}>
+        {canBook && <Link to="/bookings" className="btn btn-main"><Plus size={17} aria-hidden />New booking</Link>}
+      </PageHead>
+      <Loaded state={state}>{data => <Overview data={data} act={canBook ? setMove : undefined} />}</Loaded>
+      <MoveDialog move={move} onClose={() => setMove(null)} />
+    </>
+  );
+}
+
+function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
+  const { rooms, today } = data;
+  const s = useMemo(() => {
+    const all = rooms.flatMap(r => r.guests);
+    const state = (b: Booking) => dueState(b, today);
+    const inHouse = all.filter(b => b.status === 'Checked In');
+    const reserved = all.filter(b => b.status === 'Reserved');
+    const open = rooms.filter(r => r.active);
+    const late = (b: Booking) => (state(b) === 'overdue' ? 0 : 1);
+    const sorted = (list: Booking[]) => list.filter(state).sort((a, b) => late(a) - late(b) || a.roomNo.localeCompare(b.roomNo, 'en', { numeric: true }));
+    const buildings = new Map<string, { beds: number; taken: number }>();
+    for (const r of open) {
+      const b = buildings.get(r.dormName || 'Other rooms') ?? { beds: 0, taken: 0 };
+      b.beds += r.capacity;
+      b.taken += r.guests.length;
+      buildings.set(r.dormName || 'Other rooms', b);
+    }
+    return {
+      inHouse, reserved, leaving: sorted(inHouse), arriving: sorted(reserved), buildings: [...buildings],
+      beds: open.reduce((n, r) => n + r.capacity, 0),
+      free: open.reduce((n, r) => n + Math.max(0, r.capacity - r.guests.length), 0),
+      repairs: rooms.filter(r => r.needsRepair),
+    };
+  }, [rooms, today]);
+  const overdue = s.leaving.filter(b => dueState(b, today) === 'overdue').length;
+  const lateArrivals = s.arriving.filter(b => dueState(b, today) === 'overdue').length;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Guests staying" value={s.inHouse.length} note={`${s.reserved.length} more reserved`} />
+        <Stat label="Beds free" value={s.free} note={`of ${s.beds} in open rooms`} />
+        <Stat label="To arrive" value={s.arriving.length} note={lateArrivals ? `${lateArrivals} late` : 'today'} />
+        <Stat label="To leave" value={s.leaving.length} note={overdue ? `${overdue} overdue` : 'today'} alert={overdue > 0} />
+      </div>
+
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <People title="Arriving" none="No one else is due to arrive today" list={s.arriving} act={act} />
+        <People title="Leaving" none="No one else is due to leave today" list={s.leaving} act={act} />
+      </div>
+
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <section className="card p-5">
+          <h2 className="mb-4 text-[21px]">Beds by building</h2>
+          <ul className="space-y-4">
+            {s.buildings.map(([name, b]) => (
+              <li key={name}>
+                <div className="mb-1 flex justify-between gap-3"><span>{name}</span><span className="text-muted">{b.taken} of {b.beds}</span></div>
+                <div className="h-2 overflow-hidden rounded-full bg-sunken">
+                  <div className="h-full rounded-full bg-(--accent-fill)" style={{ width: `${Math.min(100, (b.taken / b.beds) * 100)}%` }} />
+                </div>
+              </li>
+            ))}
+            {!s.buildings.length && <li className="text-muted">Rooms you add will show here.</li>}
+          </ul>
+        </section>
+        <section className="card p-5">
+          <h2 className="mb-1 text-[21px]">Rooms needing repair</h2>
+          <p className="mb-3 text-[14px] text-muted">Open tickets marked High or Critical</p>
+          {s.repairs.length
+            ? <ul className="flex flex-wrap gap-2">{s.repairs.map(r => <li key={r.id} className="rounded-[11px] border border-line px-3 py-1.5"><strong>{r.number}</strong> <span className="text-[14px] text-muted">{r.dormName}</span></li>)}</ul>
+            : <p>None right now.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+const People = ({ title, list, none, act }: { title: string; list: Booking[]; none: string; act?: (m: Move) => void }) => (
+  <section className="card overflow-hidden">
+    <h2 className="border-b border-line px-5 py-4 text-[21px]">{title} <span className="font-normal text-muted">{list.length || ''}</span></h2>
+    {list.length
+      ? <ul className="xl:max-h-[460px] xl:overflow-y-auto">{list.map(b => <GuestRow key={b.id} booking={b} room act={act} />)}</ul>
+      : <Empty icon={CheckCircle2} title={none} />}
+  </section>
+);
