@@ -5,8 +5,9 @@ import { showDate } from '../../shared/dates';
 import { AGES, BOOKING_STATUSES, GENDERS } from '../../shared/rules';
 import type { Booking, Page, RoomWithCounts } from '../../shared/types';
 import { RoomPicker, useForceable } from '../components/bookings';
+import { DateField, Filter, Filters, SearchBox, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, Filter, IconButton, Loaded, Notice, PageHead, Pager, Scroll, SelectField, TextArea, TextField } from '../components/ui';
+import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -22,23 +23,23 @@ export default function History() {
   const [editing, setEditing] = useState<Booking | null>(null);
   const [deleting, setDeleting] = useState<Booking | null>(null);
   const set = (patch: Partial<typeof NONE>) => { setFilters(f => ({ ...f, ...patch })); setPage(1); };
-  const any = Object.values(filters).some(Boolean);
+  const count = Object.entries(filters).filter(([key, value]) => key !== 'name' && value).length;
+  const any = count > 0 || !!filters.name;
   const found = Object.values(slow).some(Boolean); // what the list on the screen was asked for
 
   return (
     <>
       <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`} />
-      <div className="mb-4 grid grid-cols-2 items-end gap-2 md:grid-cols-4">
-        <TextField label="Name" type="search" value={filters.name} onChange={e => set({ name: e.target.value })} />
-        <TextField label="Room" type="search" value={filters.room} onChange={e => set({ room: e.target.value })} />
-        <TextField label="City" type="search" value={filters.city} onChange={e => set({ city: e.target.value })} />
-        <Filter all="Any status" value={filters.status} options={BOOKING_STATUSES} onChange={status => set({ status })} />
-        <TextField label="Arrived from" type="date" max={filters.to} value={filters.from} onChange={e => set({ from: e.target.value })} />
-        <TextField label="Arrived until" type="date" min={filters.from} value={filters.to} onChange={e => set({ to: e.target.value })} />
-        <Filter all="Any kind" value={filters.bookingType} options={[{ value: 'Walk-In', label: 'Walk-ins' }, { value: 'Reservation', label: 'Reservations' }]} onChange={bookingType => set({ bookingType })} />
-        <Filter all="Any gender" value={filters.gender} options={GENDERS} onChange={gender => set({ gender })} />
-      </div>
-      {any && <Button small className="mb-4" onClick={() => { setFilters(NONE); setPage(1); }}>Clear filters</Button>}
+      <SearchBox label="Find by guest’s name" className="mb-3" value={filters.name} onChange={name => set({ name })} />
+      <Filters count={count} onClear={() => { setFilters(f => ({ ...NONE, name: f.name })); setPage(1); }} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
+        <DateField label="Arrived from" max={filters.to} value={filters.from} onChange={from => set({ from })} />
+        <DateField label="Arrived until" min={filters.from} value={filters.to} onChange={to => set({ to })} />
+        <TextField label="Room" placeholder="Any room" value={filters.room} onChange={e => set({ room: e.target.value })} />
+        <TextField label="City" placeholder="Any city" value={filters.city} onChange={e => set({ city: e.target.value })} />
+        <Filter label="Status" all="Any status" value={filters.status} options={BOOKING_STATUSES} onChange={status => set({ status })} />
+        <Filter label="Kind" all="Any kind" value={filters.bookingType} options={[{ value: 'Walk-In', label: 'Walk-ins' }, { value: 'Reservation', label: 'Reservations' }]} onChange={bookingType => set({ bookingType })} />
+        <Filter label="Gender" all="Any gender" value={filters.gender} options={GENDERS} onChange={gender => set({ gender })} />
+      </Filters>
       <Loaded state={state}>{({ data, pages, total }) => (
         <div className="card overflow-hidden">
           {data.length ? (
@@ -94,7 +95,7 @@ function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => voi
     onClose();
   });
   const day = (label: string, key: 'checkIn' | 'checkOut' | 'estCheckIn' | 'estCheckOut', min?: string) =>
-    <TextField label={label} type="date" min={min} value={form[key]} onChange={e => set({ [key]: e.target.value })} />;
+    <DateField label={label} min={min} value={form[key]} onChange={v => set({ [key]: v })} />;
 
   return (
     <Dialog title={`Booking ${booking.bookingId}`} width={640} onClose={onClose} onSubmit={save.submit}
@@ -103,11 +104,11 @@ function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => voi
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <TextField label="Guest’s name" wide required maxLength={100} value={form.guestName} onChange={e => set({ guestName: e.target.value })} />
         <RoomPicker rooms={rooms} value={form.roomNo} onChange={roomNo => set({ roomNo })} />
-        <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={e => set({ gender: e.target.value as Booking['gender'] })} />
-        <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={e => set({ ageCategory: e.target.value as Booking['ageCategory'] })} />
+        <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => set({ gender: v })} />
+        <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
         <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
         <TextField label="Phone" type="tel" maxLength={20} value={form.contact} onChange={e => set({ contact: e.target.value })} />
-        <SelectField label="Status" wide options={BOOKING_STATUSES} value={form.status} onChange={e => set({ status: e.target.value as Booking['status'] })} />
+        <SelectField label="Status" wide options={BOOKING_STATUSES} value={form.status} onChange={v => set({ status: v })} />
         {/* Each status has its own pair of dates */}
         {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}
         {form.status === 'Checked Out' && <>{day('Checked in', 'checkIn')}{day('Checked out', 'checkOut', form.checkIn)}</>}

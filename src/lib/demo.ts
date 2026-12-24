@@ -3,9 +3,9 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkEmail, checkEvent, checkPassword, checkRoom,
+  arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkEmail, checkEvent, checkPassword, checkPlaces, checkRoom,
   checkRoomCanTake, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, HttpError, leave,
-  needsRepair, newBooking, paging, reportRange, sortEvents, sortRooms, sortTickets, takesBed,
+  needsRepair, newBooking, paging, reportRange, sortEvents, sortRooms, sortTickets, takesBed, type Place,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
@@ -13,7 +13,7 @@ import type {
   Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v2';
+const KEY = 'utara-test-data-v3';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -65,7 +65,7 @@ function fresh(): Store {
   };
   const next: Data = {
     ...emptyEvent(fixedId(102), { name: 'Youth shibir', place: 'Surat', startDate: addDays(today(), 40), endDate: addDays(today(), 45), notes: '' }),
-    members: { [editor.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'rooms']) } },
+    members: { [editor.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'rooms', 'events']) } },
     rooms: ['1', '2', '3'].map(n => ({ id: newId(), number: `Hall ${n}`, dormName: 'School building', type: 'General', floor: 0, capacity: 20, active: true, description: '' })),
   };
   return { people, events: [main, next], audit: [], nextBookingId: 10001 + sample.bookings.length };
@@ -109,6 +109,16 @@ const me = (store: Store, p: Person): Me => ({
   user: asUser(p, p.owner ? OWNER : NOBODY),
   events: sortEvents(store.events.filter(e => memberIn(p, e)).map(e => ({ ...info(e), ...memberIn(p, e)! }))),
 });
+
+/** Puts someone in exactly these events. */
+function setPlaces(store: Store, id: string, places: Place[]) {
+  if (places.some(p => !store.events.some(e => e.id === p.id))) throw new HttpError(409, 'That event no longer exists', 'NO_EVENT');
+  for (const e of store.events) {
+    const place = places.find(p => p.id === e.id);
+    if (place) e.members[id] = { role: place.role, permissions: place.permissions };
+    else delete e.members[id];
+  }
+}
 
 const account = (store: Store, p: Person): Account => ({
   id: p.id, email: p.email, name: p.name, owner: p.owner, forceChangePw: p.forceChangePw,
@@ -178,11 +188,15 @@ const handlers: Record<RouteKey, Handler> = {
     return { token: demoToken(person.id), ...me(store, person) };
   },
 
-  'GET /api/events': ({ store }): EventDetails[] => sortEvents(store.events.map(e => ({
-    ...info(e), rooms: e.rooms.length, bookings: e.bookings.length,
-    staying: e.bookings.filter(b => b.status === 'Checked In').length,
-    people: store.people.filter(p => !p.owner && e.members[p.id]).length,
-  }))),
+  'GET /api/events': ({ store, person }): EventDetails[] => {
+    const mine = store.events.filter(e => memberIn(person, e));
+    if (!mine.some(e => memberIn(person, e)!.permissions.events) && !person.owner) throw new HttpError(403, 'You don’t have permission to do that');
+    return sortEvents(mine.map(e => ({
+      ...info(e), rooms: e.rooms.length, bookings: e.bookings.length,
+      staying: e.bookings.filter(b => b.status === 'Checked In').length,
+      people: store.people.filter(p => !p.owner && e.members[p.id]).length,
+    })));
+  },
   'POST /api/events': ({ store, user, body }) => {
     const event = emptyEvent(newId(), checkEvent(body));
     store.events.push(event);
@@ -331,11 +345,12 @@ const handlers: Record<RouteKey, Handler> = {
     const { store, data, body } = call;
     const email = checkEmail(body.email);
     const u = checkUser(body);
+    const places = checkPlaces(body.events) ?? [{ id: data.id, role: u.role as Place['role'], permissions: u.permissions }];
     checkPassword(body.password);
     if (store.people.some(p => p.email === email)) throw new HttpError(409, 'That email address already has an account');
     const person: Person = { id: newId(), email, name: u.name, owner: u.role === 'Owner', forceChangePw: u.forceChangePw, createdAt: new Date().toISOString() };
     store.people.push(person);
-    if (!person.owner) data.members[person.id] = { role: u.role, permissions: u.permissions };
+    if (!person.owner) setPlaces(store, person.id, places);
     log(call, 'create_user', 'users', person.id, person.name);
     return account(store, person);
   },
@@ -343,12 +358,14 @@ const handlers: Record<RouteKey, Handler> = {
     const { store, data, body, id } = call;
     const target = find(store.people, id, 'user');
     if (body.password) checkPassword(body.password);
+    const places = checkPlaces(body.events);
     const place = memberIn(target, data);
     const u = checkUser(body, { name: target.name, forceChangePw: target.forceChangePw, ...(place ?? NOBODY) });
     if (id === call.person.id && u.role !== 'Owner') throw new HttpError(400, 'You can’t take the Owner role away from yourself');
     Object.assign(target, { name: u.name, owner: u.role === 'Owner', forceChangePw: u.forceChangePw });
-    if (!target.owner) data.members[id] = { role: u.role, permissions: u.permissions };
-    log(call, place ? 'update_user' : 'add_user', 'users', id, target.name);
+    if (!target.owner && places) setPlaces(store, id, places);
+    else if (!target.owner) data.members[id] = { role: u.role, permissions: u.permissions };
+    log(call, places || place ? 'update_user' : 'add_user', 'users', id, target.name);
     return account(store, target);
   },
   'DELETE /api/users/:id': call => {

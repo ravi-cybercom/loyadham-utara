@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { open, signInAs, watch } from './helpers';
 
 const PAGES: [path: string, heading: string | RegExp][] = [
@@ -61,6 +61,21 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
     await page.screenshot({ path: `screens/${info.project.name}/dialog-${name}.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
   };
   const close = async () => { await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); };
+  // What a field or the event button opens: inside the screen, and Escape closes it alone
+  const panel = async (name: string, what: Locator) => {
+    await expect(what).toBeVisible();
+    await page.waitForTimeout(200);
+    const box = (await what.boundingBox())!;
+    const size = page.viewportSize()!;
+    expect(Math.min(box.x, box.y)).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    const { violations } = await new AxeBuilder({ page }).include('.drop').analyze();
+    expect.soft(violations.map(v => `${v.id}: ${v.nodes[0].target.join(' ')}`), name).toEqual([]);
+    await page.screenshot({ path: `screens/${info.project.name}/panel-${name}.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
+    await page.keyboard.press('Escape');
+    await expect(what).toHaveCount(0);
+  };
   await signInAs(page, 'Test Owner');
 
   await open(page, '/occupancy', 'Occupancy');
@@ -78,6 +93,8 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await open(page, '/services', 'Services');
   await page.getByRole('button', { name: 'New ticket' }).click();
   await shot('ticket');
+  await page.getByRole('dialog').getByRole('combobox', { name: 'Priority' }).click();
+  await panel('dropdown', page.getByRole('listbox'));
   await close();
   await open(page, '/history', 'History');
   await page.getByRole('button', { name: /^Edit / }).first().click();
@@ -98,16 +115,19 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await open(page, '/users', 'Users');
   await page.getByRole('button', { name: 'Add user' }).click();
   await shot('user');
+  await page.getByRole('dialog').getByRole('checkbox', { name: 'Youth shibir' }).scrollIntoViewIfNeeded();
+  await shot('user-events');
   await close();
   await page.getByRole('button', { name: 'Remove Test Editor' }).click();
   await shot('remove-user');
   await close();
   await page.getByRole('button', { name: /Change event$/ }).click();
-  await shot('change-event');
-  await close();
+  await panel('event-menu', page.getByRole('menu'));
   await open(page, '/events', 'Events');
   await page.getByRole('button', { name: 'Add event' }).click();
   await shot('add-event');
+  await page.getByRole('button', { name: 'Open the calendar for First day' }).click();
+  await panel('calendar', page.getByRole('dialog', { name: 'Calendar for First day' }));
   await close();
   await page.getByRole('button', { name: 'Delete Test event' }).click();
   await shot('delete-event');
@@ -153,8 +173,8 @@ test('a new event with nothing in it', async ({ page }, info) => {
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Event name').fill('Shri Ghanshyam Maharaj Patotsav Mahotsav 2027');
   await dialog.getByLabel('Place').fill('Loyadham Sanskardham, Gandhinagar');
-  await dialog.getByLabel('First day').fill('2027-02-10');
-  await dialog.getByLabel('Last day').fill('2027-02-14');
+  await dialog.getByLabel('First day', { exact: true }).fill('10/02/2027');
+  await dialog.getByLabel('Last day', { exact: true }).fill('14/02/2027');
   await dialog.getByRole('button', { name: 'Add event' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
   for (const [path, heading] of PAGES) {

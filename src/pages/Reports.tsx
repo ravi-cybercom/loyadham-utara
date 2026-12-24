@@ -3,7 +3,8 @@ import { BarChart3, Printer } from 'lucide-react';
 import { addDays, showDate, showDay, today } from '../../shared/dates';
 import type { GenderCount, Report, RoomWithCounts } from '../../shared/types';
 import PrintHead from '../components/PrintHead';
-import { Button, Empty, Filter, IconButton, Loaded, PageHead, Scroll, Stat, TextField } from '../components/ui';
+import { DateField, Filter } from '../components/fields';
+import { Button, Empty, IconButton, Loaded, PageHead, Scroll, Stat, TextField } from '../components/ui';
 import { query, useApi, useDebounced } from '../lib/data';
 import { print } from '../lib/print';
 import { useEvent } from '../lib/session';
@@ -26,11 +27,11 @@ export default function Reports() {
         <Button icon={Printer} onClick={() => print()}>Print all</Button>
       </PageHead>
       <PrintHead title="Arrivals and departures" note={range} />
-      <div className="no-print mb-5 grid grid-cols-2 items-end gap-2 md:grid-cols-4">
-        <TextField label="From" type="date" max={to} value={from} onChange={e => e.target.value && setFrom(e.target.value)} />
-        <TextField label="To" type="date" min={from} value={to} onChange={e => e.target.value && setTo(e.target.value)} />
-        <Filter all="All buildings" value={dorm} options={dorms} onChange={setDorm} />
-        <TextField label="City" type="search" value={city} onChange={e => setCity(e.target.value)} />
+      <div className="no-print mb-5 grid grid-cols-2 items-end gap-3 md:grid-cols-4">
+        <DateField label="From" required max={to} value={from} onChange={v => v && setFrom(v)} />
+        <DateField label="To" required min={from} value={to} onChange={v => v && setTo(v)} />
+        <Filter label="Building" all="All buildings" value={dorm} options={dorms} onChange={setDorm} />
+        <TextField label="City" placeholder="All cities" value={city} onChange={e => setCity(e.target.value)} />
       </div>
       <Loaded state={state}>{r => (
         <div className="space-y-5">

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { open, signInAs, watch } from './helpers';
+import { choose, open, showFilters, signInAs, watch } from './helpers';
 
 let problems: string[];
 test.beforeEach(async ({ page }) => { problems = watch(page); });
@@ -55,7 +55,7 @@ test('takes a reservation, confirms one arrival and cancels another', async ({ p
   await expect(page.getByRole('button', { name: 'Check in Cancelling Guest' })).toHaveCount(0);
 
   await open(page, '/history', 'History');
-  await page.getByLabel('Name', { exact: true }).fill('Cancelling');
+  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Cancelling');
   await expect(page.getByText('1 booking found')).toBeVisible();
   await expect(page.locator('tbody')).toContainText('Cancelled');
 });
@@ -63,7 +63,8 @@ test('takes a reservation, confirms one arrival and cancels another', async ({ p
 test('edits and deletes a past booking', async ({ page }) => {
   await signInAs(page, 'Test Editor');
   await open(page, '/history', 'History');
-  await page.getByRole('combobox', { name: 'Any status' }).selectOption('Checked Out');
+  await showFilters(page);
+  await choose(page, 'Status', 'Checked Out');
   await expect(page.getByText(/bookings found/)).toBeVisible();
   await expect(page.locator('tbody')).not.toContainText('Checked In');
   await page.getByRole('button', { name: /^Edit / }).first().click();
@@ -71,7 +72,7 @@ test('edits and deletes a past booking', async ({ page }) => {
   await dialog(page).getByLabel('City').fill('');
   await dialog(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('The booking is updated')).toBeVisible();
-  await page.getByLabel('Name', { exact: true }).fill('Renamed');
+  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Renamed');
   await expect(page.getByText('1 booking found')).toBeVisible();
   await page.getByRole('button', { name: 'Delete Renamed Guest’s booking' }).click();
   await dialog(page).getByRole('button', { name: 'Delete booking' }).click();
@@ -105,13 +106,14 @@ test('handles tickets, staff and lists', async ({ page }) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/services', 'Services');
   await page.getByRole('button', { name: 'New ticket' }).click();
-  await dialog(page).getByLabel('Room', { exact: true }).selectOption('M-204');
+  await dialog(page).getByRole('combobox', { name: 'Room', exact: true }).fill('m204');
+  await dialog(page).getByRole('option', { name: /^M-204/ }).click();
   await dialog(page).getByLabel('What’s wrong?').fill('Door lock is stuck');
-  await dialog(page).getByLabel('Priority').selectOption('High');
+  await choose(dialog(page), 'Priority', 'High');
   await dialog(page).getByRole('button', { name: 'Save ticket' }).click();
   await expect(page.getByText('Door lock is stuck')).toBeVisible();
   await page.getByRole('button', { name: 'Edit the ticket for M-204' }).click();
-  await dialog(page).getByLabel('Status').selectOption('Completed');
+  await choose(dialog(page), 'Status', 'Completed');
   await dialog(page).getByRole('button', { name: 'Save ticket' }).click();
   await expect(page.getByText('Door lock is stuck')).toHaveCount(0);
 
@@ -160,7 +162,8 @@ test('keeps data after a reload, and starts fresh when asked', async ({ page }) 
 
 async function changeEvent(page: Page, name: string) {
   await page.getByRole('button', { name: /Change event$/ }).click();
-  await dialog(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByRole('button', { name: new RegExp(`^${name}.*Change event$`) })).toBeVisible();
 }
 
@@ -170,8 +173,12 @@ test('makes an event, keeps its data apart, and deletes it', async ({ page }) =>
   await page.getByRole('button', { name: 'Add event' }).click();
   await dialog(page).getByLabel('Event name').fill('Patotsav 2027');
   await dialog(page).getByLabel('Place').fill('Rajkot');
-  await dialog(page).getByLabel('First day').fill('2027-02-10');
-  await dialog(page).getByLabel('Last day').fill('2027-02-14');
+  await dialog(page).getByLabel('First day', { exact: true }).fill('10/02/2027');
+  // The last day from the calendar, which opens on the first day it may be
+  await dialog(page).getByRole('button', { name: 'Open the calendar for Last day' }).click();
+  await expect(page.getByRole('button', { name: '9 February 2027' })).toBeDisabled();
+  await page.getByRole('button', { name: '14 February 2027' }).click();
+  await expect(dialog(page).getByLabel('Last day', { exact: true })).toHaveValue('14/02/2027');
   await dialog(page).getByRole('button', { name: 'Add event' }).click();
 
   // It opens by itself, empty, at its rooms
@@ -211,11 +218,14 @@ test('gives someone a role in one event only', async ({ page }) => {
   await signInAs(page, 'Test Owner');
   await changeEvent(page, 'Youth shibir');
   await open(page, '/users', 'Users');
-  await page.getByRole('button', { name: 'Add Test Viewer to this event' }).click();
-  await dialog(page).getByLabel('Role').selectOption('Editor');
-  await dialog(page).getByRole('button', { name: 'Rooms', exact: true }).click();
-  await dialog(page).getByRole('button', { name: 'Add to this event' }).click();
-  await expect(page.getByText('Test Viewer is added to Youth shibir')).toBeVisible();
+  await page.getByRole('button', { name: 'Add to this event: Test Viewer' }).click();
+  await expect(dialog(page).getByRole('checkbox', { name: 'Test event' })).toBeChecked();
+  const rights = dialog(page).getByRole('group', { name: 'Rights in Youth shibir' });
+  await choose(rights, 'Role', 'Editor');
+  await rights.getByRole('button', { name: 'Rooms', exact: true }).click();
+  await rights.getByRole('button', { name: 'Events', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Save user' }).click();
+  await expect(page.getByText('Test Viewer is updated')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit Test Viewer' })).toBeVisible();
 
   // The same person: no rooms page in one event, rooms to edit in the other
@@ -227,11 +237,34 @@ test('gives someone a role in one event only', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Youth shibir.*Change event$/ })).toBeVisible();
   await open(page, '/rooms', 'Rooms');
   await expect(page.getByRole('button', { name: 'Add room' })).toBeVisible();
+  // The Events page shows only their events, with nothing to change
+  await open(page, '/events', 'Events');
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Test event', 'Youth shibir']);
+  await expect(page.getByRole('button', { name: /^(Add|Edit|Delete)/ })).toHaveCount(0);
+  await open(page, '/rooms', 'Rooms');
   // Changing to an event where the open page isn't theirs leaves that page
   await changeEvent(page, 'Test event');
   await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
   await page.goto('./#/rooms');
   await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+});
+
+test('adds a user to several events at once', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/users', 'Users');
+  await page.getByRole('button', { name: 'Add user' }).click();
+  await dialog(page).getByLabel('Name', { exact: true }).fill('Two Events');
+  await dialog(page).getByLabel('Email').fill('two@example.org');
+  await dialog(page).getByLabel('First password').fill('long enough');
+  await dialog(page).getByRole('checkbox', { name: 'Test event' }).uncheck();
+  await dialog(page).getByRole('button', { name: 'Save user' }).click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('Choose at least one event');
+  await dialog(page).getByRole('checkbox', { name: 'Test event' }).check();
+  await dialog(page).getByRole('checkbox', { name: 'Youth shibir' }).check();
+  await choose(dialog(page).getByRole('group', { name: 'Rights in Youth shibir' }), 'Role', 'Editor');
+  await dialog(page).getByRole('button', { name: 'Save user' }).click();
+  await expect(page.getByText('Two Events is added')).toBeVisible();
+  await expect(page.getByText('Also in Youth shibir').first()).toBeVisible();
 });
 
 test('shows no other events to someone who has one', async ({ page }) => {
@@ -258,4 +291,39 @@ test('works from the keyboard', async ({ page, isMobile }) => {
   await expect(page.getByRole('dialog', { name: 'Room A-102' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // A dropdown: open, type its first letters, take it
+  await open(page, '/rooms', 'Rooms');
+  const building = page.getByRole('combobox', { name: 'All buildings' });
+  await building.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('muk');
+  await page.keyboard.press('Enter');
+  await expect(building).toHaveText('Mukta Bhavan');
+
+  // A date, typed without its slashes; Escape closes the calendar but not the dialog
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  const day = dialog(page).getByLabel('First day', { exact: true });
+  await day.focus();
+  await page.keyboard.type('05032027');
+  await expect(day).toHaveValue('05/03/2027');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('button', { name: '5 March 2027' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(day).toHaveValue('06/03/2027');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Add an event' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // The event menu
+  await page.getByRole('button', { name: /Change event$/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitemradio', { checked: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: /^Youth shibir.*Change event$/ })).toBeFocused();
 });

@@ -26,8 +26,8 @@ test('first Owner signs in, changes the password, sets up a room and checks a gu
   await page.getByRole('button', { name: 'Add event' }).click();
   await page.getByLabel('Event name').fill('Real Mahotsav');
   await page.getByLabel('Place').fill('Loyadham');
-  await page.getByLabel('First day').fill('2026-01-01');
-  await page.getByLabel('Last day').fill('2027-12-31');
+  await page.getByLabel('First day', { exact: true }).fill('01/01/2026');
+  await page.getByLabel('Last day', { exact: true }).fill('31/12/2027');
   await page.getByRole('dialog').getByRole('button', { name: 'Add event' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
   await page.getByRole('button', { name: 'Add room' }).click();

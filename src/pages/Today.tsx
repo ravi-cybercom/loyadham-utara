@@ -64,32 +64,33 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
       </div>
 
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <People title="Arriving" none="No one else is due to arrive today" list={s.arriving} act={act} />
-        <People title="Leaving" none="No one else is due to leave today" list={s.leaving} act={act} />
-      </div>
-
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <section className="card p-5">
-          <h2 className="mb-4 text-[21px]">Beds by building</h2>
-          <ul className="space-y-4">
-            {s.buildings.map(([name, b]) => (
-              <li key={name}>
-                <div className="mb-1 flex justify-between gap-3"><span>{name}</span><span className="text-muted">{b.taken} of {b.beds}</span></div>
-                <div className="h-2 overflow-hidden rounded-full bg-sunken">
-                  <div className="h-full rounded-full bg-(--accent-fill)" style={{ width: `${Math.min(100, (b.taken / b.beds) * 100)}%` }} />
-                </div>
-              </li>
-            ))}
-            {!s.buildings.length && <li className="text-muted">Rooms you add will show here.</li>}
-          </ul>
-        </section>
-        <section className="card p-5">
-          <h2 className="mb-1 text-[21px]">Rooms needing repair</h2>
-          <p className="mb-3 text-[14px] text-muted">Open tickets marked High or Critical</p>
-          {s.repairs.length
-            ? <ul className="flex flex-wrap gap-2">{s.repairs.map(r => <li key={r.id} className="rounded-[11px] border border-line px-3 py-1.5"><strong>{r.number}</strong> <span className="text-[14px] text-muted">{r.dormName}</span></li>)}</ul>
-            : <p>None right now.</p>}
-        </section>
+        <div className="contents xl:block xl:space-y-5">
+          <People title="Arriving" none="No one else is due to arrive today" list={s.arriving} act={act} />
+          <section className="card p-5 max-xl:order-1">
+            <h2 className="mb-4 text-[21px]">Beds by building</h2>
+            <ul className="space-y-4">
+              {s.buildings.map(([name, b]) => (
+                <li key={name}>
+                  <div className="mb-1 flex justify-between gap-3"><span>{name}</span><span className="text-muted">{b.taken} of {b.beds}</span></div>
+                  <div className="h-2 overflow-hidden rounded-full bg-sunken">
+                    <div className="h-full rounded-full bg-(--accent-fill)" style={{ width: `${Math.min(100, (b.taken / b.beds) * 100)}%` }} />
+                  </div>
+                </li>
+              ))}
+              {!s.buildings.length && <li className="text-muted">Rooms you add will show here.</li>}
+            </ul>
+          </section>
+        </div>
+        <div className="contents xl:block xl:space-y-5">
+          <People title="Leaving" none="No one else is due to leave today" list={s.leaving} act={act} />
+          <section className="card p-5 max-xl:order-1">
+            <h2 className="mb-1 text-[21px]">Rooms needing repair</h2>
+            <p className="mb-3 text-[14px] text-muted">Open tickets marked High or Critical</p>
+            {s.repairs.length
+              ? <ul className="flex flex-wrap gap-2">{s.repairs.map(r => <li key={r.id} className="rounded-[11px] border border-line px-3 py-1.5"><strong>{r.number}</strong> <span className="text-[14px] text-muted">{r.dormName}</span></li>)}</ul>
+              : <p>None right now.</p>}
+          </section>
+        </div>
       </div>
     </div>
   );

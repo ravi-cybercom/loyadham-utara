@@ -20,7 +20,7 @@ export const NAV: NavItem[] = [
   { to: '/staff', label: 'Staff', icon: Contact, rule: ROUTES['GET /api/staff'], group: 'Set up' },
   { to: '/users', label: 'Users', icon: UserCog, rule: ROUTES['GET /api/users'], group: 'Set up' },
   { to: '/settings', label: 'Settings', icon: Settings, rule: {}, group: 'Set up' },
-  { to: '/events', label: 'Events', icon: CalendarRange, rule: ROUTES['GET /api/events'], group: 'All events' },
+  { to: '/events', label: 'Events', icon: CalendarRange, rule: { any: ['events'] }, group: 'Set up' },
 ];
 
 export const pagesFor = (user: User) => NAV.filter(item => can(user, item.rule));

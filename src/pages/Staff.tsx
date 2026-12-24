@@ -3,8 +3,9 @@ import { Contact, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
 import { today } from '../../shared/dates';
 import { DEPARTMENTS } from '../../shared/rules';
 import type { StaffMember } from '../../shared/types';
+import { DateField, Filter, SearchBox, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Button, Chip, Confirm, Dialog, Empty, Filter, IconButton, Loaded, Notice, PageHead, SelectField, TextField, useAction } from '../components/ui';
+import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -23,7 +24,7 @@ export default function Staff() {
         <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add person</Button>
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">
-        <input type="search" className="input sm:!w-64" aria-label="Name or job" placeholder="Name or job" value={q} onChange={e => setQ(e.target.value)} />
+        <SearchBox label="Name or job" className="sm:w-64" value={q} onChange={setQ} />
         <Filter all="All departments" value={department} options={DEPARTMENTS} onChange={setDepartment} />
       </div>
       <Loaded state={state}>{staff => {
@@ -83,12 +84,12 @@ function StaffDialog({ member, onClose }: { member?: StaffMember; onClose: () =>
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <TextField label="Name" wide required maxLength={100} value={form.name} onChange={e => set({ name: e.target.value })} />
         <TextField label="Job" maxLength={100} value={form.role} onChange={e => set({ role: e.target.value })} />
-        <SelectField label="Department" options={departments} value={form.department} onChange={e => set({ department: e.target.value })} />
+        <SelectField label="Department" options={departments} value={form.department} onChange={v => set({ department: v })} />
         <TextField label="Phone" type="tel" maxLength={20} value={form.phone} onChange={e => set({ phone: e.target.value })} />
         <TextField label="Email" type="email" value={form.email} onChange={e => set({ email: e.target.value })} />
-        <SelectField label="Shift" options={['Morning', 'Evening', 'Night']} value={form.shift} onChange={e => set({ shift: e.target.value })} />
-        <SelectField label="Status" options={['Active', { value: 'On Leave', label: 'On leave' }, { value: 'Off Duty', label: 'Off duty' }]} value={form.status} onChange={e => set({ status: e.target.value })} />
-        <TextField label="Joined on" type="date" value={form.joinDate} onChange={e => set({ joinDate: e.target.value })} />
+        <SelectField label="Shift" options={['Morning', 'Evening', 'Night']} value={form.shift} onChange={v => set({ shift: v })} />
+        <SelectField label="Status" options={['Active', { value: 'On Leave', label: 'On leave' }, { value: 'Off Duty', label: 'Off duty' }]} value={form.status} onChange={v => set({ status: v })} />
+        <DateField label="Joined on" value={form.joinDate} onChange={v => set({ joinDate: v })} />
       </div>
     </Dialog>
   );

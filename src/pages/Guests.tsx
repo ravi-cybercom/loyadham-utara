@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Phone, Search, Users } from 'lucide-react';
+import { Phone, Users } from 'lucide-react';
 import { showDate } from '../../shared/dates';
 import type { Booking, GuestSummary, Page } from '../../shared/types';
+import { SearchBox } from '../components/fields';
 import { BookingChip, Dialog, Empty, Loaded, PageHead, Pager } from '../components/ui';
 import { query, useApi, useDebounced } from '../lib/data';
 
@@ -14,10 +15,7 @@ export default function Guests() {
   return (
     <>
       <PageHead title="Guests" note="Everyone who has stayed or booked, taken from the bookings" />
-      <div className="relative mb-4">
-        <Search size={18} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-muted" aria-hidden />
-        <input type="search" className="input !rounded-full !pl-11" aria-label="Find by name, phone or city" placeholder="Name, phone or city" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} />
-      </div>
+      <SearchBox label="Name, phone or city" className="mb-4" value={q} onChange={v => { setQ(v); setPage(1); }} />
       <Loaded state={state}>{({ data, pages, total }) => (
         <div className="card overflow-hidden">
           {data.length ? (

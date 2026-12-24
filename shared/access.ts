@@ -8,6 +8,7 @@ export const PERMISSIONS: { key: Permission; label: string }[] = [
   { key: 'history', label: 'History and guests' },
   { key: 'reports', label: 'Reports' },
   { key: 'details', label: 'Room details' },
+  { key: 'events', label: 'Events' },
 ];
 
 export const ROLES: Role[] = ['Owner', 'Editor', 'Viewer'];
@@ -38,7 +39,8 @@ export const ROUTES = {
   'GET /api/auth/me': { global: true },
   'POST /api/auth/change-password': { global: true },
 
-  'GET /api/events': { roles: OWNER, global: true },
+  // Owners get them all; others only their own, and only with the Events page
+  'GET /api/events': { global: true },
   'POST /api/events': { roles: OWNER, global: true },
   'PUT /api/events/:id': { roles: OWNER, global: true },
   'DELETE /api/events/:id': { roles: OWNER, global: true },

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -79,7 +80,7 @@
     margin: 0;
     background: var(--page);
     color: var(--ink);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Gujarati", "Gujarati Sangam MN", "Nirmala UI", sans-serif;
+    font-family: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Gujarati", "Gujarati Sangam MN", "Nirmala UI", sans-serif;
     font-size: 16px;
     line-height: 1.47;
     font-variant-numeric: tabular-nums;
@@ -126,14 +127,41 @@
   .input::placeholder { color: var(--muted); opacity: 1; }
   .input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
   .input[aria-invalid="true"] { border-color: var(--red); }
-  select.input {
-    appearance: none; padding-right: 36px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23858589' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-    background-repeat: no-repeat; background-position: right 12px center;
-    text-overflow: ellipsis;
+  .select { display: flex; align-items: center; gap: 8px; text-align: left; padding-right: 12px; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
+  .select[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .select:disabled { background: var(--sunken); color: var(--muted); cursor: not-allowed; }
+  .filter-on .select { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  @media (hover: hover) { .select:hover:not(:disabled) { border-color: var(--muted); } }
+
+  /* The panel that dropdowns, calendars and the event menu open */
+  .drop {
+    position: fixed; inset: auto; margin: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / .14), 0 2px 6px rgb(0 0 0 / .08);
+    animation: drop-in .12s ease-out;
   }
+  .option { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 8px 12px; border-radius: 9px; font-size: 15px; cursor: pointer; }
+  .option[data-at] { background: var(--sunken); }
+  .option[aria-selected="true"] { font-weight: 600; }
+  @media (pointer: coarse) { .option { min-height: 44px; } }
+
+  .day { height: 38px; border-radius: 10px; font-size: 14px; }
+  .day[data-other] { color: var(--muted); }
+  .day[aria-current="date"] { font-weight: 700; color: var(--accent); }
+  .day[aria-pressed="true"] { background: var(--accent-fill); color: #fff; font-weight: 700; }
+  .day:disabled { opacity: .35; }
+  @media (hover: hover) { .day:hover:not(:disabled, [aria-pressed="true"]) { background: var(--sunken); } }
+
   textarea.input { resize: vertical; min-height: 84px; }
-  input[type="date"].input { min-width: 0; }
+
+  .event-button {
+    display: flex; align-items: center; gap: 10px; max-width: 100%; min-height: 48px; padding: 5px 12px 5px 6px; border-radius: 14px;
+    background: var(--card); border: 1px solid var(--line-strong); transition: background-color .15s ease, border-color .15s ease;
+  }
+  .event-button[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .event-item { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 60px; padding: 8px; border-radius: 10px; text-align: left; }
+  .event-item:focus-visible { outline-offset: -2px; }
+  @media (hover: hover) { .event-button:hover { border-color: var(--muted); } .event-item:hover { background: var(--sunken); } }
 
   .chip {
     display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px;
@@ -195,6 +223,7 @@
 }
 
 @keyframes dialog-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes pulse { 50% { opacity: .5; } }
 
@@ -212,7 +241,7 @@
     --chart-in: #2a78d6; --chart-out: #d9701a;
   }
   body { font-family: "Noto Serif Gujarati", "Noto Sans Gujarati", system-ui, sans-serif; font-size: 11pt; }
-  .no-print, dialog { display: none !important; }
+  .no-print, dialog, .drop { display: none !important; }
   .print-only { display: block; }
   /* "Print" on one part of a report prints that part alone */
   html.print-part [data-part]:not(.printing) { display: none !important; }

@@ -3,7 +3,8 @@ import { ClipboardList, Printer } from 'lucide-react';
 import { showDate } from '../../shared/dates';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import PrintHead from '../components/PrintHead';
-import { BookingChip, Button, Empty, Filter, Loaded, PageHead, Scroll } from '../components/ui';
+import { Filter } from '../components/fields';
+import { BookingChip, Button, Empty, Loaded, PageHead, Scroll } from '../components/ui';
 import { useApi } from '../lib/data';
 import { print } from '../lib/print';
 
