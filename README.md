@@ -25,6 +25,8 @@ Without step 1 the site runs as the test version, on made-up data.
 
 **The Owner forgot the password?** Change the secret `OWNER_PASSWORD`, then run **Put online** with "Give the Owner the password again" ticked.
 
+**Test data on the live site:** under **Actions**, run **Test data** and choose to add or remove it. Removing it leaves everything that people entered themselves.
+
 > Never put a password or connection string in a file in this repository. `.env` is ignored by git for that reason.
 
 ## Work on it
@@ -33,7 +35,7 @@ Without step 1 the site runs as the test version, on made-up data.
 npm install
 cp .env.example .env      # then fill in DATABASE_URL
 npm run dev:full          # site on :5173, server on :3001
-npm run seed              # optional: made-up rooms and guests, for an empty database
+npm run seed              # optional: made-up rooms and guests (npm run seed -- remove takes them away)
 ```
 
 | Command | What it does |

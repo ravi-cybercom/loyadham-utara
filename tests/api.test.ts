@@ -339,6 +339,21 @@ describe.each(backends)('%s', (name, make) => {
       expect((await ok('owner', 'GET', '/api/rooms')).some((r: { number: string }) => r.number === 'LOCK-1')).toBe(true);
     });
 
+    it('adds test data once, and removes only that', async () => {
+      const { addTestData, removeTestData } = await import('../server/test-data.js');
+      await ok('owner', 'POST', '/api/rooms', { number: 'MINE-1', capacity: 2 });
+      const mine = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'MINE-1' }));
+      const before = (await ok('owner', 'GET', '/api/rooms')).length;
+      expect(await addTestData()).toMatch(/^Added 28 rooms/);
+      await expect(addTestData()).rejects.toThrow('there already');
+      const inTestRoom = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'A-104' }));
+      expect(await removeTestData()).toContain('Kept 1 rooms');
+      expect(await removeTestData()).toBe('There is no test data to remove.');
+      const left = (await ok('owner', 'GET', '/api/bookings?pageSize=200')).data.map((b: { id: string }) => b.id);
+      expect(left).toEqual(expect.arrayContaining([mine.id, inTestRoom.id]));
+      expect((await ok('owner', 'GET', '/api/rooms')).length).toBe(before + 1);
+    });
+
     it('locks an account after five wrong passwords, and signs other devices out on a new one', async () => {
       const u = { email: 'lock@example.org', name: 'Lock', password: 'first password', role: 'Viewer', permissions: { reports: true } };
       const { id } = await ok('owner', 'POST', '/api/users', u);
