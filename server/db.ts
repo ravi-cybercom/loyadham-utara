@@ -1,11 +1,12 @@
 import pg from 'pg';
+import { permissionSet } from '../shared/access.js';
 import type { Booking, Room, RoomWithCounts, StaffMember, Ticket, User } from '../shared/types.js';
 
 // Dates stay plain YYYY-MM-DD text; turning them into Date objects shifts days.
 pg.types.setTypeParser(1082, value => value);
 
 export type Db = pg.Pool | pg.PoolClient;
-type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 let pool: pg.Pool | undefined;
 
@@ -50,6 +51,17 @@ export async function tx<T>(work: (client: pg.PoolClient) => Promise<T>): Promis
 // ── Tables ────────────────────────────────────────────────────────────────────
 // Only ever adds to an existing database; it never drops a table or a row.
 const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    place TEXT NOT NULL DEFAULT '',
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
   CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email TEXT NOT NULL UNIQUE,
@@ -62,6 +74,15 @@ const SCHEMA = `
     locked_until TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  -- What someone who isn't an Owner may do in one event
+  CREATE TABLE IF NOT EXISTS event_users (
+    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'Viewer' CHECK (role IN ('Editor','Viewer')),
+    permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
+    PRIMARY KEY (event_id, user_id)
   );
 
   CREATE TABLE IF NOT EXISTS rooms (
@@ -186,6 +207,47 @@ const LOCK = `
   END $$;
 `;
 
+/**
+ * Runs once in the life of a database: every row gets an event. Data from before
+ * there were events goes into a first one, with its people and their rights.
+ */
+async function addEvents(db: pg.PoolClient) {
+  const { rows: done } = await db.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'event_id'`);
+  if (done.length) return;
+  const tables = ['rooms', 'bookings', 'staff', 'maintenance_tickets', 'audit_logs', 'settings'];
+  for (const t of tables) await db.query(`ALTER TABLE ${t} ADD COLUMN event_id UUID REFERENCES events(id) ON DELETE CASCADE`);
+
+  const { rows: [old] } = await db.query(`SELECT
+    (SELECT COUNT(*) FROM rooms) + (SELECT COUNT(*) FROM bookings) + (SELECT COUNT(*) FROM staff)
+      + (SELECT COUNT(*) FROM maintenance_tickets) + (SELECT COUNT(*) FROM users WHERE role <> 'Owner') > 0 AS used,
+    EXISTS (SELECT 1 FROM settings WHERE key = 'testData') AS test`);
+  if (old.used) {
+    const { rows: [event] } = await db.query(
+      `INSERT INTO events (name, place, start_date, end_date)
+       SELECT $1, 'Loyadham', LEAST(MIN(check_in), MIN(est_check_in), CURRENT_DATE),
+         GREATEST(MAX(check_out), MAX(est_check_out), MAX(est_check_in), CURRENT_DATE) FROM bookings WHERE deleted_at IS NULL
+       RETURNING id`, [old.test ? 'Test event' : 'First event']);
+    for (const t of tables) await db.query(`UPDATE ${t} SET event_id = $1`, [event.id]);
+    await db.query(
+      `INSERT INTO event_users (event_id, user_id, role, permissions)
+       SELECT $1, id, role, permissions FROM users WHERE role <> 'Owner'`, [event.id]);
+  }
+  await db.query(`
+    DELETE FROM settings WHERE event_id IS NULL OR key NOT IN ('roomTypes','maintCategories');
+    ALTER TABLE rooms ALTER COLUMN event_id SET NOT NULL, DROP CONSTRAINT IF EXISTS rooms_number_key, ADD UNIQUE (event_id, number);
+    ALTER TABLE bookings ALTER COLUMN event_id SET NOT NULL;
+    ALTER TABLE staff ALTER COLUMN event_id SET NOT NULL;
+    ALTER TABLE maintenance_tickets ALTER COLUMN event_id SET NOT NULL;
+    ALTER TABLE settings ALTER COLUMN event_id SET NOT NULL, DROP CONSTRAINT IF EXISTS settings_pkey, ADD PRIMARY KEY (event_id, key);
+    CREATE INDEX idx_bookings_event ON bookings(event_id, room_no);
+    CREATE INDEX idx_staff_event ON staff(event_id);
+    CREATE INDEX idx_tickets_event ON maintenance_tickets(event_id, room_no);
+    CREATE INDEX idx_audit_event ON audit_logs(event_id, timestamp DESC);
+    CREATE INDEX idx_event_users_user ON event_users(user_id);
+  `);
+}
+
 let ready: Promise<void> | undefined;
 
 /** Creates missing tables, once per server start. */
@@ -193,6 +255,7 @@ export function prepareDatabase(): Promise<void> {
   ready ??= tx(async client => {
     await client.query('SELECT pg_advisory_xact_lock(724108)');
     await client.query(SCHEMA);
+    await addEvents(client);
     await client.query(LOCK);
   }).catch(e => {
     ready = undefined;
@@ -273,20 +336,22 @@ export const toStaff = (r: Row): StaffMember => ({
   joinDate: r.join_date,
 });
 
+/** The account by itself. Rights in an event are added by inEvent (events.ts). */
 export const toUser = (r: Row): User => ({
   id: r.id,
   email: r.email,
   name: r.name,
-  role: r.role,
-  permissions: r.permissions,
+  role: r.role === 'Owner' ? 'Owner' : 'Viewer',
+  permissions: permissionSet(r.role === 'Owner' ? 'all' : []),
   forceChangePw: r.force_change_pw,
   createdAt: r.created_at.toISOString(),
 });
 
 // ── Audit ─────────────────────────────────────────────────────────────────────
-export async function audit(db: Db, user: string, action: string, entity: string, id: string, before: unknown, after: unknown) {
+/** An event's log goes with the event; what concerns no single event has none. */
+export async function audit(db: Db, event: string | null, user: string, action: string, entity: string, id: string, before: unknown, after: unknown) {
   await db.query(
-    `INSERT INTO audit_logs (user_email, action, entity, entity_id, before_json, after_json) VALUES ($1,$2,$3,$4,$5,$6)`,
-    [user, action, entity, id, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null],
+    `INSERT INTO audit_logs (user_email, action, entity, entity_id, before_json, after_json, event_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [user, action, entity, id, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, event],
   );
 }

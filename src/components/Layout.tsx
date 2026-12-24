@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { KeyRound, LogOut, Menu, RefreshCw, RotateCcw } from 'lucide-react';
-import { TEST_MODE } from '../lib/api';
+import { refreshMe, TEST_MODE } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
-import { useCan, useSession } from '../lib/session';
+import { useCan, useEvent, useSession } from '../lib/session';
 import { pagesFor, type NavItem } from '../nav';
 import type { Ticket } from '../../shared/types';
 import { ROUTES } from '../../shared/access';
 import { Mark, Toran } from './art';
+import { EventSwitcher } from './events';
 import { Button, Confirm, Dialog, IconButton } from './ui';
 import { toast } from './toast';
 
@@ -40,7 +41,8 @@ export default function Layout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const main = useRef<HTMLElement>(null);
-  const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) ? '/api/maintenance' : null);
+  const event = useEvent();
+  const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) && event ? '/api/maintenance' : null);
   const open = tickets.data?.filter(t => t.status !== 'Completed').length ?? 0;
 
   const first = useRef(true);
@@ -51,7 +53,7 @@ export default function Layout() {
   }, [pathname]);
 
   if (!user) return null;
-  const items = pagesFor(user);
+  const items = event ? pagesFor(user) : pagesFor(user).filter(i => i.to === '/events');
   const tabs = items.slice(0, 4);
   const leave = () => { signOut(); navigate('/login'); };
 
@@ -91,14 +93,14 @@ export default function Layout() {
       <div className="min-w-0">
         <header className="no-print sticky top-0 z-20 border-b border-line bg-page/85 backdrop-blur-xl">
           <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-3 px-4 md:px-8">
-            <span className="flex items-center gap-2 font-semibold lg:hidden"><Mark size={28} />Loyadham Utara</span>
-            {TEST_MODE && (
-              <span className="hidden text-[14px] text-muted sm:block">Test data, kept in this browser only</span>
-            )}
-            <div className="ml-auto flex items-center">
-              {TEST_MODE && <Button small icon={RotateCcw} onClick={() => setResetting(true)}><span className="max-[399px]:sr-only">Fresh data</span></Button>}
+            <span className="flex-none lg:hidden"><Mark size={28} /></span>
+            <EventSwitcher />
+            <div className="ml-auto flex flex-none items-center">
+              {TEST_MODE && <span className="mr-3 hidden text-[14px] text-muted xl:block">Test data, kept in this browser only</span>}
+              {TEST_MODE && <Button small icon={RotateCcw} onClick={() => setResetting(true)}><span className="max-sm:sr-only">Fresh data</span></Button>}
               <IconButton icon={() => <RefreshCw size={19} aria-hidden className={spin ? 'animate-spin' : ''} />} label="Load again" onClick={() => {
                 refresh();
+                void refreshMe();
                 setSpin(true);
                 setTimeout(() => setSpin(false), 700);
               }} />
@@ -130,6 +132,7 @@ export default function Layout() {
       {resetting && (
         <Confirm title="Start again with fresh data?" action="Fresh data" onClose={() => setResetting(false)} onConfirm={async () => {
           (await import('../lib/demo')).resetDemo();
+          await refreshMe();
           refresh();
           toast('Fresh test data is ready');
         }}>

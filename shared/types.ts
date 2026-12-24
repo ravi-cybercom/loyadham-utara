@@ -10,6 +10,7 @@ export type TicketPriority = 'Low' | 'Medium' | 'High' | 'Critical';
 export type TicketStatus = 'Reported' | 'In Process' | 'Completed';
 export type OccupancyStatus = 'Vacant' | 'Partial' | 'Full' | 'Overbooked';
 
+/** The person signed in, with their role and rights in the event that is open. */
 export interface User {
   id: string;
   email: string;
@@ -18,6 +19,43 @@ export interface User {
   permissions: Permissions;
   forceChangePw: boolean;
   createdAt: string;
+}
+
+/** One Mahotsav, shibir or other gathering. Rooms, people and bookings belong to one event. */
+export interface EventInfo {
+  id: string;
+  name: string;
+  place: string;
+  startDate: string;
+  endDate: string;
+  notes: string;
+}
+
+/** An event with what the person signed in may do there. */
+export interface MyEvent extends EventInfo {
+  role: Role;
+  permissions: Permissions;
+}
+
+/** An event as the Events page lists it. */
+export interface EventDetails extends EventInfo {
+  rooms: number;
+  bookings: number;
+  staying: number;
+  people: number;
+}
+
+/** What the site learns at sign-in. */
+export interface Me { user: User; events: MyEvent[] }
+
+/** Someone who can sign in. Owners have every event; others have a role in each of theirs. */
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  owner: boolean;
+  forceChangePw: boolean;
+  events: { id: string; name: string; role: Role; permissions: Permissions }[];
 }
 
 export interface Room {

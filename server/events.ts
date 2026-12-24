@@ -1,0 +1,194 @@
+// Events, and who belongs to them.
+import { permissionSet } from '../shared/access.js';
+import {
+  checkEmail, checkEvent, checkPassword, checkUser, DEFAULT_SETTINGS, HttpError, sortEvents, type UserFields,
+} from '../shared/rules.js';
+import type { Account, EventDetails, EventInfo, Me, MyEvent, User } from '../shared/types.js';
+import { audit, getPool, tx, type Db, type Row } from './db.js';
+import { hashPassword } from './auth.js';
+
+type Body = Record<string, unknown>;
+
+export const toEvent = (r: Row): EventInfo => ({
+  id: r.id, name: r.name, place: r.place, startDate: r.start_date, endDate: r.end_date, notes: r.notes,
+});
+
+const noEvent = () => new HttpError(403, 'You don’t have access to that event', 'NO_EVENT');
+
+/** What the site needs to know about the person signed in. */
+export async function me(user: User): Promise<Me> {
+  const owner = user.role === 'Owner';
+  const { rows } = owner
+    ? await getPool().query('SELECT * FROM events')
+    : await getPool().query('SELECT e.*, m.role, m.permissions FROM events e JOIN event_users m ON m.event_id = e.id WHERE m.user_id = $1', [user.id]);
+  const events = rows.map((r): MyEvent => ({
+    ...toEvent(r), role: owner ? 'Owner' : r.role, permissions: owner ? permissionSet('all') : r.permissions,
+  }));
+  return { user, events: sortEvents(events) };
+}
+
+/** The same person, with the rights they have in this event. Every event route goes through here. */
+export async function inEvent(user: User, event: string | undefined): Promise<User> {
+  if (!event) throw new HttpError(400, 'Please load the site again', 'NO_EVENT');
+  if (!/^[0-9a-f-]{36}$/i.test(event)) throw noEvent();
+  if (user.role === 'Owner') {
+    if (!(await getPool().query('SELECT 1 FROM events WHERE id = $1', [event])).rows.length) throw noEvent();
+    return user;
+  }
+  const { rows } = await getPool().query('SELECT role, permissions FROM event_users WHERE event_id = $1 AND user_id = $2', [event, user.id]);
+  if (!rows.length) throw noEvent();
+  return { ...user, role: rows[0].role, permissions: rows[0].permissions };
+}
+
+// ── The Events page ───────────────────────────────────────────────────────────
+export async function list(): Promise<EventDetails[]> {
+  const { rows } = await getPool().query(`
+    SELECT e.*,
+      (SELECT COUNT(*) FROM rooms r WHERE r.event_id = e.id)::int AS rooms,
+      (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL)::int AS bookings,
+      (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL AND b.status = 'Checked In')::int AS staying,
+      (SELECT COUNT(*) FROM event_users m JOIN users u ON u.id = m.user_id WHERE m.event_id = e.id AND u.role <> 'Owner')::int AS people
+    FROM events e`);
+  return sortEvents(rows.map(r => ({ ...toEvent(r), rooms: r.rooms, bookings: r.bookings, staying: r.staying, people: r.people })));
+}
+
+export async function create(user: User, body: Body): Promise<EventInfo> {
+  const e = checkEvent(body);
+  const { rows } = await getPool().query(
+    'INSERT INTO events (name, place, start_date, end_date, notes) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+    [e.name, e.place, e.startDate, e.endDate, e.notes]);
+  const event = toEvent(rows[0]);
+  await audit(getPool(), event.id, user.email, 'create_event', 'events', event.id, null, event);
+  return event;
+}
+
+export const update = (user: User, id: string, body: Body) => tx(async db => {
+  const before = await find(db, id);
+  const e = checkEvent(body, before);
+  const { rows } = await db.query(
+    'UPDATE events SET name=$1, place=$2, start_date=$3, end_date=$4, notes=$5, updated_at=NOW() WHERE id=$6 RETURNING *',
+    [e.name, e.place, e.startDate, e.endDate, e.notes, id]);
+  const after = toEvent(rows[0]);
+  await audit(db, id, user.email, 'update_event', 'events', id, before, after);
+  return after;
+});
+
+/** Everything in the event goes with it: the tables cascade (see db.ts). */
+export const remove = (user: User, id: string, body: Body) => tx(async db => {
+  const event = await find(db, id);
+  if (body.name !== event.name) throw new HttpError(400, 'Type the event’s name exactly to delete it');
+  await db.query('DELETE FROM events WHERE id = $1', [id]);
+  await audit(db, null, user.email, 'delete_event', 'events', id, event, null);
+  return { success: true };
+});
+
+async function find(db: Db, id: string): Promise<EventInfo> {
+  const { rows } = await db.query('SELECT * FROM events WHERE id = $1 FOR UPDATE', [id]);
+  if (!rows.length) throw new HttpError(404, 'That event no longer exists');
+  return toEvent(rows[0]);
+}
+
+// ── People ────────────────────────────────────────────────────────────────────
+const ACCOUNTS = `
+  SELECT u.*, COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id', e.id, 'name', e.name, 'role', m.role, 'permissions', m.permissions) ORDER BY e.start_date DESC, e.name)
+    FROM event_users m JOIN events e ON e.id = m.event_id WHERE m.user_id = u.id), '[]') AS events
+  FROM users u`;
+
+const toAccount = (r: Row): Account => ({
+  id: r.id, email: r.email, name: r.name, owner: r.role === 'Owner', forceChangePw: r.force_change_pw,
+  events: r.role === 'Owner' ? [] : r.events,
+});
+
+export async function accounts(): Promise<Account[]> {
+  const { rows } = await getPool().query(`${ACCOUNTS} ORDER BY u.role <> 'Owner', LOWER(u.name)`);
+  return rows.map(toAccount);
+}
+
+async function account(db: Db, id: string): Promise<Account> {
+  const { rows } = await db.query(`${ACCOUNTS} WHERE u.id = $1`, [id]);
+  if (!rows.length) throw new HttpError(404, 'That user no longer exists');
+  return toAccount(rows[0]);
+}
+
+/** Owners need no place in an event, because they have them all. */
+async function setPlace(db: Db, event: string, id: string, u: UserFields) {
+  if (u.role === 'Owner') return;
+  await db.query(
+    `INSERT INTO event_users (event_id, user_id, role, permissions) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (event_id, user_id) DO UPDATE SET role = $3, permissions = $4`,
+    [event, id, u.role, JSON.stringify(u.permissions)]);
+}
+
+const accountRole = (u: UserFields) => (u.role === 'Owner' ? 'Owner' : 'Viewer');
+
+export async function addUser(user: User, event: string, body: Body): Promise<Account> {
+  const email = checkEmail(body.email);
+  const u = checkUser(body);
+  const hash = await hashPassword(checkPassword(body.password));
+  return tx(async db => {
+    const { rows } = await db.query(
+      'INSERT INTO users (email, password_hash, name, role, force_change_pw) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+      [email, hash, u.name, accountRole(u), u.forceChangePw]);
+    await setPlace(db, event, rows[0].id, u);
+    const created = await account(db, rows[0].id);
+    await audit(db, event, user.email, 'create_user', 'users', created.id, null, created);
+    return created;
+  });
+}
+
+/** Changes someone's place in this event, or gives them one. The name and password are theirs everywhere. */
+export async function setUser(user: User, event: string, id: string, body: Body): Promise<Account> {
+  const hash = body.password ? await hashPassword(checkPassword(body.password)) : null;
+  return tx(async db => {
+    await db.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [id]);
+    const before = await account(db, id);
+    const place = before.events.find(e => e.id === event);
+    const u = checkUser(body, {
+      name: before.name, forceChangePw: before.forceChangePw,
+      role: before.owner ? 'Owner' : place?.role ?? 'Viewer', permissions: place?.permissions ?? permissionSet([]),
+    });
+    // Owners can't demote themselves, so there is always one left
+    if (id === user.id && u.role !== 'Owner') throw new HttpError(400, 'You can’t take the Owner role away from yourself');
+    await db.query(
+      `UPDATE users SET name=$1, role=$2, force_change_pw=$3, password_hash=COALESCE($4, password_hash),
+         failed_attempts=0, locked_until=NULL, updated_at=NOW() WHERE id=$5`,
+      [u.name, accountRole(u), u.forceChangePw, hash, id]);
+    await setPlace(db, event, id, u);
+    const after = await account(db, id);
+    await audit(db, event, user.email, place || before.owner ? 'update_user' : 'add_user', 'users', id, before, after);
+    return after;
+  });
+}
+
+export const removeUser = (user: User, event: string, id: string) => tx(async db => {
+  const who = await account(db, id);
+  if (who.owner) throw new HttpError(400, 'Owners have every event. Change their role first.');
+  const { rowCount } = await db.query('DELETE FROM event_users WHERE event_id = $1 AND user_id = $2', [event, id]);
+  if (!rowCount) throw new HttpError(404, 'That user isn’t in this event');
+  await audit(db, event, user.email, 'remove_user', 'users', id, who, null);
+  return { success: true };
+});
+
+export const deleteAccount = (user: User, id: string) => tx(async db => {
+  if (id === user.id) throw new HttpError(400, 'You can’t delete your own account');
+  const who = await account(db, id);
+  await db.query('DELETE FROM users WHERE id = $1', [id]);
+  await audit(db, null, user.email, 'delete_user', 'users', id, who, null);
+  return { success: true };
+});
+
+// ── Settings ──────────────────────────────────────────────────────────────────
+export async function settings(event: string) {
+  const { rows } = await getPool().query('SELECT key, value FROM settings WHERE event_id = $1', [event]);
+  return { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map(r => [r.key, r.value])) };
+}
+
+export async function saveSetting(user: User, event: string, key: string, value: string[]) {
+  await getPool().query(
+    `INSERT INTO settings (event_id, key, value) VALUES ($1, $2, $3)
+     ON CONFLICT (event_id, key) DO UPDATE SET value = $3, updated_at = NOW()`,
+    [event, key, JSON.stringify(value)]);
+  await audit(getPool(), event, user.email, 'update_settings', 'settings', key, null, value);
+  return { key, value };
+}

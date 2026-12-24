@@ -1,7 +1,7 @@
 // Made-up rooms and guests, for trying the site out. No real people.
 import { addDays, today } from './dates.js';
 import { newBooking, type BookingFields } from './rules.js';
-import type { Room, StaffMember, Ticket } from './types.js';
+import type { EventInfo, Room, StaffMember, Ticket } from './types.js';
 
 /** Small seeded random generator, so every reset gives the same test data. */
 function random(seed: number) {
@@ -32,6 +32,10 @@ export interface Sample {
   tickets: Omit<Ticket, 'id'>[];
   staff: Omit<StaffMember, 'id'>[];
 }
+
+/** The event that holds the sample data: it began a month ago and ends next week. */
+export const SAMPLE_EVENT = (now = today()): Omit<EventInfo, 'id'> =>
+  ({ name: 'Test event', place: 'Loyadham', startDate: addDays(now, -32), endDate: addDays(now, 8), notes: '' });
 
 export function sampleData(now = today()): Sample {
   const next = random(108);

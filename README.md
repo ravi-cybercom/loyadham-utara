@@ -2,6 +2,13 @@
 
 Rooms and guests for the Loyadham Mahotsav: who is staying where, who arrives and leaves today, reservations, bedding, repairs, and reports to print.
 
+## Events
+
+Everything belongs to one event: rooms, guests, bookings, services, staff, history, reports and settings. The name at the top of each page shows the open event, and a press changes it.
+
+- **Owners** are the admins. They see every event, past and coming, and add, edit or delete them on the **Events** page.
+- **Editors and Viewers** see only the events an Owner added them to, on the **Users** page, with a role and pages of their own in each.
+
 ## Two ways to run it
 
 | | Test version | Real version |
@@ -25,8 +32,6 @@ Without step 1 the site runs as the test version, on made-up data.
 
 **The Owner forgot the password?** Change the secret `OWNER_PASSWORD`, then run **Put online** with "Give the Owner the password again" ticked.
 
-**Test data on the live site:** under **Actions**, run **Test data** and choose to add or remove it. Removing it leaves everything that people entered themselves.
-
 > Never put a password or connection string in a file in this repository. `.env` is ignored by git for that reason.
 
 ## Work on it
@@ -35,7 +40,7 @@ Without step 1 the site runs as the test version, on made-up data.
 npm install
 cp .env.example .env      # then fill in DATABASE_URL
 npm run dev:full          # site on :5173, server on :3001
-npm run seed              # optional: made-up rooms and guests (npm run seed -- remove takes them away)
+npm run seed              # optional: adds a "Test event" with made-up rooms and guests
 ```
 
 | Command | What it does |

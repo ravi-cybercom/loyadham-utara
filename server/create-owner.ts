@@ -6,7 +6,6 @@
 import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 import { checkEmail, checkPassword, cleanName } from '../shared/rules.js';
-import { permissionSet } from '../shared/access.js';
 import { hashPassword } from './auth.js';
 import { closePool, getPool, prepareDatabase } from './db.js';
 
@@ -21,10 +20,10 @@ if (online && rows[0].n > 0 && process.env.RESET_OWNER !== 'true') {
   console.log('There is an Owner already, so nothing changed.');
 } else {
   await getPool().query(
-    `INSERT INTO users (email, password_hash, name, role, permissions, force_change_pw) VALUES ($1,$2,$3,'Owner',$4,true)
-     ON CONFLICT (email) DO UPDATE SET password_hash = $2, role = 'Owner', permissions = $4,
+    `INSERT INTO users (email, password_hash, name, role, force_change_pw) VALUES ($1,$2,$3,'Owner',true)
+     ON CONFLICT (email) DO UPDATE SET password_hash = $2, role = 'Owner',
        force_change_pw = true, failed_attempts = 0, locked_until = NULL, updated_at = NOW()`,
-    [email, await hashPassword(password), name, JSON.stringify(permissionSet('all'))]);
+    [email, await hashPassword(password), name]);
   console.log(online ? 'The Owner is ready.' : `Owner ready.\n  Email:              ${email}\n  Temporary password: ${password}`);
   console.log('The site asks for a new password at the first sign-in.');
 }

@@ -3,7 +3,7 @@
 import { addDays, daysBetween, isDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import type {
-  Booking, BookingStatus, Dashboard, GenderCount, OccupancyStatus, Permissions, Report, Role,
+  Booking, BookingStatus, Dashboard, EventInfo, GenderCount, OccupancyStatus, Permissions, Report, Role,
   Room, RoomWithCounts, RoomWithGuests, StaffMember, Ticket,
 } from './types.js';
 
@@ -285,6 +285,35 @@ export function checkStaff(body: Body, existing?: StaffMember): Omit<StaffMember
 }
 
 export interface UserFields { name: string; role: Role; permissions: Permissions; forceChangePw: boolean }
+
+// ── Events ────────────────────────────────────────────────────────────────────
+export function checkEvent(body: Body, existing?: Omit<EventInfo, 'id'>): Omit<EventInfo, 'id'> {
+  const b = { ...existing, ...body };
+  const name = text(b.name, 100);
+  if (!name) throw bad('Please enter the event’s name');
+  const place = text(b.place, 100);
+  if (!place) throw bad('Please enter the place');
+  const startDate = date(b.startDate, 'The first day');
+  const endDate = date(b.endDate, 'The last day');
+  if (!startDate || !endDate) throw bad('Please enter the first and last day');
+  if (endDate < startDate) throw bad('The last day is before the first day');
+  return { name, place, startDate, endDate, notes: longText(b.notes, 500) };
+}
+
+export type EventState = 'current' | 'upcoming' | 'past';
+export const eventState = (e: Pick<EventInfo, 'startDate' | 'endDate'>, now = today()): EventState =>
+  (e.endDate < now ? 'past' : e.startDate > now ? 'upcoming' : 'current');
+
+/** Running events first, then the next ones, then the past with the newest on top. */
+export function sortEvents<T extends EventInfo>(events: T[], now = today()): T[] {
+  const rank = { current: 0, upcoming: 1, past: 2 };
+  return [...events].sort((a, b) => {
+    const state = eventState(a, now);
+    return rank[state] - rank[eventState(b, now)]
+      || (state === 'past' ? b.endDate.localeCompare(a.endDate) : a.startDate.localeCompare(b.startDate))
+      || a.name.localeCompare(b.name);
+  });
+}
 
 export function checkUser(body: Body, existing?: UserFields): UserFields {
   const b = { ...existing, ...body };

@@ -1,0 +1,51 @@
+// A database from before there were events must keep everything, inside a first event.
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+import { afterAll, expect, it } from 'vitest';
+
+const url = process.env.TEST_DATABASE_URL;
+let close = async () => {};
+afterAll(() => close());
+
+it.skipIf(!url)('moves an older database into its first event, once', async () => {
+  const admin = new pg.Client(url);
+  await admin.connect();
+  await admin.query('DROP DATABASE IF EXISTS utara_upgrade_test WITH (FORCE)');
+  await admin.query('CREATE DATABASE utara_upgrade_test');
+  await admin.end();
+  process.env.DATABASE_URL = url!.replace(/\/[^/?]+(\?|$)/, '/utara_upgrade_test$1');
+
+  const old = new pg.Client(process.env.DATABASE_URL);
+  await old.connect();
+  await old.query(readFileSync('tests/before-events.sql', 'utf8'));
+  await old.query(`
+    SET search_path = public;
+    INSERT INTO users (email, password_hash, name, role, permissions) VALUES
+      ('o@example.org', 'x', 'Owner', 'Owner', '{}'), ('e@example.org', 'x', 'Editor', 'Editor', '{"rooms": true, "history": false}');
+    INSERT INTO rooms (number, capacity) VALUES ('A-1', 2), ('A-2', 2);
+    INSERT INTO bookings (room_no, guest_name, check_in, est_check_out, status) VALUES ('A-1', 'Asha', '2026-01-10', '2026-01-14', 'Checked In');
+    INSERT INTO staff (name) VALUES ('Helper');
+    INSERT INTO maintenance_tickets (room_no, description) VALUES ('A-1', 'Fan');
+    INSERT INTO settings (key, value) VALUES ('roomTypes', '["Tent"]'), ('testData', '{"rooms": []}');
+    INSERT INTO audit_logs (user_email, action) VALUES ('o@example.org', 'create_room');`);
+  await old.end();
+
+  const db = await import('../server/db.js');
+  const events = await import('../server/events.js');
+  const bookings = await import('../server/bookings.js');
+  close = db.closePool;
+  await db.prepareDatabase();
+  await db.closePool();
+  await db.prepareDatabase(); // the next start of the server changes nothing
+
+  const list = await events.list();
+  expect(list).toEqual([expect.objectContaining({ name: 'Test event', place: 'Loyadham', startDate: '2026-01-10', rooms: 2, bookings: 1, staying: 1, people: 1 })]);
+  const { id } = list[0];
+  expect((await events.settings(id)).roomTypes).toEqual(['Tent']);
+  expect((await bookings.active(id))[0].guestName).toBe('Asha');
+  const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
+  expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);
+  for (const table of ['staff', 'maintenance_tickets', 'audit_logs']) {
+    expect((await db.getPool().query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE event_id = $1`, [id])).rows[0].n, table).toBe(1);
+  }
+}, 30_000);

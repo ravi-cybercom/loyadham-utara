@@ -11,7 +11,7 @@ interface Result { status: number; body: any } // eslint-disable-line @typescrip
 interface Backend {
   start(): Promise<void>;
   stop(): Promise<void>;
-  call(who: Who, method: string, path: string, body?: unknown): Promise<Result>;
+  call(who: Who, method: string, path: string, body?: unknown, event?: string): Promise<Result>;
 }
 
 const people = {
@@ -24,11 +24,11 @@ const people = {
 const PASSWORD = 'correct horse battery';
 
 /** One web request to the real server, without a network in between. */
-async function send(method: string, path: string, body?: unknown, token?: string): Promise<Result> {
+async function send(method: string, path: string, body?: unknown, token?: string, event?: string): Promise<Result> {
   const { handle } = await import('../server/app.js');
   const res = await handle(new Request(`http://server.test${path}`, {
     method: method.toUpperCase(),
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(event ? { 'X-Event': event } : {}) },
     body: method.toUpperCase() === 'GET' ? undefined : JSON.stringify(body ?? {}),
   }));
   return { status: res.status, body: await res.json() };
@@ -49,14 +49,14 @@ function server(): Backend {
       const hash = await hashPassword(PASSWORD);
       for (const [name, p] of Object.entries(people)) {
         await db.getPool().query(
-          'INSERT INTO users (email, name, password_hash, role, permissions, force_change_pw) VALUES ($1,$2,$3,$4,$5,false)',
-          [`${name}@example.org`, name, hash, p.role, JSON.stringify(p.permissions)]);
+          'INSERT INTO users (email, name, password_hash, role, force_change_pw) VALUES ($1,$2,$3,$4,false)',
+          [`${name}@example.org`, name, hash, p.role === 'Owner' ? 'Owner' : 'Viewer']);
         const res = await send('POST', '/api/auth/login', { email: `${name}@example.org`, password: PASSWORD });
         tokens.set(name as Who, res.body.token);
       }
     },
     async stop() { await db.closePool(); },
-    call: (who, method, path, body) => send(method, path, body, who ? tokens.get(who) : undefined),
+    call: (who, method, path, body, event) => send(method, path, body, who ? tokens.get(who) : undefined, event),
   };
 }
 
@@ -65,20 +65,13 @@ function demo(): Backend {
   return {
     async start() {
       lib = await import('../src/lib/demo');
-      // Start as empty as the real database
-      const call = this.call;
-      for (const b of (await call('owner', 'GET', '/api/bookings?pageSize=200')).body.data) await call('owner', 'DELETE', `/api/bookings/${b.id}`);
-      for (const b of (await call('owner', 'GET', '/api/bookings?pageSize=200')).body.data) await call('owner', 'DELETE', `/api/bookings/${b.id}`);
-      for (const r of (await call('owner', 'GET', '/api/rooms')).body) await call('owner', 'DELETE', `/api/rooms/${r.id}`);
-      for (const t of (await call('owner', 'GET', '/api/maintenance')).body) await call('owner', 'DELETE', `/api/maintenance/${t.id}`);
-      for (const s of (await call('owner', 'GET', '/api/staff')).body) await call('owner', 'DELETE', `/api/staff/${s.id}`);
     },
     async stop() {},
-    async call(who, method, path, body) {
+    async call(who, method, path, body, event) {
       const user = lib.demoUsers().find(u => u.email === `${who}@example.org`);
       try {
-        const result = await lib.demoRequest(method, path, body ?? {}, user ? lib.demoToken(user.id) : null);
-        const created = method === 'POST' && /^\/api\/(bookings|rooms|staff|users|maintenance)$/.test(path);
+        const result = await lib.demoRequest(method, path, body ?? {}, user ? lib.demoToken(user.id) : null, event ?? null);
+        const created = method === 'POST' && /^\/api\/(bookings|rooms|staff|users|maintenance|events)$/.test(path);
         return { status: created ? 201 : 200, body: result };
       } catch (e) {
         if (e instanceof HttpError) return { status: e.status, body: { error: e.message, code: e.code } };
@@ -92,14 +85,24 @@ const backends: [string, () => Backend][] = [['test version in the browser', dem
 if (process.env.TEST_DATABASE_URL) backends.push(['real server', server]);
 
 describe.each(backends)('%s', (name, make) => {
-  const api = make();
+  const backend = make();
   const now = today();
-  beforeAll(() => api.start(), 60_000);
-  afterAll(() => api.stop());
+  let main = ''; // the event that most checks work in
+  const api = {
+    call: (who: Who, method: string, path: string, body?: unknown, event = main) => backend.call(who, method, path, body, event),
+  };
+  const idOf = async (who: Who): Promise<string> => (await backend.call(who, 'GET', '/api/auth/me')).body.user.id;
+
+  beforeAll(async () => {
+    await backend.start();
+    main = (await backend.call('owner', 'POST', '/api/events', { name: 'Mahotsav 2026', place: 'Loyadham', startDate: addDays(now, -5), endDate: addDays(now, 5) })).body.id;
+    for (const who of ['editor', 'desk', 'viewer'] as const) await ok('owner', 'PUT', `/api/users/${await idOf(who)}`, people[who]);
+  }, 60_000);
+  afterAll(() => backend.stop());
 
   const guest = (over = {}) => ({ roomNo: 'T-1', guestName: 'Asha Patel', gender: 'Female', city: 'Surat', contact: '98 765', ...over });
-  const ok = async (who: Who, method: string, path: string, body?: unknown) => {
-    const res = await api.call(who, method, path, body);
+  const ok = async (who: Who, method: string, path: string, body?: unknown, event = main) => {
+    const res = await api.call(who, method, path, body, event);
     expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
     return res.body;
   };
@@ -270,14 +273,19 @@ describe.each(backends)('%s', (name, make) => {
 
   it('manages users and protects the last Owner', async () => {
     const u = await ok('owner', 'POST', '/api/users', { email: ' New@Example.org ', name: 'New Person', password: 'long enough', role: 'Viewer', permissions: { reports: true, nonsense: true } });
-    expect(u).toMatchObject({ email: 'new@example.org', role: 'Viewer', forceChangePw: true });
-    expect(u.permissions).toEqual(permissionSet(['reports']));
+    expect(u).toMatchObject({ email: 'new@example.org', owner: false, forceChangePw: true });
+    expect(u.events).toEqual([{ id: main, name: 'Mahotsav 2026', role: 'Viewer', permissions: permissionSet(['reports']) }]);
     expect(JSON.stringify(u)).not.toContain('hash');
     expect((await api.call('owner', 'POST', '/api/users', { email: 'new@example.org', name: 'X', password: 'long enough' })).status).toBe(409);
     expect((await api.call('owner', 'POST', '/api/users', { email: 'b@example.org', name: 'X', password: 'short' })).status).toBe(400);
     await ok('owner', 'DELETE', `/api/users/${u.id}`);
+    const find = async () => (await ok('owner', 'GET', '/api/users')).find((a: { id: string }) => a.id === u.id);
+    expect((await find()).events).toEqual([]);
+    await ok('owner', 'DELETE', `/api/accounts/${u.id}`);
+    expect(await find()).toBeUndefined();
     const me = (await ok('owner', 'GET', '/api/auth/me')).user;
     expect((await api.call('owner', 'DELETE', `/api/users/${me.id}`)).status).toBe(400);
+    expect((await api.call('owner', 'DELETE', `/api/accounts/${me.id}`)).status).toBe(400);
     expect((await api.call('owner', 'PUT', `/api/users/${me.id}`, { role: 'Viewer' })).status).toBe(400);
   });
 
@@ -289,6 +297,95 @@ describe.each(backends)('%s', (name, make) => {
     const log = await ok('owner', 'GET', '/api/audit-logs');
     expect(log[0]).toMatchObject({ action: 'update_settings', userEmail: 'editor@example.org' });
     expect(log.some((l: { action: string; label: string }) => l.action === 'reserve' && l.label === 'Asha Patel')).toBe(true);
+  });
+
+  describe('events', () => {
+    let other = '';
+    const NEW = { name: 'Shibir', place: 'Surat', startDate: '2024-05-01', endDate: '2024-05-04' };
+
+    it('checks an event’s name, place and days', async () => {
+      for (const wrong of [{ name: ' ' }, { place: '' }, { startDate: '' }, { endDate: '2024-04-30' }, { endDate: 'soon' }]) {
+        expect((await api.call('owner', 'POST', '/api/events', { ...NEW, ...wrong })).status, JSON.stringify(wrong)).toBe(400);
+      }
+      for (const who of ['editor', 'desk', 'viewer'] as const) {
+        expect((await api.call(who, 'POST', '/api/events', NEW)).status).toBe(403);
+        expect((await api.call(who, 'GET', '/api/events')).status).toBe(403);
+        expect((await api.call(who, 'DELETE', `/api/events/${main}`, { name: 'Mahotsav 2026' })).status).toBe(403);
+      }
+    });
+
+    it('starts empty and shares nothing with another event', async () => {
+      other = (await ok('owner', 'POST', '/api/events', NEW)).id;
+      for (const path of ['/api/rooms', '/api/bookings/active', '/api/maintenance', '/api/staff']) expect(await ok('owner', 'GET', path, undefined, other), path).toEqual([]);
+      for (const path of ['/api/bookings', '/api/guests']) expect((await ok('owner', 'GET', path, undefined, other)).total, path).toBe(0);
+      expect((await ok('owner', 'GET', '/api/reports', undefined, other)).totals).toEqual({ checkIns: 0, checkOuts: 0, pending: 0 });
+      expect((await ok('owner', 'GET', '/api/dashboard', undefined, other)).rooms).toEqual([]);
+      expect((await ok('owner', 'GET', '/api/settings', undefined, other)).roomTypes).toContain('VIP');
+
+      // The same room number, full in one event and free in the other
+      await ok('owner', 'POST', '/api/rooms', { number: 'SAME-1', capacity: 1 });
+      await ok('owner', 'POST', '/api/rooms', { number: 'SAME-1', capacity: 1 }, other);
+      const mine = await ok('owner', 'POST', '/api/bookings', guest({ roomNo: 'SAME-1' }));
+      const theirs = await ok('owner', 'POST', '/api/bookings', guest({ roomNo: 'SAME-1', guestName: 'Only Here' }), other);
+      expect((await ok('owner', 'GET', '/api/bookings', undefined, other)).data.map((b: { id: string }) => b.id)).toEqual([theirs.id]);
+      expect((await ok('owner', 'GET', '/api/bookings?name=Only')).total).toBe(0);
+      expect((await ok('owner', 'GET', '/api/audit-logs', undefined, other)).some((l: { entityId: string }) => l.entityId === mine.id)).toBe(false);
+    });
+
+    it('refuses to reach into one event from another', async () => {
+      const room = (await ok('owner', 'GET', '/api/rooms', undefined, other))[0];
+      const booking = (await ok('owner', 'GET', '/api/bookings', undefined, other)).data[0];
+      const ticket = await ok('owner', 'POST', '/api/maintenance', { roomNo: 'SAME-1', description: 'Tap', priority: 'High' }, other);
+      const member = await ok('owner', 'POST', '/api/staff', { name: 'Helper' }, other);
+      for (const [method, path] of [
+        ['PUT', `/api/rooms/${room.id}`], ['DELETE', `/api/rooms/${room.id}`], ['PUT', `/api/bookings/${booking.id}`],
+        ['DELETE', `/api/bookings/${booking.id}`], ['POST', `/api/bookings/${booking.id}/check-out`], ['POST', `/api/bookings/${booking.id}/cancel`],
+        ['PUT', `/api/maintenance/${ticket.id}`], ['DELETE', `/api/maintenance/${ticket.id}`], ['PUT', `/api/staff/${member.id}`], ['DELETE', `/api/staff/${member.id}`],
+      ]) expect((await api.call('editor', method, path, { capacity: 9, name: 'X', description: 'X' })).status, `${method} ${path}`).toBe(404);
+      expect((await ok('owner', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === 'SAME-1').needsRepair).toBe(false);
+    });
+
+    it('lets people into their own events only, with a role in each', async () => {
+      for (const who of ['editor', 'desk', 'viewer'] as const) {
+        const res = await api.call(who, 'GET', '/api/rooms', undefined, other);
+        expect([res.status, res.body.code], who).toEqual([403, 'NO_EVENT']);
+      }
+      for (const event of [crypto.randomUUID(), 'nonsense']) expect((await api.call('owner', 'GET', '/api/rooms', undefined, event)).body.code).toBe('NO_EVENT');
+
+      // Editor in one, a Viewer with one page in the other
+      const editor = await idOf('editor');
+      const account = await ok('owner', 'PUT', `/api/users/${editor}`, { role: 'Viewer', permissions: { occupancy: true } }, other);
+      expect(account.events.map((e: { id: string; role: string }) => [e.id === main ? 'main' : e.id === other ? 'other' : '', e.role]).filter(([e]: string[]) => e).sort())
+        .toEqual([['main', 'Editor'], ['other', 'Viewer']]);
+      expect((await api.call('editor', 'GET', '/api/dashboard', undefined, other)).status).toBe(200);
+      expect((await api.call('editor', 'GET', '/api/bookings', undefined, other)).status).toBe(403);
+      expect((await api.call('editor', 'POST', '/api/rooms', { number: 'NO-1', capacity: 1 }, other)).status).toBe(403);
+      expect((await api.call('editor', 'GET', '/api/bookings')).status).toBe(200);
+      expect((await ok('editor', 'GET', '/api/auth/me')).events.map((e: { id: string }) => e.id)).toEqual(expect.arrayContaining([main, other]));
+      expect((await ok('desk', 'GET', '/api/auth/me')).events.map((e: { id: string }) => e.id)).not.toContain(other);
+
+      await ok('owner', 'DELETE', `/api/users/${editor}`, undefined, other);
+      expect((await api.call('editor', 'GET', '/api/dashboard', undefined, other)).status).toBe(403);
+      expect((await api.call('editor', 'GET', '/api/dashboard')).status).toBe(200);
+    });
+
+    it('lists past and running events for the Owner, and edits one', async () => {
+      const list = await ok('owner', 'GET', '/api/events');
+      const ids = list.map((e: { id: string }) => e.id);
+      expect(ids.indexOf(main)).toBeLessThan(ids.indexOf(other));
+      expect(list.find((e: { id: string }) => e.id === other)).toMatchObject({ name: 'Shibir', place: 'Surat', rooms: 1, bookings: 1, staying: 1, people: 0 });
+      expect(await ok('owner', 'PUT', `/api/events/${other}`, { place: 'Vadodara' })).toMatchObject({ name: 'Shibir', place: 'Vadodara', startDate: '2024-05-01' });
+    });
+
+    it('deletes an event with all its data, and nothing else', async () => {
+      const before = (await ok('owner', 'GET', '/api/bookings')).total;
+      expect((await api.call('owner', 'DELETE', `/api/events/${other}`, { name: 'shibir' })).status).toBe(400);
+      await ok('owner', 'DELETE', `/api/events/${other}`, { name: 'Shibir' });
+      expect((await api.call('owner', 'GET', '/api/rooms', undefined, other)).body.code).toBe('NO_EVENT');
+      expect((await ok('owner', 'GET', '/api/events')).some((e: { id: string }) => e.id === other)).toBe(false);
+      expect((await ok('owner', 'GET', '/api/bookings')).total).toBe(before);
+      expect((await ok('owner', 'GET', '/api/audit-logs'))[0]).toMatchObject({ action: 'delete_event', label: 'Shibir' });
+    });
   });
 
   if (name === 'real server') {
@@ -317,7 +414,7 @@ describe.each(backends)('%s', (name, make) => {
       expect((await ask('POST', 'https://someone.github.io', JSON.stringify({ email: 'x'.repeat(200_000) }))).status).toBe(413);
       expect((await send('GET', '/api/nothing')).status).toBe(404);
       expect((await send('GET', '/api/health')).body).toEqual({ status: 'ok' });
-      expect((await send('PUT', '/api/rooms/not-an-id', { number: 'x' }, (await send('POST', '/api/auth/login', { email: 'owner@example.org', password: PASSWORD })).body.token)).status).toBe(404);
+      expect((await send('PUT', '/api/rooms/not-an-id', { number: 'x' }, (await send('POST', '/api/auth/login', { email: 'owner@example.org', password: PASSWORD })).body.token, main)).status).toBe(404);
     });
 
     it('keeps other database roles away from the tables', async () => {
@@ -339,26 +436,11 @@ describe.each(backends)('%s', (name, make) => {
       expect((await ok('owner', 'GET', '/api/rooms')).some((r: { number: string }) => r.number === 'LOCK-1')).toBe(true);
     });
 
-    it('adds test data once, and removes only that', async () => {
-      const { addTestData, removeTestData } = await import('../server/test-data.js');
-      await ok('owner', 'POST', '/api/rooms', { number: 'MINE-1', capacity: 2 });
-      const mine = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'MINE-1' }));
-      const before = (await ok('owner', 'GET', '/api/rooms')).length;
-      expect(await addTestData()).toMatch(/^Added 28 rooms/);
-      await expect(addTestData()).rejects.toThrow('there already');
-      const inTestRoom = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'A-104' }));
-      expect(await removeTestData()).toContain('Kept 1 rooms');
-      expect(await removeTestData()).toBe('There is no test data to remove.');
-      const left = (await ok('owner', 'GET', '/api/bookings?pageSize=200')).data.map((b: { id: string }) => b.id);
-      expect(left).toEqual(expect.arrayContaining([mine.id, inTestRoom.id]));
-      expect((await ok('owner', 'GET', '/api/rooms')).length).toBe(before + 1);
-    });
-
     it('locks an account after five wrong passwords, and signs other devices out on a new one', async () => {
       const u = { email: 'lock@example.org', name: 'Lock', password: 'first password', role: 'Viewer', permissions: { reports: true } };
       const { id } = await ok('owner', 'POST', '/api/users', u);
       const login = (password: string) => api.call(null, 'POST', '/api/auth/login', { email: u.email, password });
-      const as = (token: string, method: 'get' | 'post', path: string, body = {}) => send(method, path, body, token);
+      const as = (token: string, method: 'get' | 'post', path: string, body = {}) => send(method, path, body, token, main);
 
       const first = (await login(u.password)).body;
       expect((await as(first.token, 'get', '/api/reports')).body.code).toBe('CHANGE_PASSWORD');

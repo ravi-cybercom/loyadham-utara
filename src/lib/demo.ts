@@ -1,83 +1,122 @@
 // The test version: the same routes and rules as the real server, but the data
 // lives in this browser only. It runs when the site is built without VITE_API_URL.
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
+import { addDays, today } from '../../shared/dates';
 import {
-  arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkEmail, checkPassword, checkRoom,
+  arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkEmail, checkEvent, checkPassword, checkRoom,
   checkRoomCanTake, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, HttpError, leave,
-  needsRepair, newBooking, paging, reportRange, sortRooms, sortTickets, takesBed,
+  needsRepair, newBooking, paging, reportRange, sortEvents, sortRooms, sortTickets, takesBed,
 } from '../../shared/rules';
-import { sampleData } from '../../shared/sample';
+import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
-  AuditEntry, Booking, GuestSummary, Page, Room, RoomWithCounts, Settings, StaffMember, Ticket, User,
+  Account, AuditEntry, Booking, EventDetails, EventInfo, GuestSummary, Me, Page, Permissions, Role, Room, RoomWithCounts,
+  Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v1';
+const KEY = 'utara-test-data-v2';
 
-interface Data {
-  users: User[];
+interface Member { role: Role; permissions: Permissions }
+/** One event with everything that belongs to it. */
+interface Data extends EventInfo {
+  members: Record<string, Member>;
   rooms: Room[];
   bookings: Booking[];
   tickets: Ticket[];
   staff: StaffMember[];
   settings: Settings;
   audit: AuditEntry[];
+}
+interface Person { id: string; email: string; name: string; owner: boolean; forceChangePw: boolean; createdAt: string }
+interface Store {
+  people: Person[];
+  events: Data[];
+  /** what concerns no single event, such as a deleted one */
+  audit: AuditEntry[];
   nextBookingId: number;
 }
 
 const newId = () => crypto.randomUUID();
+// Fixed, so that fresh data doesn't sign the test user out
+const fixedId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-function fresh(): Data {
-  const now = new Date();
+const emptyEvent = (id: string, info: Omit<EventInfo, 'id'>): Data =>
+  ({ id, ...info, members: {}, rooms: [], bookings: [], tickets: [], staff: [], settings: structuredClone(DEFAULT_SETTINGS), audit: [] });
+
+function fresh(): Store {
+  const now = new Date().toISOString();
   const sample = sampleData();
-  const user = (email: string, name: string, role: User['role'], permissions: User['permissions']): User =>
-    ({ id: newId(), email, name, role, permissions, forceChangePw: false, createdAt: now.toISOString() });
-  return {
-    users: [
-      user('owner@example.org', 'Test Owner', 'Owner', permissionSet('all')),
-      user('editor@example.org', 'Test Editor', 'Editor', permissionSet('all')),
-      user('desk@example.org', 'Test Front Desk', 'Viewer', permissionSet(['occupancy', 'bookings', 'services'])),
-      user('viewer@example.org', 'Test Viewer', 'Viewer', permissionSet(['occupancy', 'reports'])),
-    ],
+  const people = [['owner', 'Test Owner'], ['editor', 'Test Editor'], ['desk', 'Test Front Desk'], ['viewer', 'Test Viewer']].map(([key, name], i): Person =>
+    ({ id: fixedId(i + 1), email: `${key}@example.org`, name, owner: key === 'owner', forceChangePw: false, createdAt: now }));
+  const [, editor, desk, viewer] = people;
+
+  const main: Data = {
+    ...emptyEvent(fixedId(101), SAMPLE_EVENT()),
+    members: {
+      [editor.id]: { role: 'Editor', permissions: permissionSet('all') },
+      [desk.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'services']) },
+      [viewer.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'reports']) },
+    },
     rooms: sample.rooms.map(r => ({ id: newId(), ...r })),
     bookings: sample.bookings.map((b, i) => ({
-      id: newId(), bookingId: 10001 + i, ...b, createdBy: 'test data', updatedBy: '',
-      createdAt: now.toISOString(), updatedAt: now.toISOString(),
+      id: newId(), bookingId: 10001 + i, ...b, createdBy: 'test data', updatedBy: '', createdAt: now, updatedAt: now,
     })),
     tickets: sample.tickets.map(t => ({ id: newId(), ...t })),
     staff: sample.staff.map(s => ({ id: newId(), ...s })),
-    settings: structuredClone(DEFAULT_SETTINGS),
-    audit: [],
-    nextBookingId: 10001 + sample.bookings.length,
   };
+  const next: Data = {
+    ...emptyEvent(fixedId(102), { name: 'Youth shibir', place: 'Surat', startDate: addDays(today(), 40), endDate: addDays(today(), 45), notes: '' }),
+    members: { [editor.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'rooms']) } },
+    rooms: ['1', '2', '3'].map(n => ({ id: newId(), number: `Hall ${n}`, dormName: 'School building', type: 'General', floor: 0, capacity: 20, active: true, description: '' })),
+  };
+  return { people, events: [main, next], audit: [], nextBookingId: 10001 + sample.bookings.length };
 }
 
-let memory: Data | undefined;
+let memory: Store | undefined;
 
-function load(): Data {
+function load(): Store {
   try {
     const stored = localStorage.getItem(KEY);
-    if (stored) return JSON.parse(stored) as Data;
+    if (stored) return JSON.parse(stored) as Store;
   } catch { /* storage is blocked: keep it in memory */ }
   if (!memory) save((memory = fresh()));
   return structuredClone(memory);
 }
 
-function save(data: Data) {
+function save(data: Store) {
   memory = data;
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
   } catch { /* storage is full or blocked: keep it in memory */ }
 }
 
-export function resetDemo() {
-  const users = load().users;
-  save({ ...fresh(), users });
-}
+export const resetDemo = () => save(fresh());
 
-export const demoUsers = () => load().users;
+/** The people to choose from at sign-in. */
+export const demoUsers = () => {
+  const store = load();
+  return store.people.map(p => ({ id: p.id, email: p.email, name: p.name, me: me(store, p) }));
+};
 export const demoToken = (userId: string) => `test:${userId}`;
 
-interface Call { data: Data; user: User; id: string; body: Record<string, unknown>; query: Record<string, string> }
+const info = ({ id, name, place, startDate, endDate, notes }: Data): EventInfo => ({ id, name, place, startDate, endDate, notes });
+const OWNER: Member = { role: 'Owner', permissions: permissionSet('all') };
+const NOBODY: Member = { role: 'Viewer', permissions: permissionSet([]) };
+const memberIn = (p: Person, event: Data): Member | undefined => (p.owner ? OWNER : event.members[p.id]);
+const asUser = (p: Person, member: Member): User =>
+  ({ id: p.id, email: p.email, name: p.name, forceChangePw: p.forceChangePw, createdAt: p.createdAt, ...member });
+
+const me = (store: Store, p: Person): Me => ({
+  user: asUser(p, p.owner ? OWNER : NOBODY),
+  events: sortEvents(store.events.filter(e => memberIn(p, e)).map(e => ({ ...info(e), ...memberIn(p, e)! }))),
+});
+
+const account = (store: Store, p: Person): Account => ({
+  id: p.id, email: p.email, name: p.name, owner: p.owner, forceChangePw: p.forceChangePw,
+  events: p.owner ? [] : store.events.filter(e => e.members[p.id]).map(e => ({ id: e.id, name: e.name, ...e.members[p.id] })),
+});
+
+/** `data` is the open event. Global routes get the first one and must use `store`. */
+interface Call { store: Store; data: Data; person: Person; user: User; id: string; body: Record<string, unknown>; query: Record<string, string> }
 type Handler = (call: Call) => unknown;
 
 const missing = (what: string) => new HttpError(404, `That ${what} no longer exists`);
@@ -89,7 +128,7 @@ function find<T extends { id: string }>(list: T[], id: string, what: string): T 
   return item;
 }
 
-function log({ data, user }: Call, action: string, entity: string, entityId: string, label = '') {
+function log({ data, user }: Pick<Call, 'user'> & { data: { audit: AuditEntry[] } }, action: string, entity: string, entityId: string, label = '') {
   data.audit.unshift({ id: newId(), timestamp: new Date().toISOString(), userEmail: user.email, action, entity, entityId, label });
   data.audit.length = Math.min(data.audit.length, 200);
 }
@@ -132,11 +171,36 @@ function move(call: Call, action: string, change: (b: Booking) => Partial<Bookin
 }
 
 const handlers: Record<RouteKey, Handler> = {
-  'GET /api/auth/me': ({ user }) => ({ user }),
-  'POST /api/auth/change-password': ({ user, body }) => {
+  'GET /api/auth/me': ({ store, person }) => me(store, person),
+  'POST /api/auth/change-password': ({ store, person, body }) => {
     checkPassword(body.newPassword); // checked but never stored: test users have no password
-    user.forceChangePw = false;
-    return { token: demoToken(user.id), user };
+    person.forceChangePw = false;
+    return { token: demoToken(person.id), ...me(store, person) };
+  },
+
+  'GET /api/events': ({ store }): EventDetails[] => sortEvents(store.events.map(e => ({
+    ...info(e), rooms: e.rooms.length, bookings: e.bookings.length,
+    staying: e.bookings.filter(b => b.status === 'Checked In').length,
+    people: store.people.filter(p => !p.owner && e.members[p.id]).length,
+  }))),
+  'POST /api/events': ({ store, user, body }) => {
+    const event = emptyEvent(newId(), checkEvent(body));
+    store.events.push(event);
+    log({ data: event, user }, 'create_event', 'events', event.id, event.name);
+    return info(event);
+  },
+  'PUT /api/events/:id': ({ store, user, id, body }) => {
+    const event = find(store.events, id, 'event');
+    Object.assign(event, checkEvent(body, info(event)));
+    log({ data: event, user }, 'update_event', 'events', id, event.name);
+    return info(event);
+  },
+  'DELETE /api/events/:id': ({ store, user, id, body }) => {
+    const event = find(store.events, id, 'event');
+    if (body.name !== event.name) throw new HttpError(400, 'Type the event’s name exactly to delete it');
+    remove(store.events, id, 'event');
+    log({ data: store, user }, 'delete_event', 'events', id, event.name);
+    return { success: true };
   },
 
   'GET /api/dashboard': ({ data }) => buildDashboard(counted(data), active(data)),
@@ -178,7 +242,7 @@ const handlers: Record<RouteKey, Handler> = {
     const fields = newBooking(body);
     claimBed(data, fields.roomNo, body.force === true);
     const now = new Date().toISOString();
-    const b: Booking = { id: newId(), bookingId: data.nextBookingId++, ...fields, createdBy: user.email, updatedBy: user.email, createdAt: now, updatedAt: now };
+    const b: Booking = { id: newId(), bookingId: call.store.nextBookingId++, ...fields, createdBy: user.email, updatedBy: user.email, createdAt: now, updatedAt: now };
     data.bookings.push(b);
     log(call, b.status === 'Reserved' ? 'reserve' : 'check_in', 'bookings', b.id, b.guestName);
     return b;
@@ -261,29 +325,45 @@ const handlers: Record<RouteKey, Handler> = {
     return { success: true };
   },
 
-  'GET /api/users': ({ data }) => data.users,
+  'GET /api/users': ({ store }) => [...store.people]
+    .sort((a, b) => Number(b.owner) - Number(a.owner) || a.name.localeCompare(b.name)).map(p => account(store, p)),
   'POST /api/users': call => {
-    const email = checkEmail(call.body.email);
-    checkPassword(call.body.password);
-    if (call.data.users.some(u => u.email === email)) throw new HttpError(409, 'That email address already has an account');
-    const user: User = { id: newId(), email, ...checkUser(call.body), createdAt: new Date().toISOString() };
-    call.data.users.push(user);
-    log(call, 'create_user', 'users', user.id, user.name);
-    return user;
+    const { store, data, body } = call;
+    const email = checkEmail(body.email);
+    const u = checkUser(body);
+    checkPassword(body.password);
+    if (store.people.some(p => p.email === email)) throw new HttpError(409, 'That email address already has an account');
+    const person: Person = { id: newId(), email, name: u.name, owner: u.role === 'Owner', forceChangePw: u.forceChangePw, createdAt: new Date().toISOString() };
+    store.people.push(person);
+    if (!person.owner) data.members[person.id] = { role: u.role, permissions: u.permissions };
+    log(call, 'create_user', 'users', person.id, person.name);
+    return account(store, person);
   },
   'PUT /api/users/:id': call => {
-    const target = find(call.data.users, call.id, 'user');
-    if (call.body.password) checkPassword(call.body.password);
-    const next = checkUser(call.body, target);
-    if (target.id === call.user.id && next.role !== 'Owner') throw new HttpError(400, 'You can’t take the Owner role away from yourself');
-    Object.assign(target, next);
-    log(call, 'update_user', 'users', target.id, target.name);
-    return target;
+    const { store, data, body, id } = call;
+    const target = find(store.people, id, 'user');
+    if (body.password) checkPassword(body.password);
+    const place = memberIn(target, data);
+    const u = checkUser(body, { name: target.name, forceChangePw: target.forceChangePw, ...(place ?? NOBODY) });
+    if (id === call.person.id && u.role !== 'Owner') throw new HttpError(400, 'You can’t take the Owner role away from yourself');
+    Object.assign(target, { name: u.name, owner: u.role === 'Owner', forceChangePw: u.forceChangePw });
+    if (!target.owner) data.members[id] = { role: u.role, permissions: u.permissions };
+    log(call, place ? 'update_user' : 'add_user', 'users', id, target.name);
+    return account(store, target);
   },
   'DELETE /api/users/:id': call => {
-    if (call.id === call.user.id) throw new HttpError(400, 'You can’t delete your own account');
-    const gone = remove(call.data.users, call.id, 'user');
-    log(call, 'delete_user', 'users', gone.id, gone.name);
+    const target = find(call.store.people, call.id, 'user');
+    if (target.owner) throw new HttpError(400, 'Owners have every event. Change their role first.');
+    if (!call.data.members[call.id]) throw new HttpError(404, 'That user isn’t in this event');
+    delete call.data.members[call.id];
+    log(call, 'remove_user', 'users', call.id, target.name);
+    return { success: true };
+  },
+  'DELETE /api/accounts/:id': ({ store, user, id }) => {
+    if (id === user.id) throw new HttpError(400, 'You can’t delete your own account');
+    const gone = remove(store.people, id, 'user');
+    for (const e of store.events) delete e.members[id];
+    log({ data: store, user }, 'delete_user', 'users', id, gone.name);
     return { success: true };
   },
 
@@ -294,7 +374,7 @@ const handlers: Record<RouteKey, Handler> = {
     log(call, 'update_settings', 'settings', key);
     return { key, value };
   },
-  'GET /api/audit-logs': ({ data }) => data.audit,
+  'GET /api/audit-logs': ({ store, data }) => [...data.audit, ...store.audit].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 200),
   'POST /api/errorlogs': () => ({ success: true }),
   'GET /api/errorlogs': () => [],
 };
@@ -304,23 +384,30 @@ const table = (Object.keys(ROUTES) as RouteKey[]).map(key => {
   return { key, method, pattern: new RegExp(`^${path.replace(':id', '([^/]+)')}$`) };
 });
 
-export async function demoRequest(method: string, url: string, body: unknown, token: string | null): Promise<unknown> {
+export async function demoRequest(method: string, url: string, body: unknown, token: string | null, eventId: string | null): Promise<unknown> {
   await new Promise(resolve => setTimeout(resolve, 0));
   const { pathname, searchParams } = new URL(url, 'http://test');
-  const data = load();
+  const store = load();
   for (const { key, method: m, pattern } of table) {
     const match = m === method ? pattern.exec(pathname) : null;
     if (!match) continue;
-    const user = data.users.find(u => token === demoToken(u.id));
-    if (!user) throw new HttpError(401, 'Please sign in again', 'SIGNED_OUT');
-    if (user.forceChangePw && !pathname.startsWith('/api/auth/')) throw new HttpError(403, 'Please change your password first', 'CHANGE_PASSWORD');
-    if (!can(user, ROUTES[key] as Rule)) throw new HttpError(403, 'You don’t have permission to do that');
+    const person = store.people.find(p => token === demoToken(p.id));
+    if (!person) throw new HttpError(401, 'Please sign in again', 'SIGNED_OUT');
+    if (person.forceChangePw && !pathname.startsWith('/api/auth/')) throw new HttpError(403, 'Please change your password first', 'CHANGE_PASSWORD');
+
+    const rule: Rule = ROUTES[key];
+    const event = store.events.find(e => e.id === eventId);
+    const member = rule.global ? (person.owner ? OWNER : NOBODY) : event && memberIn(person, event);
+    if (!member) throw new HttpError(403, 'You don’t have access to that event', 'NO_EVENT');
+    const user = asUser(person, member);
+    if (!can(user, rule)) throw new HttpError(403, 'You don’t have permission to do that');
     const result = handlers[key]({
-      data, user, id: match[1] ?? '', body: (body ?? {}) as Record<string, unknown>, query: Object.fromEntries(searchParams),
+      store, data: event ?? store.events[0], person, user, id: match[1] ?? '',
+      body: (body ?? {}) as Record<string, unknown>, query: Object.fromEntries(searchParams),
     });
     // Copy first, so a page can't change stored data by accident
     const copy = structuredClone(result);
-    if (method !== 'GET') save(data);
+    if (method !== 'GET') save(store);
     return copy;
   }
   throw new HttpError(404, 'Not found');

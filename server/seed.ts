@@ -1,8 +1,39 @@
-// npm run seed              adds made-up rooms and guests
-// npm run seed -- remove    takes them away again
+// npm run seed
+// Adds an event called "Test event" with made-up rooms and guests. To take it
+// away again, delete the event on the Events page.
 import 'dotenv/config';
-import { closePool, prepareDatabase } from './db.js';
-import { addTestData, removeTestData } from './test-data.js';
+import { SAMPLE_EVENT, sampleData } from '../shared/sample.js';
+import { closePool, prepareDatabase, tx } from './db.js';
 
 await prepareDatabase();
-console.log(await (process.argv[2] === 'remove' ? removeTestData() : addTestData()).finally(closePool));
+const { rooms, bookings, tickets, staff } = sampleData();
+await tx(async db => {
+  const e = SAMPLE_EVENT();
+  const { rows: [event] } = await db.query(
+    'INSERT INTO events (name, place, start_date, end_date) VALUES ($1,$2,$3,$4) RETURNING id', [e.name, e.place, e.startDate, e.endDate]);
+  for (const r of rooms) {
+    await db.query(
+      'INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event.id]);
+  }
+  for (const b of bookings) {
+    await db.query(
+      `INSERT INTO bookings (room_no, room_id, guest_name, gender, age_category, contact, city, check_in, check_out, est_check_in,
+         est_check_out, days_stay, status, booking_type, pillow, blanket, mattress, notes, created_by, event_id)
+       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$18 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'test data',$18)`,
+      [b.roomNo, b.guestName, b.gender, b.ageCategory, b.contact, b.city, b.checkIn || null, b.checkOut || null,
+        b.estCheckIn || null, b.estCheckOut || null, b.daysStay, b.status, b.bookingType, b.pillow, b.blanket, b.mattress, b.notes, event.id]);
+  }
+  for (const t of tickets) {
+    await db.query(
+      `INSERT INTO maintenance_tickets (date_reported, room_no, category, description, priority, reported_by, assigned_to, status, start_date, end_date, comments, event_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [t.dateReported, t.roomNo, t.category, t.description, t.priority, t.reportedBy, t.assignedTo, t.status, t.startDate || null, t.endDate || null, t.comments, event.id]);
+  }
+  for (const s of staff) {
+    await db.query(
+      'INSERT INTO staff (name, role, department, email, phone, shift, status, join_date, event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [s.name, s.role, s.department, s.email, s.phone, s.shift, s.status, s.joinDate, event.id]);
+  }
+}).finally(closePool);
+console.log(`Added ${rooms.length} rooms, ${bookings.length} bookings, ${tickets.length} tickets and ${staff.length} staff.`);

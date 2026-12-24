@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { User } from '../../shared/types';
+import type { Me } from '../../shared/types';
 import SignInFrame from '../components/SignInFrame';
 import { toast } from '../components/toast';
 import { Button, Notice, TextField, useAction } from '../components/ui';
@@ -24,10 +24,10 @@ export default function ChangePassword() {
         e.preventDefault();
         if (form.newPassword !== form.again) return setError('The two new passwords are not the same');
         void run(async () => {
-          const r = await api<{ token: string; user: User }>('POST', '/api/auth/change-password', form);
-          signIn(r.token, r.user);
+          const r = await api<Me & { token: string }>('POST', '/api/auth/change-password', form);
+          signIn(r.token, r);
           toast('Your password is changed');
-          navigate(firstPage(r.user), { replace: true });
+          navigate(firstPage(useSession.getState().user!), { replace: true });
         });
       }}>
         <input type="email" name="email" autoComplete="username" value={user?.email ?? ''} readOnly hidden />

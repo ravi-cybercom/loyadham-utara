@@ -1,5 +1,5 @@
 import {
-  BarChart3, BedDouble, CalendarCheck, ClipboardList, Contact, History, LayoutGrid, Settings, Sun, UserCog, Users, Wrench,
+  BarChart3, BedDouble, CalendarCheck, CalendarRange, ClipboardList, Contact, History, LayoutGrid, Settings, Sun, UserCog, Users, Wrench,
 } from 'lucide-react';
 import { can, ROUTES, type Rule } from '../shared/access';
 import type { User } from '../shared/types';
@@ -20,6 +20,7 @@ export const NAV: NavItem[] = [
   { to: '/staff', label: 'Staff', icon: Contact, rule: ROUTES['GET /api/staff'], group: 'Set up' },
   { to: '/users', label: 'Users', icon: UserCog, rule: ROUTES['GET /api/users'], group: 'Set up' },
   { to: '/settings', label: 'Settings', icon: Settings, rule: {}, group: 'Set up' },
+  { to: '/events', label: 'Events', icon: CalendarRange, rule: ROUTES['GET /api/events'], group: 'All events' },
 ];
 
 export const pagesFor = (user: User) => NAV.filter(item => can(user, item.rule));

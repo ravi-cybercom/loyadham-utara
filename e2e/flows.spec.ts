@@ -158,6 +158,87 @@ test('keeps data after a reload, and starts fresh when asked', async ({ page }) 
   await expect(page.getByText('Yash Gohil', { exact: true })).toBeVisible();
 });
 
+async function changeEvent(page: Page, name: string) {
+  await page.getByRole('button', { name: /Change event$/ }).click();
+  await dialog(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`^${name}.*Change event$`) })).toBeVisible();
+}
+
+test('makes an event, keeps its data apart, and deletes it', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await dialog(page).getByLabel('Event name').fill('Patotsav 2027');
+  await dialog(page).getByLabel('Place').fill('Rajkot');
+  await dialog(page).getByLabel('First day').fill('2027-02-10');
+  await dialog(page).getByLabel('Last day').fill('2027-02-14');
+  await dialog(page).getByRole('button', { name: 'Add event' }).click();
+
+  // It opens by itself, empty, at its rooms
+  await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
+  await expect(page.getByText('No rooms yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await dialog(page).getByLabel('Room number').fill('A-101');
+  await dialog(page).getByRole('button', { name: 'Save room' }).click();
+  await expect(page.getByText('1 room, 4 beds')).toBeVisible();
+  for (const [path, heading, empty] of [['/history', 'History', 'No bookings yet'], ['/guests', 'Guests', 'No guests yet'], ['/staff', 'Staff', 'No staff yet'],
+    ['/services', 'Services', 'Nothing needs fixing'], ['/room-details', 'Room details', 'No one is staying right now'], ['/reports', 'Reports', 'No one came or left in these dates'],
+    ['/bookings', 'Bookings', 'No one is checked in']] as const) {
+    await open(page, path, heading);
+    await expect(page.getByText(empty)).toBeVisible();
+  }
+
+  // The page that is open changes with the event, and the choice survives a reload
+  await open(page, '/rooms', 'Rooms');
+  await changeEvent(page, 'Test event');
+  await expect(page.getByText('28 rooms, 136 beds')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('28 rooms, 136 beds')).toBeVisible();
+  await changeEvent(page, 'Patotsav 2027');
+  await expect(page.getByText('1 room, 4 beds')).toBeVisible();
+
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Delete Patotsav 2027' }).click();
+  await expect(dialog(page).getByRole('button', { name: 'Delete event' })).toBeDisabled();
+  await dialog(page).getByRole('textbox').fill('Patotsav 2027');
+  await dialog(page).getByRole('button', { name: 'Delete event' }).click();
+  await expect(page.getByText('Patotsav 2027 is deleted')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Patotsav 2027' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Test event.*Change event$/ })).toBeVisible();
+});
+
+test('gives someone a role in one event only', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await changeEvent(page, 'Youth shibir');
+  await open(page, '/users', 'Users');
+  await page.getByRole('button', { name: 'Add Test Viewer to this event' }).click();
+  await dialog(page).getByLabel('Role').selectOption('Editor');
+  await dialog(page).getByRole('button', { name: 'Rooms', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Add to this event' }).click();
+  await expect(page.getByText('Test Viewer is added to Youth shibir')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Test Viewer' })).toBeVisible();
+
+  // The same person: no rooms page in one event, rooms to edit in the other
+  await page.evaluate(() => { const s = JSON.parse(localStorage['utara-session']); s.state = { token: null, user: null, events: [], eventId: null }; localStorage['utara-session'] = JSON.stringify(s); });
+  await page.goto('./');
+  await page.reload();
+  await page.getByRole('button', { name: 'Test Viewer' }).click();
+  await expect(page.getByRole('button', { name: /^Test event/ })).toBeVisible();
+  await page.goto('./#/rooms');
+  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+  await changeEvent(page, 'Youth shibir');
+  await open(page, '/rooms', 'Rooms');
+  await expect(page.getByRole('button', { name: 'Add room' })).toBeVisible();
+});
+
+test('shows no other events to someone who has one', async ({ page }) => {
+  await signInAs(page, 'Test Front Desk');
+  await expect(page.getByText('Test event', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Change event/ })).toHaveCount(0);
+  await page.goto('./#/events');
+  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+});
+
 test('works from the keyboard', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no keyboard');
   await signInAs(page, 'Test Owner');

@@ -27,8 +27,8 @@ export default function Settings() {
         </section>
         {canEdit && (
           <Loaded state={state} rows={3}>{s => <>
-            <ListEditor name="roomTypes" title="Room types" note="The choices when you add a room" one="room type" items={s.roomTypes} />
-            <ListEditor name="maintCategories" title="Service kinds" note="The choices when you add a ticket" one="kind" items={s.maintCategories} />
+            <ListEditor name="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} />
+            <ListEditor name="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} />
           </>}</Loaded>
         )}
         {owner && <Log />}
@@ -80,7 +80,8 @@ const WORDS: Record<string, string> = {
   update_booking: 'edited a booking', delete_booking: 'deleted a booking', create_room: 'added room', update_room: 'edited room', delete_room: 'deleted room',
   create_ticket: 'added a ticket for', update_ticket: 'edited a ticket for', delete_ticket: 'deleted a ticket for',
   create_staff: 'added staff', update_staff: 'edited staff', delete_staff: 'removed staff',
-  create_user: 'added user', update_user: 'edited user', delete_user: 'deleted user',
+  create_user: 'added user', update_user: 'edited user', add_user: 'added to the event', remove_user: 'removed from the event', delete_user: 'deleted the sign-in of',
+  create_event: 'added event', update_event: 'edited event', delete_event: 'deleted event',
   change_password: 'changed their password', update_settings: 'changed the settings',
 };
 
@@ -90,7 +91,7 @@ function Log() {
   return (
     <section className="card overflow-hidden">
       <button className="flex w-full items-center justify-between gap-3 p-5 text-left" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <span><span className="block text-[21px] font-semibold tracking-tight">Activity</span><span className="mt-1 block text-muted">Who changed what, newest first</span></span>
+        <span><span className="block text-[21px] font-semibold tracking-tight">Activity</span><span className="mt-1 block text-muted">Who changed what in this event, newest first</span></span>
         <ChevronDown size={20} className={`flex-none text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open && (

@@ -6,10 +6,13 @@ import PrintHead from '../components/PrintHead';
 import { Button, Empty, Filter, IconButton, Loaded, PageHead, Scroll, Stat, TextField } from '../components/ui';
 import { query, useApi, useDebounced } from '../lib/data';
 import { print } from '../lib/print';
+import { useEvent } from '../lib/session';
 
 export default function Reports() {
-  const [to, setTo] = useState(today);
-  const [from, setFrom] = useState(() => addDays(today(), -30));
+  const event = useEvent()!;
+  // The whole event so far, but no more than the year that one report may cover
+  const [to, setTo] = useState(() => (event.endDate < today() ? event.endDate : event.startDate > today() ? event.startDate : today()));
+  const [from, setFrom] = useState(() => (event.startDate > addDays(to, -366) ? event.startDate : addDays(to, -366)));
   const [dorm, setDorm] = useState('');
   const [city, setCity] = useState('');
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];

@@ -26,7 +26,7 @@ export default function Rooms() {
 
   return (
     <>
-      <PageHead title="Rooms" note={state.data && `${rooms.length} rooms, ${rooms.reduce((n, r) => n + r.capacity, 0)} beds`}>
+      <PageHead title="Rooms" note={state.data && `${rooms.length} room${rooms.length === 1 ? '' : 's'}, ${rooms.reduce((n, r) => n + r.capacity, 0)} beds`}>
         {canEdit && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add room</Button>}
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">

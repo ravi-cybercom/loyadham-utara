@@ -20,10 +20,16 @@ test('first Owner signs in, changes the password, sets up a room and checks a gu
   await page.getByLabel('New password', { exact: true }).fill('my own long password');
   await page.getByLabel('New password again').fill('my own long password');
   await page.getByRole('button', { name: 'Save password' }).click();
-  await expect(page.getByRole('heading', { name: 'Jay Swaminarayan, First' })).toBeVisible();
+  // A new site has no event yet
+  await expect(page.getByText('Add your first event')).toBeVisible();
   await expect(page.getByText('Test data')).toHaveCount(0);
-
-  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Event name').fill('Real Mahotsav');
+  await page.getByLabel('Place').fill('Loyadham');
+  await page.getByLabel('First day').fill('2026-01-01');
+  await page.getByLabel('Last day').fill('2027-12-31');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add event' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
   await page.getByRole('button', { name: 'Add room' }).click();
   await page.getByLabel('Room number').last().fill('R-7');
   await page.getByLabel('Building', { exact: true }).fill('Real Bhavan');

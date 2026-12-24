@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { can } from '../shared/access';
-import type { User } from '../shared/types';
+import { CalendarX } from 'lucide-react';
 import Layout from './components/Layout';
-import { api } from './lib/api';
-import { useSession } from './lib/session';
+import { Empty } from './components/ui';
+import { refreshMe } from './lib/api';
+import { useEvent, useSession } from './lib/session';
 import { firstPage, NAV } from './nav';
 import Login from './pages/Login';
 
@@ -20,32 +21,41 @@ const pages: Record<string, ComponentType> = {
   '/rooms': lazy(() => import('./pages/Rooms')),
   '/staff': lazy(() => import('./pages/Staff')),
   '/users': lazy(() => import('./pages/Users')),
+  '/events': lazy(() => import('./pages/Events')),
   '/settings': lazy(() => import('./pages/Settings')),
 };
 const ChangePassword = lazy(() => import('./pages/ChangePassword'));
 
 function SignedIn({ children }: { children: ReactNode }) {
-  const { token, user, setUser } = useSession();
+  const { token, user, events } = useSession();
   const location = useLocation();
+  const [asked, setAsked] = useState(false);
 
   // Picks up changed rights; a sign-in that ended sends them to the first page
   useEffect(() => {
-    if (token) api<{ user: User }>('GET', '/api/auth/me').then(r => setUser(r.user)).catch(() => {});
-  }, [token, setUser]);
+    if (token) void refreshMe().finally(() => setAsked(true));
+  }, [token]);
 
   if (!token || !user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   if (user.forceChangePw && location.pathname !== '/change-password') return <Navigate to="/change-password" replace />;
+  if (!events.length && !asked) return <div className="skeleton m-6 h-64" role="status" aria-label="Loading" />;
   return children;
 }
 
 function Page({ path }: { path: string }) {
   const user = useSession(s => s.user)!;
+  const event = useEvent();
   const item = NAV.find(n => n.to === path)!;
   useEffect(() => { document.title = `${item.label} · Loyadham Utara`; }, [item]);
+  if (!event && path !== '/events') {
+    if (user.role === 'Owner') return <Navigate to="/events" replace />;
+    return <div className="card"><Empty icon={CalendarX} title="You’re not in an event yet">Ask the Owner to add you to one, then load this page again.</Empty></div>;
+  }
   // Someone without this page lands on the first one they do have
   if (!can(user, item.rule)) return <Navigate to={firstPage(user)} replace />;
   const View = pages[path];
-  return <Suspense fallback={<div className="skeleton h-64" role="status" aria-label="Loading" />}><View /></Suspense>;
+  // The key starts each page afresh when the event changes
+  return <Suspense fallback={<div className="skeleton h-64" role="status" aria-label="Loading" />}><View key={path === '/events' ? path : event?.id} /></Suspense>;
 }
 
 export default function App() {

@@ -5,7 +5,7 @@ import { open, signInAs, watch } from './helpers';
 const PAGES: [path: string, heading: string | RegExp][] = [
   ['/', /Jay Swaminarayan/], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
   ['/services', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
-  ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'],
+  ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'], ['/events', 'Events'],
 ];
 
 /** Nothing may stick out to the right. On a fault it names what does. */
@@ -99,6 +99,19 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await page.getByRole('button', { name: 'Add user' }).click();
   await shot('user');
   await close();
+  await page.getByRole('button', { name: 'Remove Test Editor' }).click();
+  await shot('remove-user');
+  await close();
+  await page.getByRole('button', { name: /Change event$/ }).click();
+  await shot('change-event');
+  await close();
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await shot('add-event');
+  await close();
+  await page.getByRole('button', { name: 'Delete Test event' }).click();
+  await shot('delete-event');
+  await close();
   expect(problems).toEqual([]);
 });
 
@@ -118,7 +131,7 @@ test('prints the report and the room list without the menus', async ({ page }, i
   for (const [path, heading] of [['/reports', 'Reports'], ['/room-details', 'Room details']] as const) {
     await open(page, path, heading);
     await page.emulateMedia({ media: 'print' });
-    await expect(page.getByText('લોયાધામ મહોત્સવ ઉતારા')).toBeVisible();
+    await expect(page.locator('.print-only').getByText('Test event')).toBeVisible();
     await expect(page.locator('nav:visible, aside:visible, header:visible, button:visible')).toHaveCount(0);
     await expect(page.getByRole('table').first()).toBeVisible();
     await page.pdf({ path: `screens/${info.project.name}/print-${path.slice(1)}.pdf`, format: 'A4', printBackground: true });

@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { HttpError, checkPassword } from '../shared/rules.js';
 import type { User } from '../shared/types.js';
 import { audit, getPool, toUser } from './db.js';
+import { me } from './events.js';
 
 const ROUNDS = 12;
 const MAX_ATTEMPTS = 5;
@@ -89,7 +90,7 @@ export async function login(body: Record<string, unknown>) {
     throw new HttpError(401, 'That email or password is not right');
   }
   await db.query('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1', [row.id]);
-  return { token: sign(row.id, row.password_hash), user: toUser(row) };
+  return { token: sign(row.id, row.password_hash), ...await me(toUser(row)) };
 }
 
 export async function changePassword(user: User, body: Record<string, unknown>) {
@@ -102,6 +103,6 @@ export async function changePassword(user: User, body: Record<string, unknown>) 
   const hash = await hashPassword(next);
   const { rows: updated } = await db.query(
     'UPDATE users SET password_hash = $1, force_change_pw = false, updated_at = NOW() WHERE id = $2 RETURNING *', [hash, user.id]);
-  await audit(db, user.email, 'change_password', 'users', user.id, null, null);
-  return { token: sign(user.id, hash), user: toUser(updated[0]) };
+  await audit(db, null, user.email, 'change_password', 'users', user.id, null, null);
+  return { token: sign(user.id, hash), ...await me(toUser(updated[0])) };
 }

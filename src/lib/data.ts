@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { useSession } from './session';
 
-// What each address last answered, so a page opens with it and then updates.
+// What each address last answered in each event, so a page opens with it and then updates.
 const cache = new Map<string, unknown>();
 export const clearCache = () => cache.clear();
 
@@ -12,27 +13,30 @@ export const refresh = () => window.dispatchEvent(new Event(REFRESH));
 const EVERY = 60_000;
 
 export function useApi<T>(path: string | null) {
-  const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>(
-    () => ({ path, data: path ? (cache.get(path) as T | undefined) : undefined }));
+  const eventId = useSession(s => s.eventId);
+  const key = path && `${eventId} ${path}`;
+  const [state, setState] = useState<{ key: string | null; data?: T; error?: string }>(
+    () => ({ key, data: key ? (cache.get(key) as T | undefined) : undefined }));
 
   // Answers can arrive out of order; only the newest question counts
   const asked = useRef(0);
   const load = useCallback(async () => {
     const mine = ++asked.current;
-    if (!path) return;
+    // Another event was opened a moment ago: its own load is on the way
+    if (!path || !key || useSession.getState().eventId !== eventId) return;
     try {
       const data = await api<T>('GET', path);
       if (mine !== asked.current) return;
-      const old = cache.get(path);
+      const old = cache.get(key);
       const same = old !== undefined && JSON.stringify(old) === JSON.stringify(data);
       const next = same ? (old as T) : data;
-      cache.set(path, next);
-      setState({ path, data: next });
+      cache.set(key, next);
+      setState({ key, data: next });
     } catch (e) {
       if (mine !== asked.current) return;
-      setState(s => ({ path, data: s.path === path ? s.data : undefined, error: (e as Error).message }));
+      setState(s => ({ key, data: s.key === key ? s.data : undefined, error: (e as Error).message }));
     }
-  }, [path]);
+  }, [path, key, eventId]);
 
   useEffect(() => {
     let current = true;
@@ -51,8 +55,8 @@ export function useApi<T>(path: string | null) {
     };
   }, [load]);
 
-  const mine = state.path === path;
-  const data = mine ? state.data : path ? (cache.get(path) as T | undefined) : undefined;
+  const mine = state.key === key;
+  const data = mine ? state.data : key ? (cache.get(key) as T | undefined) : undefined;
   return { data, error: mine ? state.error : undefined, loading: data === undefined && !(mine && state.error), reload: load };
 }
 

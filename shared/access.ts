@@ -23,6 +23,8 @@ export interface Rule {
   roles?: Role[];
   /** the user needs at least one of these permissions (Owners have them all) */
   any?: Permission[];
+  /** works without an open event */
+  global?: true;
 }
 
 const EDITORS: Role[] = ['Owner', 'Editor'];
@@ -33,8 +35,13 @@ const OWNER: Role[] = ['Owner'];
  * read this table, and a route that isn't listed here can't be registered.
  */
 export const ROUTES = {
-  'GET /api/auth/me': {},
-  'POST /api/auth/change-password': {},
+  'GET /api/auth/me': { global: true },
+  'POST /api/auth/change-password': { global: true },
+
+  'GET /api/events': { roles: OWNER, global: true },
+  'POST /api/events': { roles: OWNER, global: true },
+  'PUT /api/events/:id': { roles: OWNER, global: true },
+  'DELETE /api/events/:id': { roles: OWNER, global: true },
 
   'GET /api/dashboard': { any: ['occupancy', 'details'] },
 
@@ -68,14 +75,16 @@ export const ROUTES = {
   'PUT /api/staff/:id': { roles: EDITORS },
   'DELETE /api/staff/:id': { roles: EDITORS },
 
-  'GET /api/users': { roles: OWNER },
+  // Everyone who can sign in. The next three change their place in the open event.
+  'GET /api/users': { roles: OWNER, global: true },
   'POST /api/users': { roles: OWNER },
   'PUT /api/users/:id': { roles: OWNER },
   'DELETE /api/users/:id': { roles: OWNER },
+  'DELETE /api/accounts/:id': { roles: OWNER, global: true },
 
   'GET /api/audit-logs': { roles: OWNER },
-  'POST /api/errorlogs': {},
-  'GET /api/errorlogs': { roles: OWNER },
+  'POST /api/errorlogs': { global: true },
+  'GET /api/errorlogs': { roles: OWNER, global: true },
 } satisfies Record<string, Rule>;
 
 export type RouteKey = keyof typeof ROUTES;
