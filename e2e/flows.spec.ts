@@ -223,12 +223,15 @@ test('gives someone a role in one event only', async ({ page }) => {
   if (await more.isVisible()) await more.click();
   await page.getByRole('button', { name: 'Switch test user' }).click();
   await page.getByRole('button', { name: 'Test Viewer' }).click();
-  await expect(page.getByRole('button', { name: /^Test event/ })).toBeVisible();
-  await page.goto('./#/rooms');
-  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
-  await changeEvent(page, 'Youth shibir');
+  // This device keeps the event that was open last
+  await expect(page.getByRole('button', { name: /^Youth shibir.*Change event$/ })).toBeVisible();
   await open(page, '/rooms', 'Rooms');
   await expect(page.getByRole('button', { name: 'Add room' })).toBeVisible();
+  // Changing to an event where the open page isn't theirs leaves that page
+  await changeEvent(page, 'Test event');
+  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+  await page.goto('./#/rooms');
+  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
 });
 
 test('shows no other events to someone who has one', async ({ page }) => {
