@@ -144,3 +144,21 @@ test('prints the report and the room list without the menus', async ({ page }, i
   expect(await page.evaluate(() => document.documentElement.dataset.seen)).toBe('cities');
   expect(await page.locator('.printing').count()).toBe(0);
 });
+
+test('a new event with nothing in it', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await signInAs(page, 'Test Owner');
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Event name').fill('Shri Ghanshyam Maharaj Patotsav Mahotsav 2027');
+  await dialog.getByLabel('Place').fill('Loyadham Sanskardham, Gandhinagar');
+  await dialog.getByLabel('First day').fill('2027-02-10');
+  await dialog.getByLabel('Last day').fill('2027-02-14');
+  await dialog.getByRole('button', { name: 'Add event' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
+  for (const [path, heading] of PAGES) {
+    await open(page, path, heading);
+    await check(page, `empty-${path.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'today'}`, info.project.name);
+  }
+});
