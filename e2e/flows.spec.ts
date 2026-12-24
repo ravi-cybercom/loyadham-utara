@@ -219,9 +219,9 @@ test('gives someone a role in one event only', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Edit Test Viewer' })).toBeVisible();
 
   // The same person: no rooms page in one event, rooms to edit in the other
-  await page.evaluate(() => { const s = JSON.parse(localStorage['utara-session']); s.state = { token: null, user: null, events: [], eventId: null }; localStorage['utara-session'] = JSON.stringify(s); });
-  await page.goto('./');
-  await page.reload();
+  const more = page.getByRole('button', { name: 'More' });
+  if (await more.isVisible()) await more.click();
+  await page.getByRole('button', { name: 'Switch test user' }).click();
   await page.getByRole('button', { name: 'Test Viewer' }).click();
   await expect(page.getByRole('button', { name: /^Test event/ })).toBeVisible();
   await page.goto('./#/rooms');
