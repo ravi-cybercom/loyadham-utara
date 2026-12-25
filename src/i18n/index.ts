@@ -67,7 +67,6 @@ function asDate(text: string): string | null {
 }
 
 const known = new Map<string, string>();
-declare global { var utaraMissing: Set<string> | undefined } // the test collects here what has no translation
 
 function look(text: string): string {
   const exact = GU[text] ?? SHORT[text];
@@ -82,7 +81,6 @@ function look(text: string): string {
   for (const between of [', ', '; ', ' · ']) {
     if (text.includes(between)) return text.split(between).map(gujarati).join(between);
   }
-  if (/[A-Za-z]{2}/.test(text)) globalThis.utaraMissing?.add(text);
   return text;
 }
 
@@ -91,7 +89,7 @@ export function gujarati(text: string): string {
   if (!/[A-Za-z]/.test(text)) return text;
   let found = known.get(text);
   if (found === undefined) {
-    const [, before, words, after] = /^(\s*)(.*?)(\s*)$/s.exec(text)!;
+    const [, before, words, after] = /^([\s,]*)(.*?)([\s,]*)$/s.exec(text)!;
     found = before + look(words.replace(/\s+/g, ' ')) + after;
     if (known.size > 5000) known.clear();
     known.set(text, found);

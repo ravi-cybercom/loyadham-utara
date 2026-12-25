@@ -3,11 +3,14 @@
 // name or a note is left alone by putting translate="no" on its element.
 import { Fragment, jsx as reactJsx, jsxs as reactJsxs } from 'react/jsx-runtime';
 import type { ElementType, ReactNode } from 'react';
+import { Link, NavLink } from 'react-router-dom';
 import { t, useLang } from '.';
 
 export { Fragment };
 type Props = Record<string, unknown> & { children?: ReactNode };
 
+// Links come from a package, so the elements inside them don't pass here
+const OURS = new Set<unknown>([Fragment, Link, NavLink]);
 const LABELS = ['aria-label', 'placeholder', 'title', 'alt', 'data-label'];
 const isText = (x: unknown): x is string | number => typeof x === 'string' || typeof x === 'number';
 const nothing = (x: unknown) => x === null || x === undefined || typeof x === 'boolean';
@@ -29,7 +32,7 @@ function texts(children: unknown[]): unknown[] {
 }
 
 function translated(type: ElementType, props: Props): Props {
-  if ((typeof type !== 'string' && (type as unknown) !== Fragment) || props.translate === 'no') return props;
+  if ((typeof type !== 'string' && !OURS.has(type)) || props.translate === 'no') return props;
   let next = props;
   for (const key of LABELS) {
     const value = props[key];

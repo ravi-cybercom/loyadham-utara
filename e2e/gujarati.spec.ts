@@ -6,24 +6,30 @@ import { watch } from './helpers';
 const PAGES = ['/', '/occupancy', '/bookings', '/bookings?tab=reservations', '/bookings?tab=requests', '/services', '/services?tab=bedding', '/history', '/guests',
   '/reports', '/room-details', '/rooms', '/staff', '/users', '/settings', '/events'];
 
-/** Texts that were looked up and not found, without the ones made only of the test data's own words. */
-async function untranslated(page: Page) {
-  return page.evaluate(() => {
+/** Remembers every text on the screen that has a word of its own in English: names and other test data don't count. */
+async function collect(page: Page) {
+  await page.evaluate(() => {
     const data = new Set(Object.keys(localStorage).filter(k => k.startsWith('utara-test-data')).flatMap(k => localStorage.getItem(k)!.toLowerCase().match(/[a-z]+/g) ?? []));
-    const same = ['excel', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'http', 'localhost', 'loyadham', 'utara', 'request', 'name', 'bank'];
     // Words that the test data holds only as field names or choices, so they must be translated
-    for (const word of ['room', 'guest', 'booking', 'paid', 'status', 'notes', 'open', 'type', 'floor', 'price', 'staff', 'event', 'place', 'check', 'out', 'reserved', 'cancelled', 'contact', 'user']) data.delete(word);
-    ['test'].forEach(w => data.add(w));
-    return [...globalThis.utaraMissing ?? []].filter(text => !text.includes('@') && text !== 'dd/mm/yyyy' && (text.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w) && !same.includes(w)));
+    for (const word of ['room', 'rooms', 'guest', 'booking', 'bookings', 'paid', 'status', 'notes', 'open', 'type', 'floor', 'price', 'staff', 'event', 'events', 'place', 'check', 'checked', 'in', 'out', 'reserved', 'cancelled',
+      'contact', 'user', 'male', 'female', 'adult', 'child', 'gender', 'city', 'phone', 'email', 'walk', 'reservation', 'cash', 'capacity', 'today', 'reports', 'services', 'occupancy', 'history', 'details', 'mattress', 'pillow', 'blanket']) data.delete(word);
+    for (const word of ['excel', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'dd', 'mm', 'yyyy', 'name', 'bank', 'test', 'editor']) data.add(word);
+    const seen = (globalThis as unknown as { seen: Set<string> }).seen;
+    const texts: string[] = [document.title];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) texts.push(walk.currentNode.textContent ?? '');
+    for (const e of document.querySelectorAll('*')) for (const a of ['aria-label', 'placeholder', 'title', 'data-label']) texts.push(e.getAttribute(a) ?? '');
+    for (const t of texts) if (!/@|https?:/.test(t) && (t.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w))) seen.add(t.trim());
   });
 }
 
 test('every page in Gujarati', async ({ page }, info) => {
   test.setTimeout(150_000);
   const problems = watch(page);
-  await page.addInitScript(() => { globalThis.utaraMissing = new Set(); });
+  await page.addInitScript(() => { (globalThis as unknown as { seen: Set<string> }).seen = new Set(); });
   const check = async (name: string) => {
     await page.waitForTimeout(250);
+    await collect(page);
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} scrolls sideways`).toBeLessThanOrEqual(0);
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect.soft(violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`), name).toEqual([]);
@@ -32,6 +38,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   const shot = async (name: string) => {
     await expect(page.getByRole('dialog').last()).toBeVisible();
     await page.waitForTimeout(250);
+    await collect(page);
     await page.screenshot({ path: `screens/${info.project.name}/gu-dialog-${name}.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -105,6 +112,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await shot('remove-user');
   await go('/settings');
   await page.getByRole('button', { name: /^પ્રવૃત્તિ/ }).click();
+  await collect(page);
   await go('/events');
   await page.getByRole('button', { name: 'ઇવેન્ટ ઉમેરો' }).click();
   await page.getByRole('button', { name: 'પહેલો દિવસ માટે કેલેન્ડર ખોલો' }).click();
@@ -128,7 +136,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await expect(page.getByLabel('તમારું નામ')).toBeVisible();
   await check('public-page');
 
-  expect(await untranslated(page)).toEqual([]);
+  expect(await page.evaluate(() => [...(globalThis as unknown as { seen: Set<string> }).seen])).toEqual([]);
   // Back to English
   await page.getByRole('button', { name: 'English' }).click();
   await expect(page.getByLabel('Your name')).toBeVisible();

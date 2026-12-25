@@ -18,6 +18,8 @@ it('translates sentences, dates and lists, and leaves names alone', () => {
   expect(gujarati('Friday 25 December 2026')).toBe('શુક્રવાર 25 ડિસેમ્બર 2026');
   expect(gujarati('10 to 14 Feb 2027')).toBe('10 થી 14 ફેબ્રુઆરી 2027');
   expect(gujarati('Arrives today, leaves 28 Dec')).toBe('આગમન આજે, વિદાય 28 ડિસેમ્બર');
+  expect(gujarati('Male,')).toBe('પુરુષ,');
+  expect(gujarati('Since 25 Dec,')).toBe('25 ડિસેમ્બરથી,');
   expect(gujarati('Room G-101 is full (2 of 2 beds taken)')).toBe('રૂમ G-101 ભરેલો છે (2માંથી 2 બેડ ભરેલા)');
   expect(gujarati('Check out Asha and 2 others?')).toBe('Asha અને બીજા 2નું ચેક આઉટ કરવું છે?');
   expect(gujarati('Left to give: 1 mattress, 41 pillows')).toBe('આપવા માટે બાકી: 1 ગાદલું, 41 ઓશીકાં');
