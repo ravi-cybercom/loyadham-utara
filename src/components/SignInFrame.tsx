@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import LangSwitch from './LangSwitch';
 import { Mark, Temple, Toran } from './art';
 
 export default function SignInFrame({ title, children }: { title: string; children: ReactNode }) {
@@ -16,7 +17,7 @@ export default function SignInFrame({ title, children }: { title: string; childr
       </header>
       <main className="flex justify-center px-5 py-10 lg:items-center">
         <div className="w-full max-w-sm">
-          <Mark size={44} />
+          <div className="flex items-center justify-between gap-3"><Mark size={44} /><LangSwitch /></div>
           <h1 className="mt-5 mb-6 text-[28px]">{title}</h1>
           {children}
         </div>

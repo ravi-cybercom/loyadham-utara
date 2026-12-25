@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { ChevronRight, Eye, EyeOff } from 'lucide-react';
+import { t } from '../i18n';
 import { PERMISSIONS } from '../../shared/access';
 import type { Me } from '../../shared/types';
 import SignInFrame from '../components/SignInFrame';
@@ -12,7 +13,7 @@ import { firstPage } from '../nav';
 export default function Login() {
   const { token, user } = useSession();
   const from = (useLocation().state as { from?: string } | null)?.from;
-  useEffect(() => { document.title = 'Sign in · Loyadham Utara'; }, []);
+  useEffect(() => { document.title = t('Sign in · Loyadham Utara'); }, []);
   if (token && user) return <Navigate to={from ?? firstPage(user)} replace />;
   return TEST_MODE ? <PickUser /> : <SignIn />;
 }

@@ -7,7 +7,7 @@ const serve = (dist: string, port: number) => ({
   url: `http://localhost:${port}/loyadham-utara/`,
 });
 const site = (port: number) => ({ baseURL: serve('', port).url });
-const pages = ['pages.spec.ts', 'flows.spec.ts'];
+const pages = ['pages.spec.ts', 'flows.spec.ts', 'gujarati.spec.ts'];
 
 export default defineConfig({
   testDir: 'e2e',

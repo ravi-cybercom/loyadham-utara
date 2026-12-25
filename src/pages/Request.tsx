@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
+import { t } from '../i18n';
 import { showDays, today } from '../../shared/dates';
 import { AGES, GENDERS, rupees } from '../../shared/rules';
 import type { RequestPage } from '../../shared/types';
@@ -15,7 +16,7 @@ import { useApi } from '../lib/data';
 export default function Request() {
   const { token = '' } = useParams();
   const state = useApi<RequestPage>(`/api/public/${encodeURIComponent(token)}`);
-  useEffect(() => { document.title = 'Ask for a room · Loyadham Utara'; }, []);
+  useEffect(() => { document.title = t('Ask for a room · Loyadham Utara'); }, []);
   return <SignInFrame title="Ask for a room"><Loaded state={state}>{page => <Form page={page} token={token} />}</Loaded></SignInFrame>;
 }
 

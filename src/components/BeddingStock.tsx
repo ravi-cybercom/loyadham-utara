@@ -67,11 +67,11 @@ function Owes({ booking: b }: { booking: Booking }) {
         <div className="text-[14px] text-muted">{[`Room ${b.roomNo}`, b.checkOut && `left ${showNear(b.checkOut)}`, b.contact].filter(Boolean).join(', ')}</div>
         {error && <div role="alert" className="text-[14px] text-red">{error}</div>}
       </div>
-      <Button small busy={busy} aria-label={`${b.guestName} gave the bedding back`} onClick={() => run(async () => {
+      <Button small busy={busy} onClick={() => run(async () => {
         await api('POST', `/api/bookings/${b.id}/bedding-back`);
         refresh();
         toast(`${beddingText(b.owes)} back from ${b.guestName}`);
-      })}>Mark as returned</Button>
+      })}>Mark as returned<span className="sr-only">: {b.guestName}</span></Button>
     </li>
   );
 }

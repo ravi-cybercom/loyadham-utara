@@ -1,0 +1,135 @@
+// Every page in Gujarati: nothing may stay in English except names and other data.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { watch } from './helpers';
+
+const PAGES = ['/', '/occupancy', '/bookings', '/bookings?tab=reservations', '/bookings?tab=requests', '/services', '/services?tab=bedding', '/history', '/guests',
+  '/reports', '/room-details', '/rooms', '/staff', '/users', '/settings', '/events'];
+
+/** Texts that were looked up and not found, without the ones made only of the test data's own words. */
+async function untranslated(page: Page) {
+  return page.evaluate(() => {
+    const data = new Set(Object.keys(localStorage).filter(k => k.startsWith('utara-test-data')).flatMap(k => localStorage.getItem(k)!.toLowerCase().match(/[a-z]+/g) ?? []));
+    const same = ['excel', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'http', 'localhost', 'loyadham', 'utara', 'request', 'name', 'bank'];
+    // Words that the test data holds only as field names or choices, so they must be translated
+    for (const word of ['room', 'guest', 'booking', 'paid', 'status', 'notes', 'open', 'type', 'floor', 'price', 'staff', 'event', 'place', 'check', 'out', 'reserved', 'cancelled', 'contact', 'user']) data.delete(word);
+    return [...globalThis.utaraMissing ?? []].filter(text => !text.includes('@') && (text.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w) && !same.includes(w)));
+  });
+}
+
+test('every page in Gujarati', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const problems = watch(page);
+  await page.addInitScript(() => { globalThis.utaraMissing = new Set(); });
+  const check = async (name: string) => {
+    await page.waitForTimeout(250);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} scrolls sideways`).toBeLessThanOrEqual(0);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect.soft(violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`), name).toEqual([]);
+    await page.screenshot({ path: `screens/${info.project.name}/gu-${name}.jpg`, fullPage: true, animations: 'disabled', type: 'jpeg', quality: 60, scale: 'css' });
+  };
+  const shot = async (name: string) => {
+    await expect(page.getByRole('dialog').last()).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `screens/${info.project.name}/gu-dialog-${name}.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+
+  await page.goto('./');
+  await page.getByRole('button', { name: 'ગુજરાતી' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'gu');
+  await expect(page.getByRole('heading', { name: 'ટેસ્ટ યુઝર પસંદ કરો' })).toBeVisible();
+  await check('sign-in');
+  await page.getByRole('button', { name: 'Test Owner' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'આજે' })).toBeVisible();
+  for (const path of PAGES) {
+    await page.goto(`./#${path}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('.skeleton')).toHaveCount(0);
+    await check(path.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'today');
+  }
+
+  // The windows behind the buttons
+  const go = async (path: string) => { await page.goto(`./#${path}`); await expect(page.locator('.skeleton')).toHaveCount(0); };
+  await go('/');
+  await page.getByRole('button', { name: /ઇવેન્ટ બદલો$/ }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await go('/occupancy');
+  await page.getByRole('button', { name: /^A-101/ }).click();
+  await shot('room');
+  await go('/bookings');
+  await page.getByRole('combobox', { name: 'રૂમ', exact: true }).fill('g101');
+  await page.getByRole('option', { name: /^G-101/ }).click();
+  await page.getByText('પેમેન્ટ મળ્યું').click();
+  await page.getByRole('button', { name: 'UPI' }).click();
+  await page.getByRole('button', { name: 'પરિવારના સભ્ય ઉમેરો' }).click();
+  await check('booking-paid');
+  await page.getByRole('button', { name: /નું ચેક આઉટ$/ }).first().click();
+  await shot('check-out');
+  await page.getByRole('button', { name: 'ઇમ્પોર્ટ' }).click();
+  await shot('import');
+  await go('/bookings?tab=reservations');
+  await page.getByRole('button', { name: /નું ચેક ઇન$/ }).nth(1).click();
+  await shot('check-in');
+  await page.getByRole('button', { name: /નું રિઝર્વેશન રદ કરો$/ }).first().click();
+  await shot('cancel');
+  await page.getByRole('button', { name: /પાસેથી પેમેન્ટ લો$/ }).first().click();
+  await shot('payment');
+  await go('/services');
+  await page.getByRole('button', { name: 'નવી ટિકિટ' }).click();
+  await shot('ticket');
+  await go('/services?tab=bedding');
+  await page.getByRole('button', { name: 'કેટલાં છે તે લખો' }).click();
+  await shot('bedding');
+  await go('/history');
+  await page.getByRole('button', { name: /નું બુકિંગ સુધારો$/ }).first().click();
+  await shot('edit-booking');
+  await page.getByRole('button', { name: /નું બુકિંગ કાઢી નાખો$/ }).first().click();
+  await shot('delete-booking');
+  await go('/guests');
+  await page.locator('td.lead button').first().click();
+  await shot('guest');
+  await go('/rooms');
+  await page.getByRole('button', { name: 'રૂમ ઉમેરો' }).click();
+  await shot('room-form');
+  await go('/staff');
+  await page.getByRole('button', { name: 'વ્યક્તિ ઉમેરો' }).click();
+  await shot('staff');
+  await go('/users');
+  await page.getByRole('button', { name: 'યુઝર ઉમેરો' }).click();
+  await shot('user');
+  await page.getByRole('button', { name: 'Test Editor કાઢો' }).click();
+  await shot('remove-user');
+  await go('/settings');
+  await page.getByRole('button', { name: /^પ્રવૃત્તિ/ }).click();
+  await go('/events');
+  await page.getByRole('button', { name: 'ઇવેન્ટ ઉમેરો' }).click();
+  await page.getByRole('button', { name: 'પહેલો દિવસ માટે કેલેન્ડર ખોલો' }).click();
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Escape');
+  await shot('add-event');
+  await page.getByRole('button', { name: 'Test event કાઢી નાખો' }).click();
+  await shot('delete-event');
+
+  // A booking, its receipt and the public page
+  await go('/bookings');
+  await page.getByRole('combobox', { name: 'રૂમ', exact: true }).fill('g101');
+  await page.getByRole('option', { name: /^G-101/ }).click();
+  await page.getByLabel('મહેમાનનું નામ').fill('આશા પટેલ');
+  await page.getByRole('button', { name: 'ચેક ઇન', exact: true }).click();
+  const receipt = await page.getByRole('link', { name: 'રસીદ મોકલો' }).getAttribute('href');
+  expect(new URL(receipt!).searchParams.get('text')).toContain('મહેમાન: આશા પટેલ\nરૂમ: G-101\nચેક ઇન: ');
+  await go('/bookings?tab=requests');
+  await page.getByText('મહેમાનો ઓનલાઇન રૂમ માગી શકે').click();
+  await page.goto((await page.getByRole('link', { name: 'પેજ જુઓ' }).getAttribute('href'))!);
+  await expect(page.getByLabel('તમારું નામ')).toBeVisible();
+  await check('public-page');
+
+  expect(await untranslated(page)).toEqual([]);
+  // Back to English
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  expect(problems).toEqual([]);
+});

@@ -3,6 +3,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { upiLink } from '../../shared/rules';
 import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
+import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
 import { Button, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
@@ -22,6 +23,11 @@ export default function Settings() {
     <div className="max-w-3xl">
       <PageHead title="Settings" />
       <div className="space-y-5">
+        <section className="card p-5">
+          <h2 className="text-[21px]">Language</h2>
+          <p className="mt-1 mb-4 text-muted">Only for this device</p>
+          <LangSwitch />
+        </section>
         <section className="card p-5">
           <h2 className="text-[21px]">Appearance</h2>
           <p className="mt-1 mb-4 text-muted">Only for this device</p>

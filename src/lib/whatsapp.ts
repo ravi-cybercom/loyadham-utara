@@ -1,4 +1,5 @@
 // Messages that open in WhatsApp already written. The person still presses Send there.
+import { t } from '../i18n';
 import { showDate } from '../../shared/dates';
 import { amountDue, rupees } from '../../shared/rules';
 import type { Booking, EventInfo } from '../../shared/types';
@@ -29,7 +30,7 @@ export function receipt(all: Booking[], event: Pick<EventInfo, 'name' | 'place'>
     to && `${b.checkOut ? 'Check-out' : 'Leaving'}: ${showDate(to)}`,
     paid.length > 0 && `Paid: ${rupees(got)}${via ? ` (${via})` : ''}`,
     due > 0 && `Still to pay: ${rupees(due)}`,
-  ].filter((line): line is string => typeof line === 'string').join('\n');
+  ].filter((line): line is string => typeof line === 'string').map((line, i) => (i ? t(line) : line)).join('\n');
 }
 
 /** Everyone who booked together and is at the same point, this one first. */

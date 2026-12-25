@@ -5,7 +5,10 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   // Relative addresses, so the site works at any path (GitHub Pages serves it from /loyadham-utara/)
   base: './',
-  plugins: [react(), tailwindcss()],
+  // Every element goes through the site's own JSX runtime, which shows it in Gujarati when asked
+  plugins: [react({ jsxImportSource: '@i18n' }), tailwindcss()],
+  resolve: { alias: { '@i18n': new URL('src/i18n', import.meta.url).pathname } },
+  optimizeDeps: { include: ['react/jsx-runtime'] },
   server: { proxy: { '/api': 'http://localhost:3001' } },
   define: { __BUILD__: JSON.stringify(new Date().toISOString()) },
   test: { include: ['tests/**/*.test.ts'], testTimeout: 15_000 },

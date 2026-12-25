@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { t } from './i18n';
 import { can } from '../shared/access';
 import { CalendarX } from 'lucide-react';
 import Layout from './components/Layout';
@@ -47,7 +48,7 @@ function Page({ path }: { path: string }) {
   const user = useSession(s => s.user)!;
   const event = useEvent();
   const item = NAV.find(n => n.to === path)!;
-  useEffect(() => { document.title = `${item.label} · Loyadham Utara`; }, [item]);
+  useEffect(() => { document.title = t(`${item.label} · Loyadham Utara`); }, [item]);
   if (!event && path !== '/events') {
     if (user.role === 'Owner') return <Navigate to="/events" replace />;
     return <div className="card"><Empty icon={CalendarX} title="You’re not in an event yet">Ask the Owner to add you to one, then load this page again.</Empty></div>;

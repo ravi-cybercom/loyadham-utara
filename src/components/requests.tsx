@@ -4,6 +4,7 @@ import { Copy, ExternalLink, Inbox, MessageCircle, Phone } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate, showNear } from '../../shared/dates';
 import type { Booking, GuestRequest, Requests, RoomWithCounts } from '../../shared/types';
+import { t } from '../i18n';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
@@ -64,7 +65,7 @@ function LinkCard({ open, token }: { open: boolean; token: string }) {
           <p className="mb-3 rounded-[11px] border border-line px-3.5 py-2.5 text-[15px] [overflow-wrap:anywhere]" translate="no">{link}</p>
           <div className="flex flex-wrap gap-2">
             <Button small icon={Copy} onClick={() => run(async () => { await navigator.clipboard.writeText(link); toast('The link is copied'); })}>Copy link</Button>
-            <a className="btn btn-quiet btn-small" href={whatsApp('', `${event?.name}, ${event?.place}\nAsk for a room here: ${link}`)} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden />Share on WhatsApp</a>
+            <a className="btn btn-quiet btn-small" href={whatsApp('', `${event?.name}, ${event?.place}\n${t('Ask for a room')}: ${link}`)} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden />Share on WhatsApp</a>
             <a className="btn btn-quiet btn-small" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} aria-hidden />See the page</a>
           </div>
         </div>
@@ -92,7 +93,7 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <a className="btn btn-quiet btn-small" href={`tel:${r.contact.replace(/[^\d+]/g, '')}`}><Phone size={15} aria-hidden />{r.contact}</a>
         {r.status === 'Refused' && <a className="btn btn-quiet btn-small" target="_blank" rel="noopener noreferrer"
-          href={whatsApp(r.contact, `${event?.name}: we’re sorry, we can’t give you a room for ${showDate(r.arrive)}.`)}><MessageCircle size={17} aria-hidden />Tell them</a>}
+          href={whatsApp(r.contact, t(`${event?.name}: we’re sorry, we can’t give you a room for ${showDate(r.arrive)}.`))}><MessageCircle size={17} aria-hidden />Tell them</a>}
         {r.status === 'New' && <div className="ml-auto flex gap-2">
           <Button small onClick={onRefuse} aria-label={`Refuse ${first.guestName}’s request`}>Refuse</Button>
           <Button small look="main" onClick={onApprove} aria-label={`Approve ${first.guestName}’s request`}>Approve</Button>

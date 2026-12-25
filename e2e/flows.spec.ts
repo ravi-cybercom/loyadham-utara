@@ -232,7 +232,7 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
     await page.getByLabel(`Name of guest ${n}`).fill(name);
   }
   await choose(page.getByRole('group', { name: 'Family member 3' }), 'Age group', 'Child');
-  await page.getByLabel('Phone').fill('98765 43210');
+  await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   await page.getByRole('button', { name: 'One pillow more' }).click();
   await page.getByRole('button', { name: 'One pillow more' }).click();
   await expect(page.getByText(/^Left to give: /)).toBeVisible();
@@ -264,7 +264,7 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
   await open(page, '/services?tab=bedding', 'Services');
   const owes = page.getByRole('listitem').filter({ hasText: 'Mehul Shah' });
   await expect(owes).toContainText('1 pillow');
-  await owes.getByRole('button', { name: 'Mehul Shah gave the bedding back' }).click();
+  await owes.getByRole('button', { name: 'Mark as returned: Mehul Shah' }).click();
   await expect(owes).toHaveCount(0);
   await page.getByRole('button', { name: 'Set how many you have' }).click();
   await dialog(page).getByLabel('Blankets').fill('500');

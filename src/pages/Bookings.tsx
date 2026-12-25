@@ -33,7 +33,7 @@ export default function Bookings() {
     <>
       <PageHead title="Bookings">
         <Segments<Tab> label="Kind of booking" value={tab} onChange={go}
-          options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }, { value: 'Requests', label: 'Requests', count: asked }]} />
+          options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }, { value: 'Requests', label: 'Requests', count: asked || undefined }]} />
         <Button icon={FileUp} onClick={() => setImporting(true)}>Import</Button>
       </PageHead>
       {tab === 'Requests' ? (
