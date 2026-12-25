@@ -264,7 +264,7 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
   await open(page, '/services?tab=bedding', 'Services');
   const owes = page.getByRole('listitem').filter({ hasText: 'Mehul Shah' });
   await expect(owes).toContainText('1 pillow');
-  await owes.getByRole('button', { name: 'Mark as returned: Mehul Shah' }).click();
+  await owes.getByRole('button', { name: /^Mark as returned/ }).click();
   await expect(owes).toHaveCount(0);
   await page.getByRole('button', { name: 'Set how many you have' }).click();
   await dialog(page).getByLabel('Blankets').fill('500');

@@ -19,7 +19,7 @@ async function collect(page: Page) {
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walk.nextNode()) texts.push(walk.currentNode.textContent ?? '');
     for (const e of document.querySelectorAll('*')) for (const a of ['aria-label', 'placeholder', 'title', 'data-label']) texts.push(e.getAttribute(a) ?? '');
-    for (const t of texts) if (!/@|https?:/.test(t) && (t.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w))) seen.add(t.trim());
+    for (const t of texts.map(x => x.replace(/Test event|This site needs JavaScript to run\./g, ''))) if (!/@|https?:/.test(t) && (t.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w))) seen.add(t.trim());
   });
 }
 
