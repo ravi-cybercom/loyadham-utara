@@ -44,19 +44,19 @@ export default function Reports() {
           <Part id="traffic" title="Each day"><DailyChart daily={r.daily} /></Part>
           {r.money.payments + r.money.unpaid > 0 && (
             <Part id="payments" title="Payments">
-              <dl className="grid grid-cols-3 gap-px border-b border-line bg-line text-center">
-                {([['Received', r.money.collected], ['Discount given', r.money.discount], ['Not paid yet', r.money.due]] as const).map(([label, n]) => (
+              <dl className="grid grid-cols-2 gap-px border-b border-line bg-line text-center md:grid-cols-5 [&>:first-child]:max-md:col-span-2">
+                {([['Received', r.money.collected], ['Cash', r.money.cash], ['UPI', r.money.upi], ['Discount given', r.money.discount], ['Not paid yet', r.money.due]] as const).map(([label, n]) => (
                   <div key={label} className="flex min-w-0 flex-col-reverse bg-card px-2 py-4"><dt className="text-[14px] text-muted">{label}</dt><dd className="text-[22px] font-semibold sm:text-[26px]">{rupees(n)}</dd></div>
                 ))}
               </dl>
               <Scroll label="Payments by building">
                 <table className="table">
-                  <thead><tr><th>Building</th><th className="num">Guests paid</th><th className="num">Received</th><th className="num">Discount</th><th className="num">Guests not paid</th><th className="num">Not paid yet</th></tr></thead>
+                  <thead><tr><th>Building</th><th className="num">Guests paid</th><th className="num">Received</th><th className="num">Cash</th><th className="num">UPI</th><th className="num">Discount</th><th className="num">Guests not paid</th><th className="num">Not paid yet</th></tr></thead>
                   <tbody>{r.money.buildings.map(b => <tr key={b.name}><td className="font-semibold">{b.name}</td><MoneyCells of={b} /></tr>)}</tbody>
                   <tfoot><tr className="font-semibold total-row"><td>Total</td><MoneyCells of={r.money} /></tr></tfoot>
                 </table>
               </Scroll>
-              <p className="border-t border-line px-5 py-3 text-[14px] text-muted">Received and discounts are for these dates. Not paid yet counts every guest who still owes, from any date.</p>
+              <p className="border-t border-line px-5 py-3 text-[14px] text-muted">Received and discounts are for these dates. Not paid yet counts every guest who still owes, from any date.{r.money.collected > r.money.cash + r.money.upi && ` For ${rupees(r.money.collected - r.money.cash - r.money.upi)} nobody noted cash or UPI.`}</p>
             </Part>
           )}
           <Part id="cities" title="By city">
@@ -87,9 +87,9 @@ export default function Reports() {
           <Part id="days" title="Day by day">
             <Scroll label="Day by day" className="max-h-[480px] print:max-h-none">
               <table className="table">
-                <thead className="sticky top-0 bg-card"><tr><th>Date</th><th className="num">Checked in</th><th className="num">Checked out</th>{r.money.payments > 0 && <th className="num">Received</th>}</tr></thead>
-                <tbody>{[...r.daily].reverse().map(d => <tr key={d.date}><td>{showDate(d.date)}</td><td className="num">{d.checkIns || '–'}</td><td className="num">{d.checkOuts || '–'}</td>{r.money.payments > 0 && <td className="num">{d.collected ? rupees(d.collected) : '–'}</td>}</tr>)}</tbody>
-                <tfoot><tr className="font-semibold total-row"><td>Total</td><td className="num">{r.totals.checkIns}</td><td className="num">{r.totals.checkOuts}</td>{r.money.payments > 0 && <td className="num">{rupees(r.money.collected)}</td>}</tr></tfoot>
+                <thead className="sticky top-0 bg-card"><tr><th>Date</th><th className="num">Checked in</th><th className="num">Checked out</th>{r.money.payments > 0 && <><th className="num">Received</th><th className="num">Cash</th><th className="num">UPI</th></>}</tr></thead>
+                <tbody>{[...r.daily].reverse().map(d => <tr key={d.date}><td>{showDate(d.date)}</td><td className="num">{d.checkIns || '–'}</td><td className="num">{d.checkOuts || '–'}</td>{r.money.payments > 0 && [d.collected, d.cash, d.upi].map((n, i) => <td key={i} className="num">{n ? rupees(n) : '–'}</td>)}</tr>)}</tbody>
+                <tfoot><tr className="font-semibold total-row"><td>Total</td><td className="num">{r.totals.checkIns}</td><td className="num">{r.totals.checkOuts}</td>{r.money.payments > 0 && [r.money.collected, r.money.cash, r.money.upi].map((n, i) => <td key={i} className="num">{rupees(n)}</td>)}</tr></tfoot>
               </table>
             </Scroll>
           </Part>
@@ -110,7 +110,7 @@ const Part = ({ id, title, children }: { id: string; title: string; children: Re
 );
 
 const MoneyCells = ({ of: m }: { of: Money }) => <>
-  <td className="num">{m.payments || '–'}</td><td className="num">{m.collected ? rupees(m.collected) : '–'}</td><td className="num">{m.discount ? rupees(m.discount) : '–'}</td>
+  <td className="num">{m.payments || '–'}</td><td className="num">{m.collected ? rupees(m.collected) : '–'}</td><td className="num">{m.cash ? rupees(m.cash) : '–'}</td><td className="num">{m.upi ? rupees(m.upi) : '–'}</td><td className="num">{m.discount ? rupees(m.discount) : '–'}</td>
   <td className="num">{m.unpaid || '–'}</td><td className="num">{m.due ? rupees(m.due) : '–'}</td>
 </>;
 

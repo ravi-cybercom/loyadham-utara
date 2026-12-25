@@ -1,7 +1,7 @@
 // Made-up rooms and guests, for trying the site out. No real people.
 import { addDays, today } from './dates.js';
 import { newBooking, unpaid, type BookingFields } from './rules.js';
-import type { EventInfo, Payment, Room, StaffMember, Ticket } from './types.js';
+import type { Bedding, EventInfo, Payment, Room, StaffMember, Ticket } from './types.js';
 
 /** Small seeded random generator, so every reset gives the same test data. */
 function random(seed: number) {
@@ -28,7 +28,8 @@ const ROOMS: [dorm: string, prefix: string, type: string, beds: number, perFloor
 
 export interface Sample {
   rooms: Omit<Room, 'id'>[];
-  bookings: (BookingFields & Payment)[];
+  bookings: (BookingFields & Payment & { owes?: Bedding })[];
+  bedding: Bedding;
   tickets: Omit<Ticket, 'id'>[];
   staff: Omit<StaffMember, 'id'>[];
 }
@@ -116,9 +117,10 @@ export function sampleData(now = today()): Sample {
   const paying = bookings.map((b): BookingFields & Payment => {
     const price = prices.get(b.roomNo) ?? 0;
     const turn = price ? nth++ % 4 : -1;
+    const paidVia = nth % 3 ? 'Cash' as const : 'UPI' as const;
     const settled = b.status === 'Checked Out' || turn === 0 || turn === 1;
     if (!price || !settled) return { ...b, ...unpaid(price) };
-    return { ...b, price, paid: true, amountPaid: turn === 1 ? price - 100 : price, paidAt: b.checkIn || now, paidBy: 'test data' };
+    return { ...b, price, paid: true, amountPaid: turn === 1 ? price - 100 : price, paidAt: b.checkIn || now, paidBy: 'test data', paidVia };
   });
 
   const ticket = (roomNo: string, category: string, description: string, priority: Ticket['priority'], status: Ticket['status'], ago: number, assignedTo = '') => ({
@@ -130,7 +132,8 @@ export function sampleData(now = today()): Sample {
 
   return {
     rooms,
-    bookings: paying,
+    bookings: [{ ...paying[0], owes: { mattress: 0, pillow: 1, blanket: 1 } }, ...paying.slice(1)],
+    bedding: { mattress: 60, pillow: 90, blanket: 80 },
     tickets: [
       ticket('A-205', 'Plumbing', 'Water leaking from the bathroom pipe', 'High', 'In Process', 2, 'Maintenance team'),
       ticket('G-101', 'Electrical', 'Ceiling fan not working', 'Medium', 'Reported', 1),

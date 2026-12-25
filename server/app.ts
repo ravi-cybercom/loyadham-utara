@@ -1,19 +1,21 @@
 import { can, ROUTES, type RouteKey, type Rule } from '../shared/access.js';
 import {
-  checkRoom, checkSetting, checkStaff, checkTicket, HttpError, sortRooms, sortTickets,
+  checkRoom, checkSetting, checkStaff, checkTicket, HttpError, nothingSaved, planRooms, sortRooms, sortTickets,
 } from '../shared/rules.js';
-import type { User } from '../shared/types.js';
-import { audit, getPool, prepareDatabase, toRoom, toStaff, toTicket, tx } from './db.js';
+import type { ImportResult, Room, User } from '../shared/types.js';
+import { audit, getPool, prepareDatabase, toRoom, toStaff, toTicket, tx, type Db } from './db.js';
 import { changePassword, login, userFromHeader } from './auth.js';
 import * as bookings from './bookings.js';
 import * as events from './events.js';
+import * as requests from './requests.js';
 
 type Body = Record<string, unknown>;
-interface Input { id: string; eventId?: string; body: Body; query: Record<string, string>; authorization?: string }
+interface Input { id: string; eventId?: string; body: Body; query: Record<string, string>; authorization?: string; address: string }
 interface Call extends Input { user: User; event: string }
 interface Route { method: string; pattern: RegExp; status: number; work: (input: Input) => Promise<unknown> }
 
 const MAX_BODY = 100_000;
+const MAX_FILE = 1_500_000; // the rows of an Excel file
 const routes: Route[] = [];
 
 function open(method: string, path: string, work: Route['work'], status = 200) {
@@ -43,6 +45,8 @@ open('GET', '/api/health', async () => {
   return { status: 'ok' };
 });
 open('POST', '/api/auth/login', ({ body }) => login(body));
+open('GET', '/api/public/:id', ({ id }) => requests.page(id));
+open('POST', '/api/public/:id', ({ id, body, address }) => requests.send(id, body, address), 201);
 
 // ── Signed in ─────────────────────────────────────────────────────────────────
 route('GET /api/auth/me', ({ user }) => events.me(user));
@@ -51,6 +55,7 @@ route('POST /api/auth/change-password', ({ user, body }) => changePassword(user,
 route('GET /api/events', ({ user }) => events.list(user));
 route('POST /api/events', ({ user, body }) => events.create(user, body), 201);
 route('PUT /api/events/:id', ({ user, id, body }) => events.update(user, id, body));
+route('POST /api/events/:id/copy', ({ user, id, body }) => events.copy(user, id, body));
 route('DELETE /api/events/:id', ({ user, id, body }) => events.remove(user, id, body));
 
 route('GET /api/dashboard', ({ event }) => bookings.dashboard(event));
@@ -60,38 +65,61 @@ route('GET /api/guests', ({ event, query }) => bookings.guests(event, query));
 route('GET /api/bookings/active', ({ event }) => bookings.active(event));
 route('GET /api/bookings', ({ event, query }) => bookings.search(event, query));
 route('POST /api/bookings', ({ user, event, body }) => bookings.create(user, event, body), 201);
+route('POST /api/bookings/import', ({ user, event, body }) => bookings.importGuests(user, event, body));
 route('POST /api/bookings/:id/check-in', ({ user, event, id, body }) => bookings.checkIn(user, event, id, body));
 route('POST /api/bookings/:id/check-out', ({ user, event, id, body }) => bookings.checkOut(user, event, id, body));
 route('POST /api/bookings/:id/cancel', ({ user, event, id, body }) => bookings.cancel(user, event, id, body));
 route('POST /api/bookings/:id/payment', ({ user, event, id, body }) => bookings.pay(user, event, id, body));
+route('POST /api/bookings/:id/bedding-back', ({ user, event, id }) => bookings.beddingBack(user, event, id, {}));
+route('GET /api/bedding', ({ event }) => bookings.bedding(event));
 route('PUT /api/bookings/:id', ({ user, event, id, body }) => bookings.update(user, event, id, body));
 route('DELETE /api/bookings/:id', ({ user, event, id }) => bookings.remove(user, event, id));
+
+// ── Requests from the public page ─────────────────────────────────────────────
+route('GET /api/requests', ({ event }) => requests.list(event));
+route('PUT /api/requests/link', ({ user, event, body }) => requests.setLink(user, event, body));
+route('POST /api/requests/:id/approve', ({ user, event, id, body }) => requests.approve(user, event, id, body));
+route('POST /api/requests/:id/refuse', ({ user, event, id }) => requests.refuse(user, event, id));
 
 // ── Rooms ─────────────────────────────────────────────────────────────────────
 route('GET /api/rooms', async ({ event }) => sortRooms(await bookings.roomsWithCounts(event)));
 
-route('POST /api/rooms', async ({ user, event, body }) => {
-  const r = checkRoom(body);
-  const { rows } = await getPool().query(
+type RoomFields = ReturnType<typeof checkRoom>;
+async function addRoom(db: Db, user: User, event: string, r: RoomFields) {
+  const { rows } = await db.query(
     `INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event, r.price]);
   const room = toRoom(rows[0]);
-  await audit(getPool(), event, user.email, 'create_room', 'rooms', room.id, null, room);
+  await audit(db, event, user.email, 'create_room', 'rooms', room.id, null, room);
   return room;
-}, 201);
+}
+async function changeRoom(db: Db, user: User, event: string, before: Room, r: RoomFields) {
+  const { rows } = await db.query(
+    `UPDATE rooms SET dorm_name=$1, type=$2, floor=$3, capacity=$4, status=$5, description=$6, price=$8, updated_at=NOW() WHERE id=$7 RETURNING *`,
+    [r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, before.id, r.price]);
+  const after = toRoom(rows[0]);
+  if (after.price !== before.price) await bookings.repriceRoom(db, event, after);
+  await audit(db, event, user.email, 'update_room', 'rooms', before.id, before, after);
+  return after;
+}
+
+route('POST /api/rooms', ({ user, event, body }) => addRoom(getPool(), user, event, checkRoom(body)), 201);
+
+route('POST /api/rooms/import', ({ user, event, body }): Promise<ImportResult> => tx(async db => {
+  const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 ORDER BY id FOR UPDATE', [event]);
+  const before = new Map(rows.map(r => [r.id as string, toRoom(r)]));
+  const plan = planRooms(body.rows, [...before.values()], body.update === true);
+  if (plan.errors.length) return nothingSaved(plan.errors);
+  for (const r of plan.add) await addRoom(db, user, event, r);
+  for (const r of plan.change) await changeRoom(db, user, event, before.get(r.id)!, r);
+  return { saved: plan.add.length, updated: plan.change.length, skipped: plan.skipped, errors: [] };
+}));
 
 route('PUT /api/rooms/:id', ({ user, event, id, body }) => tx(async db => {
   const { rows: found } = await db.query('SELECT * FROM rooms WHERE id = $1 AND event_id = $2 FOR UPDATE', [id, event]);
   if (!found.length) throw missing('room');
   const before = toRoom(found[0]);
-  const r = checkRoom(body, before);
-  const { rows } = await db.query(
-    `UPDATE rooms SET dorm_name=$1, type=$2, floor=$3, capacity=$4, status=$5, description=$6, price=$8, updated_at=NOW() WHERE id=$7 RETURNING *`,
-    [r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, id, r.price]);
-  const after = toRoom(rows[0]);
-  if (after.price !== before.price) await bookings.repriceRoom(db, event, after);
-  await audit(db, event, user.email, 'update_room', 'rooms', id, before, after);
-  return after;
+  return changeRoom(db, user, event, before, checkRoom(body, before));
 }));
 
 route('DELETE /api/rooms/:id', ({ user, event, id }) => tx(async db => {
@@ -189,7 +217,7 @@ route('DELETE /api/accounts/:id', ({ user, id }) => events.deleteAccount(user, i
 // ── Settings and logs ─────────────────────────────────────────────────────────
 route('GET /api/settings', ({ event }) => events.settings(event));
 route('PUT /api/settings', ({ user, event, body }) => {
-  const { key, value } = checkSetting(body);
+  const { key, value } = checkSetting(body, user.role);
   return events.saveSetting(user, event, key, value);
 });
 
@@ -219,11 +247,11 @@ route('GET /api/errorlogs', async () => {
 });
 
 // ── Requests ──────────────────────────────────────────────────────────────────
-async function readBody(request: Request): Promise<Body> {
-  if (Number(request.headers.get('content-length')) > MAX_BODY) throw new HttpError(413, 'That is too much to send at once');
+async function readBody(request: Request, max: number): Promise<Body> {
+  if (Number(request.headers.get('content-length')) > max) throw new HttpError(413, 'That is too much to send at once');
   const text = await request.text();
   if (!text) return {};
-  if (text.length > MAX_BODY) throw new HttpError(413, 'That is too much to send at once');
+  if (text.length > max) throw new HttpError(413, 'That is too much to send at once');
   try {
     const body: unknown = JSON.parse(text);
     if (body && typeof body === 'object' && !Array.isArray(body)) return body as Body;
@@ -237,13 +265,14 @@ async function answer(request: Request): Promise<{ status: number; data: unknown
     for (const r of routes) {
       const match = r.method === request.method && r.pattern.exec(url.pathname);
       if (!match) continue;
-      const body = request.method === 'GET' ? {} : await readBody(request);
+      const body = request.method === 'GET' ? {} : await readBody(request, url.pathname.endsWith('/import') ? MAX_FILE : MAX_BODY);
       await prepareDatabase();
       return {
         status: r.status,
         data: await r.work({
           id: match[1] ?? '', eventId: request.headers.get('x-event') ?? undefined, body, query: Object.fromEntries(url.searchParams),
           authorization: request.headers.get('authorization') ?? undefined,
+          address: request.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? '',
         }),
       };
     }

@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { permissionSet } from '../shared/access.js';
-import type { Booking, Room, RoomWithCounts, StaffMember, Ticket, User } from '../shared/types.js';
+import type { Booking, GuestRequest, Room, RoomWithCounts, StaffMember, Ticket, User } from '../shared/types.js';
 
 // Dates stay plain YYYY-MM-DD text; turning them into Date objects shifts days.
 pg.types.setTypeParser(1082, value => value);
@@ -138,7 +138,37 @@ const SCHEMA = `
     ADD COLUMN IF NOT EXISTS paid BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS amount_paid INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS paid_at DATE,
-    ADD COLUMN IF NOT EXISTS paid_by TEXT NOT NULL DEFAULT '';
+    ADD COLUMN IF NOT EXISTS paid_by TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS paid_via TEXT NOT NULL DEFAULT '',
+    -- the same for everyone who booked on one form
+    ADD COLUMN IF NOT EXISTS family_id UUID,
+    -- bedding a guest left without giving back
+    ADD COLUMN IF NOT EXISTS owes_mattress INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS owes_pillow INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS owes_blanket INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX IF NOT EXISTS idx_bookings_family ON bookings(family_id) WHERE family_id IS NOT NULL;
+
+  -- The public page for asking for a room: off until an Owner turns it on
+  ALTER TABLE events
+    ADD COLUMN IF NOT EXISTS request_token TEXT UNIQUE,
+    ADD COLUMN IF NOT EXISTS request_open BOOLEAN NOT NULL DEFAULT false;
+  CREATE TABLE IF NOT EXISTS requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    people JSONB NOT NULL,
+    contact TEXT NOT NULL,
+    city TEXT NOT NULL DEFAULT '',
+    arrive DATE NOT NULL,
+    leave DATE,
+    room_type TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'New' CHECK (status IN ('New','Approved','Refused')),
+    room_no TEXT NOT NULL DEFAULT '',
+    handled_by TEXT NOT NULL DEFAULT '',
+    sender TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_requests_event ON requests(event_id, created_at DESC);
 
   CREATE TABLE IF NOT EXISTS staff (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -318,10 +348,28 @@ export const toBooking = (r: Row): Booking => ({
   amountPaid: r.amount_paid,
   paidAt: r.paid_at ?? '',
   paidBy: r.paid_by,
+  paidVia: r.paid_via,
+  familyId: r.family_id ?? '',
+  owes: { mattress: r.owes_mattress, pillow: r.owes_pillow, blanket: r.owes_blanket },
   createdBy: r.created_by,
   updatedBy: r.updated_by,
   createdAt: r.created_at.toISOString(),
   updatedAt: r.updated_at.toISOString(),
+});
+
+export const toRequest = (r: Row): GuestRequest => ({
+  id: r.id,
+  createdAt: r.created_at.toISOString(),
+  people: r.people,
+  contact: r.contact,
+  city: r.city,
+  arrive: r.arrive,
+  leave: r.leave ?? '',
+  roomType: r.room_type,
+  notes: r.notes,
+  status: r.status,
+  handledBy: r.handled_by,
+  roomNo: r.room_no,
 });
 
 export const toTicket = (r: Row): Ticket => ({

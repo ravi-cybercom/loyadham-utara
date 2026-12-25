@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BedDouble, Pencil, Plus, Trash2 } from 'lucide-react';
+import { BedDouble, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { rupees } from '../../shared/rules';
 import type { RoomWithCounts, Settings } from '../../shared/types';
@@ -10,7 +10,7 @@ import { toast } from '../components/toast';
 import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
-import { useCan } from '../lib/session';
+import { useCan, useEvent, useSession } from '../lib/session';
 
 const unique = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
@@ -20,6 +20,8 @@ export default function Rooms() {
   const [q, setQ] = useState('');
   const [dorm, setDorm] = useState('');
   const [type, setType] = useState('');
+  const [copying, setCopying] = useState(false);
+  const canCopy = useCan(ROUTES['POST /api/events/:id/copy']) && useSession(s => s.events.length > 1);
   const [editing, setEditing] = useState<RoomWithCounts | 'new' | null>(null);
   const [deleting, setDeleting] = useState<RoomWithCounts | null>(null);
   const rooms = useMemo(() => state.data ?? [], [state.data]);
@@ -65,10 +67,12 @@ export default function Rooms() {
                 })}
               </tbody>
             </table>
-          ) : <Empty icon={BedDouble} title={rooms.length ? 'No room matches' : 'No rooms yet'}>{!rooms.length && canEdit && 'Add your first room to start taking guests.'}</Empty>}
+          ) : <Empty icon={BedDouble} title={rooms.length ? 'No room matches' : 'No rooms yet'}>{!rooms.length && canEdit && 'Add your first room to start taking guests.'}
+            {!rooms.length && canCopy && <div className="mt-4"><Button icon={Copy} onClick={() => setCopying(true)}>Copy from another event</Button></div>}</Empty>}
         </div>
       )}</Loaded>
       {editing && <RoomDialog room={editing === 'new' ? undefined : editing} dorms={dorms} onClose={() => setEditing(null)} />}
+      {copying && <CopyDialog onClose={() => setCopying(false)} />}
       {deleting && (
         <Confirm title={`Delete room ${deleting.number}?`} action="Delete room" look="danger" onClose={() => setDeleting(null)} onConfirm={async () => {
           await api('DELETE', `/api/rooms/${deleting.id}`);
@@ -77,6 +81,31 @@ export default function Rooms() {
         }}>Past stays in this room stay in History. To stop using it for a while, close it instead.</Confirm>
       )}
     </>
+  );
+}
+
+/** Brings the rooms of an earlier event into this one. */
+function CopyDialog({ onClose }: { onClose: () => void }) {
+  const event = useEvent()!;
+  const others = useSession(s => s.events).filter(e => e.id !== event.id);
+  const [from, setFrom] = useState(others[0]?.id ?? '');
+  const [staff, setStaff] = useState(false);
+  const { busy, error, run } = useAction();
+  return (
+    <Dialog title="Copy from another event" width={460} onClose={onClose}
+      onSubmit={() => run(async () => {
+        const done = await api<{ rooms: number; staff: number }>('POST', `/api/events/${event.id}/copy`, { from, staff });
+        refresh();
+        toast(`${done.rooms} room${done.rooms === 1 ? ' is' : 's are'} copied${staff ? `, with ${done.staff} staff` : ''}`);
+        onClose();
+      })}
+      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy}>Copy</Button></>}>
+      {error && <Notice tone="red">{error}</Notice>}
+      <div className="space-y-4">
+        <SelectField label="Event" value={from} options={others.map(e => ({ value: e.id, label: e.name }))} onChange={setFrom} hint="Its rooms and prices, and the lists in Settings. No guests are copied." />
+        <Switch label="Copy the staff too" checked={staff} onChange={setStaff} />
+      </div>
+    </Dialog>
   );
 }
 

@@ -54,14 +54,14 @@ export const TextArea = ({ label, hint, wide, ...rest }: Own & TextareaHTMLAttri
   <Field {...{ label, hint, wide }}>{id => <textarea id={id} className="input" rows={3} {...rest} />}</Field>
 );
 
-export function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+export function Stepper({ label, value, onChange, max = 99 }: { label: string; value: number; onChange: (n: number) => void; max?: number }) {
   return (
     <div role="group" aria-label={label} className="rounded-[11px] border border-line p-2 text-center">
       <div className="text-[14px] text-muted">{label}</div>
       <div className="flex items-center justify-between">
         <IconButton icon={Minus} label={`One ${label.toLowerCase()} less`} disabled={value <= 0} onClick={() => onChange(Math.max(0, value - 1))} className="disabled:opacity-30" />
         <output className="text-lg font-semibold">{value}</output>
-        <IconButton icon={Plus} label={`One ${label.toLowerCase()} more`} disabled={value >= 99} onClick={() => onChange(Math.min(99, value + 1))} className="disabled:opacity-30" />
+        <IconButton icon={Plus} label={`One ${label.toLowerCase()} more`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))} className="disabled:opacity-30" />
       </div>
     </div>
   );
@@ -70,15 +70,18 @@ export function Stepper({ label, value, onChange }: { label: string; value: numb
 export interface Extras { mattress: number; pillow: number; blanket: number }
 export const NO_EXTRAS: Extras = { mattress: 0, pillow: 0, blanket: 0 };
 
-export function Bedding({ value, onChange }: { value: Extras; onChange: (e: Extras) => void }) {
+export function Bedding({ value, onChange, title = 'Bedding given', max, hint }: {
+  value: Extras; onChange: (e: Extras) => void; title?: string; hint?: string; /** no more than this of each; what has none is left out */ max?: Extras;
+}) {
   return (
     <fieldset className="col-span-full min-w-0">
-      <legend className="mb-1 text-[14px] font-semibold">Bedding given</legend>
+      <legend className="mb-1 text-[14px] font-semibold">{title}</legend>
       <div className="grid grid-cols-3 gap-2 max-[380px]:grid-cols-1">
-        {(['mattress', 'pillow', 'blanket'] as const).map(k => (
-          <Stepper key={k} label={k[0].toUpperCase() + k.slice(1)} value={value[k]} onChange={n => onChange({ ...value, [k]: n })} />
+        {([['mattress', 'Mattress'], ['pillow', 'Pillow'], ['blanket', 'Blanket']] as const).filter(([k]) => !max || max[k] > 0).map(([k, label]) => (
+          <Stepper key={k} label={label} value={value[k]} max={max?.[k]} onChange={n => onChange({ ...value, [k]: n })} />
         ))}
       </div>
+      {hint && <p className="mt-1.5 text-[13px] text-muted">{hint}</p>}
     </fieldset>
   );
 }
