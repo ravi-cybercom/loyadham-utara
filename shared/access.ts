@@ -58,6 +58,7 @@ export const ROUTES = {
   'POST /api/bookings/:id/check-in': { any: ['bookings'] },
   'POST /api/bookings/:id/check-out': { any: ['bookings'] },
   'POST /api/bookings/:id/cancel': { any: ['bookings'] },
+  'POST /api/bookings/:id/payment': { any: ['bookings'] },
   'PUT /api/bookings/:id': { any: ['history'], roles: EDITORS },
   'DELETE /api/bookings/:id': { any: ['history'], roles: EDITORS },
 

@@ -137,7 +137,7 @@ test('shows each user only their own pages', async ({ page }) => {
   await signInAs(page, 'Test Viewer');
   await expect(page.getByRole('button', { name: /^Check (in|out)/ })).toHaveCount(0);
   await page.goto('./#/users');
-  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
   const phone = await page.getByRole('button', { name: 'More' }).isVisible();
   if (phone) await page.getByRole('button', { name: 'More' }).click();
   const nav = phone ? dialog(page) : page.getByRole('complementary');
@@ -158,6 +158,51 @@ test('keeps data after a reload, and starts fresh when asked', async ({ page }) 
   await page.getByRole('button', { name: 'Fresh data' }).click();
   await dialog(page).getByRole('button', { name: 'Fresh data' }).click();
   await expect(page.getByText('Yash Gohil', { exact: true })).toBeVisible();
+});
+
+test('charges for a room, with a discount, from check-in to the report', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await dialog(page).getByLabel('Room number').fill('Q-1');
+  await dialog(page).getByText('Charge for this room').click();
+  await dialog(page).getByLabel('Price per guest').fill('1500');
+  await dialog(page).getByRole('button', { name: 'Save room' }).click();
+  await expect(page.getByRole('row', { name: /Q-1/ })).toContainText('₹1,500');
+
+  await open(page, '/bookings', 'Bookings');
+  await pickRoom(page, 'q1', 'Q-1');
+  await expect(page.getByText('₹1,500 for each guest')).toBeVisible();
+  const payment = page.getByRole('group', { name: 'Payment' });
+  await payment.getByText('Payment received').click();
+  await expect(payment.getByLabel('Amount received')).toHaveValue('1500');
+  await payment.getByLabel('Amount received').fill('1200');
+  await expect(payment.getByText('₹300 discount on ₹1,500')).toBeVisible();
+  await page.getByLabel('Guest’s name').fill('Discount Guest');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/Discount Guest is checked in to Q-1, booking \d+, ₹1,200 paid/)).toBeVisible();
+  // The next guest hasn't paid until someone says so
+  await expect(payment.getByRole('switch')).not.toBeChecked();
+  await page.getByLabel('Guest’s name').fill('Owing Guest');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/Owing Guest is checked in/)).toBeVisible();
+
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(page.getByRole('button', { name: /^Q-1/ })).toContainText('1 not paid');
+  await open(page, '/', 'Today');
+  await page.getByRole('button', { name: 'Take payment from Owing Guest' }).click();
+  await dialog(page).getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(page.getByText('Owing Guest paid ₹1,500')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Take payment from Owing Guest' })).toHaveCount(0);
+
+  await open(page, '/history', 'History');
+  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Discount Guest');
+  await expect(page.getByText('1 booking found')).toBeVisible();
+  await expect(page.locator('tbody')).toContainText('Paid ₹1,200');
+  await open(page, '/reports', 'Reports');
+  const row = page.getByRole('region', { name: 'Payments by building' }).getByRole('row', { name: /^Other rooms/ });
+  await expect(row).toContainText('₹2,700');
+  await expect(row).toContainText('₹300');
 });
 
 async function changeEvent(page: Page, name: string) {
@@ -244,9 +289,9 @@ test('gives someone a role in one event only', async ({ page }) => {
   await open(page, '/rooms', 'Rooms');
   // Changing to an event where the open page isn't theirs leaves that page
   await changeEvent(page, 'Test event');
-  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
   await page.goto('./#/rooms');
-  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 });
 
 test('adds a user to several events at once', async ({ page }) => {
@@ -272,7 +317,7 @@ test('shows no other events to someone who has one', async ({ page }) => {
   await expect(page.getByText('Test event', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Change event/ })).toHaveCount(0);
   await page.goto('./#/events');
-  await expect(page.getByRole('heading', { level: 1, name: /Jay Swaminarayan/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 });
 
 test('works from the keyboard', async ({ page, isMobile }) => {

@@ -131,6 +131,15 @@ const SCHEMA = `
   );
   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
+  -- Whole rupees. A booking keeps the price it was made at.
+  ALTER TABLE rooms ADD COLUMN IF NOT EXISTS price INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE bookings
+    ADD COLUMN IF NOT EXISTS price INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS paid BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS amount_paid INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS paid_at DATE,
+    ADD COLUMN IF NOT EXISTS paid_by TEXT NOT NULL DEFAULT '';
+
   CREATE TABLE IF NOT EXISTS staff (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
@@ -274,6 +283,7 @@ export const toRoom = (r: Row): Room => ({
   capacity: r.capacity,
   active: r.status !== 'Maintenance',
   description: r.description,
+  price: r.price,
 });
 
 export const toRoomWithCounts = (r: Row): RoomWithCounts => ({
@@ -303,6 +313,11 @@ export const toBooking = (r: Row): Booking => ({
   blanket: r.blanket,
   mattress: r.mattress,
   notes: r.notes,
+  price: r.price,
+  paid: r.paid,
+  amountPaid: r.amount_paid,
+  paidAt: r.paid_at ?? '',
+  paidBy: r.paid_by,
   createdBy: r.created_by,
   updatedBy: r.updated_by,
   createdAt: r.created_at.toISOString(),

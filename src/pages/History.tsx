@@ -1,18 +1,19 @@
 import { useState } from 'react';
-import { History as HistoryIcon, Pencil, Trash2 } from 'lucide-react';
+import { History as HistoryIcon, IndianRupee, Pencil, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
-import { AGES, BOOKING_STATUSES, GENDERS } from '../../shared/rules';
+import { AGES, amountDue, BOOKING_STATUSES, GENDERS, rupees } from '../../shared/rules';
 import type { Booking, Page, RoomWithCounts } from '../../shared/types';
 import { RoomPicker, useForceable } from '../components/bookings';
 import { DateField, Filter, Filters, SearchBox, SelectField } from '../components/fields';
+import { payBody, PayChip, PayDialog, PaymentFields, payLine } from '../components/payments';
 import { toast } from '../components/toast';
 import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { useCan } from '../lib/session';
 
-const NONE = { name: '', room: '', city: '', status: '', bookingType: '', gender: '', from: '', to: '' };
+const NONE = { name: '', room: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
 
 export default function History() {
   const [filters, setFilters] = useState(NONE);
@@ -20,6 +21,9 @@ export default function History() {
   const slow = useDebounced(filters);
   const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`);
   const canEdit = useCan(ROUTES['PUT /api/bookings/:id']);
+  const canTake = useCan(ROUTES['POST /api/bookings/:id/payment']);
+  const act = canEdit || canTake;
+  const [paying, setPaying] = useState<Booking | null>(null);
   const [editing, setEditing] = useState<Booking | null>(null);
   const [deleting, setDeleting] = useState<Booking | null>(null);
   const set = (patch: Partial<typeof NONE>) => { setFilters(f => ({ ...f, ...patch })); setPage(1); };
@@ -39,13 +43,14 @@ export default function History() {
         <Filter label="Status" all="Any status" value={filters.status} options={BOOKING_STATUSES} onChange={status => set({ status })} />
         <Filter label="Kind" all="Any kind" value={filters.bookingType} options={[{ value: 'Walk-In', label: 'Walk-ins' }, { value: 'Reservation', label: 'Reservations' }]} onChange={bookingType => set({ bookingType })} />
         <Filter label="Gender" all="Any gender" value={filters.gender} options={GENDERS} onChange={gender => set({ gender })} />
+        <Filter label="Payment" all="Any payment" value={filters.payment} options={[{ value: 'paid', label: 'Paid' }, { value: 'due', label: 'Not paid' }]} onChange={payment => set({ payment })} />
       </Filters>
       <Loaded state={state}>{({ data, pages, total }) => (
         <div className="card overflow-hidden">
           {data.length ? (
             <Scroll label="Bookings">
               <table className="table table-cards">
-                <thead><tr><th>Guest</th><th>Room</th><th>City</th><th>Stay</th><th>Status</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+                <thead><tr><th>Guest</th><th>Room</th><th>City</th><th>Stay</th><th>Status</th><th>Payment</th>{act && <th><span className="sr-only">Actions</span></th>}</tr></thead>
                 <tbody>
                   {data.map(b => (
                     <tr key={b.id}>
@@ -57,10 +62,12 @@ export default function History() {
                         {(b.checkOut || b.status === 'Checked In') && <div className="text-[13px] text-muted">{b.checkOut ? `to ${showDate(b.checkOut)}` : 'still here'}</div>}
                       </div></td>
                       <td data-label="Status"><BookingChip status={b.status} /></td>
-                      {canEdit && (
+                      <td data-label="Payment">{b.price || b.paid ? <PayChip booking={b} /> : <span className="text-muted">–</span>}</td>
+                      {act && (
                         <td className="actions">
-                          <IconButton icon={Pencil} label={`Edit ${b.guestName}’s booking`} onClick={() => setEditing(b)} />
-                          <IconButton icon={Trash2} label={`Delete ${b.guestName}’s booking`} onClick={() => setDeleting(b)} />
+                          {canTake && amountDue(b) > 0 && <IconButton icon={IndianRupee} label={`Take payment from ${b.guestName}`} onClick={() => setPaying(b)} />}
+                          {canEdit && <IconButton icon={Pencil} label={`Edit ${b.guestName}’s booking`} onClick={() => setEditing(b)} />}
+                          {canEdit && <IconButton icon={Trash2} label={`Delete ${b.guestName}’s booking`} onClick={() => setDeleting(b)} />}
                         </td>
                       )}
                     </tr>
@@ -72,13 +79,14 @@ export default function History() {
           <Pager page={page} pages={pages} total={total} onPage={p => { setPage(p); window.scrollTo(0, 0); }} />
         </div>
       )}</Loaded>
+      {paying && <PayDialog booking={paying} onClose={() => setPaying(null)} />}
       {editing && <EditDialog booking={editing} onClose={() => setEditing(null)} />}
       {deleting && (
         <Confirm title={`Delete ${deleting.guestName}’s booking?`} action="Delete booking" look="danger" onClose={() => setDeleting(null)} onConfirm={async () => {
           await api('DELETE', `/api/bookings/${deleting.id}`);
           refresh();
           toast('The booking is deleted');
-        }}>Booking {deleting.bookingId}, room {deleting.roomNo}. It leaves History and the reports.</Confirm>
+        }}>Booking {deleting.bookingId}, room {deleting.roomNo}. It leaves History and the reports{deleting.paid && deleting.amountPaid > 0 ? `, with the ${rupees(deleting.amountPaid)} that was paid` : ''}.</Confirm>
       )}
     </>
   );
@@ -87,9 +95,13 @@ export default function History() {
 function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
   const [form, setForm] = useState(booking);
+  const [pay, setPay] = useState({ paid: booking.paid, amount: booking.paid ? String(booking.amountPaid) : '' });
+  // Another room has another price, unless this one is paid already
+  const price = booking.paid || form.roomNo === booking.roomNo ? booking.price : rooms.find(r => r.number === form.roomNo)?.price ?? 0;
+  const pays = price > 0 || booking.paid;
   const set = (patch: Partial<Booking>) => setForm(f => ({ ...f, ...patch }));
   const save = useForceable(async force => {
-    await api('PUT', `/api/bookings/${booking.id}`, { ...form, updatedAt: booking.updatedAt, force });
+    await api('PUT', `/api/bookings/${booking.id}`, { ...form, ...(pays ? payBody(pay) : {}), updatedAt: booking.updatedAt, force });
     refresh();
     toast('The booking is updated');
     onClose();
@@ -113,9 +125,11 @@ function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => voi
         {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}
         {form.status === 'Checked Out' && <>{day('Checked in', 'checkIn')}{day('Checked out', 'checkOut', form.checkIn)}</>}
         {(form.status === 'Reserved' || form.status === 'Cancelled') && <>{day('Arrives on', 'estCheckIn')}{day('Leaves on', 'estCheckOut', form.estCheckIn)}</>}
+        {pays && <PaymentFields price={price} value={pay} onChange={setPay} />}
         <Bedding value={form} onChange={extras => set(extras)} />
         <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
+      {payLine(booking) && <p className="mt-4 text-[14px] text-muted">Paid {payLine(booking)}</p>}
       <p className="mt-4 text-[14px] text-muted">Added by {booking.createdBy || 'unknown'}{booking.updatedBy && booking.updatedBy !== booking.createdBy ? `, last changed by ${booking.updatedBy}` : ''}</p>
       {save.question}
     </Dialog>

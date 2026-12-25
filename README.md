@@ -10,6 +10,12 @@ Everything belongs to one event: rooms, guests, bookings, services, staff, histo
 - **Editors and Viewers** see only the events an Owner ticked for them on the **Users** page, with a role and pages of their own in each. With the **Events** page they can also see a list of their own events.
 - Anyone with two or more events gets a button to change event at the top of every page.
 
+## Prices and payments
+
+A room is free until **Charge for this room** is on and has a price per guest, which each guest pays once for their stay. Check-in, reservations and check-out then ask whether the money is received, and how much it really was: less than the price counts as a discount. Guests who haven't paid show on Today, Occupancy, Bookings and History, where the payment can be taken later. Reports adds up what was received, the discounts and what is still to come.
+
+A booking keeps the price it was made at. When a room's price changes, only guests who are in it and haven't paid follow.
+
 ## Two ways to run it
 
 | | Test version | Real version |

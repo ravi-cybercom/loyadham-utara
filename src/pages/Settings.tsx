@@ -76,7 +76,7 @@ function ListEditor({ name, title, note, one, items }: { name: string; title: st
 }
 
 const WORDS: Record<string, string> = {
-  reserve: 'made a reservation', check_in: 'checked in', check_out: 'checked out', cancel: 'cancelled a reservation',
+  reserve: 'made a reservation', check_in: 'checked in', check_out: 'checked out', cancel: 'cancelled a reservation', take_payment: 'took a payment from',
   update_booking: 'edited a booking', delete_booking: 'deleted a booking', create_room: 'added room', update_room: 'edited room', delete_room: 'deleted room',
   create_ticket: 'added a ticket for', update_ticket: 'edited a ticket for', delete_ticket: 'deleted a ticket for',
   create_staff: 'added staff', update_staff: 'edited staff', delete_staff: 'removed staff',

@@ -152,6 +152,8 @@
   .day:disabled { opacity: .35; }
   @media (hover: hover) { .day:hover:not(:disabled, [aria-pressed="true"]) { background: var(--sunken); } }
 
+  .money { appearance: textfield; }
+  .money::-webkit-inner-spin-button, .money::-webkit-outer-spin-button { appearance: none; margin: 0; }
   textarea.input { resize: vertical; min-height: 84px; }
 
   .event-button {

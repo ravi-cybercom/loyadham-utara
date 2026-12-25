@@ -6,6 +6,7 @@ import {
 import type { Account, EventDetails, EventInfo, Me, MyEvent, User } from '../shared/types.js';
 import { audit, getPool, tx, type Db, type Row } from './db.js';
 import { hashPassword } from './auth.js';
+import { OWES } from './bookings.js';
 
 type Body = Record<string, unknown>;
 
@@ -49,9 +50,12 @@ export async function list(user: User): Promise<EventDetails[]> {
       (SELECT COUNT(*) FROM rooms r WHERE r.event_id = e.id)::int AS rooms,
       (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL)::int AS bookings,
       (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL AND b.status = 'Checked In')::int AS staying,
-      (SELECT COUNT(*) FROM event_users m JOIN users u ON u.id = m.user_id WHERE m.event_id = e.id AND u.role <> 'Owner')::int AS people
+      (SELECT COUNT(*) FROM event_users m JOIN users u ON u.id = m.user_id WHERE m.event_id = e.id AND u.role <> 'Owner')::int AS people,
+      (SELECT COALESCE(SUM(b.amount_paid), 0) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL)::int AS collected,
+      (SELECT COALESCE(SUM(b.price), 0) FROM bookings b WHERE b.event_id = e.id AND b.deleted_at IS NULL AND ${OWES})::int AS due
     FROM events e WHERE e.id = ANY($1)`, [mine.map(e => e.id)]);
-  return sortEvents(rows.map(r => ({ ...toEvent(r), rooms: r.rooms, bookings: r.bookings, staying: r.staying, people: r.people })));
+  return sortEvents(rows.map(r => ({ ...toEvent(r), rooms: r.rooms, bookings: r.bookings, staying: r.staying, people: r.people,
+    ...(user.role === 'Owner' ? { collected: r.collected, due: r.due } : { collected: 0, due: 0 }) })));
 }
 
 export async function create(user: User, body: Body): Promise<EventInfo> {

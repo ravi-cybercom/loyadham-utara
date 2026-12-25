@@ -43,7 +43,7 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   expect(list).toEqual([expect.objectContaining({ name: 'Test event', place: 'Loyadham', startDate: '2026-01-10', rooms: 2, bookings: 1, staying: 1, people: 1 })]);
   const { id } = list[0];
   expect((await events.settings(id)).roomTypes).toEqual(['Tent']);
-  expect((await bookings.active(id))[0].guestName).toBe('Asha');
+  expect((await bookings.active(id))[0]).toMatchObject({ guestName: 'Asha', price: 0, paid: false, amountPaid: 0, paidAt: '' });
   const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
   expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);
   for (const table of ['staff', 'maintenance_tickets', 'audit_logs']) {

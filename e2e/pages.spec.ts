@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { open, signInAs, watch } from './helpers';
 
 const PAGES: [path: string, heading: string | RegExp][] = [
-  ['/', /Jay Swaminarayan/], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
+  ['/', 'Today'], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
   ['/services', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
   ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'], ['/events', 'Events'],
 ];
@@ -91,6 +91,9 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await page.getByRole('button', { name: /^Check in / }).nth(1).click();
   await shot('check-in');
   await close();
+  await page.getByRole('button', { name: /^Take payment from / }).first().click();
+  await shot('payment');
+  await close();
   await open(page, '/services', 'Services');
   await page.getByRole('button', { name: 'New ticket' }).click();
   await shot('ticket');
@@ -107,6 +110,7 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await close();
   await open(page, '/rooms', 'Rooms');
   await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByRole('dialog').getByText('Charge for this room').click();
   await shot('add-room');
   await close();
   await open(page, '/staff', 'Staff');

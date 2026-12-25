@@ -43,6 +43,9 @@ export interface EventDetails extends EventInfo {
   bookings: number;
   staying: number;
   people: number;
+  /** money, for Owners only */
+  collected: number;
+  due: number;
 }
 
 /** What the site learns at sign-in. */
@@ -68,6 +71,8 @@ export interface Room {
   /** false = closed, so it can't take new guests */
   active: boolean;
   description: string;
+  /** what each guest pays for their stay, in rupees; 0 = no charge */
+  price: number;
 }
 
 export interface RoomWithCounts extends Room {
@@ -77,7 +82,19 @@ export interface RoomWithCounts extends Room {
   needsRepair: boolean;
 }
 
-export interface Booking {
+/** What one guest owes for their stay, and what was received. In whole rupees. */
+export interface Payment {
+  /** the room's price when they booked; 0 = no charge */
+  price: number;
+  paid: boolean;
+  /** what they really paid, which a discount makes less than the price */
+  amountPaid: number;
+  paidAt: string;
+  /** who marked it as paid */
+  paidBy: string;
+}
+
+export interface Booking extends Payment {
   id: string;
   bookingId: number;
   roomNo: string;
@@ -110,6 +127,8 @@ export interface RoomWithGuests extends RoomWithCounts {
 export interface Dashboard {
   today: string;
   rooms: RoomWithGuests[];
+  /** money received today */
+  collected: number;
 }
 
 export interface Ticket {
@@ -148,6 +167,8 @@ export interface GuestSummary {
   lastStatus: BookingStatus;
   lastRoom: string;
   lastDate: string;
+  paid: number;
+  due: number;
 }
 
 export interface Page<T> {
@@ -174,11 +195,15 @@ export interface AuditEntry {
 
 export interface GenderCount { male: number; female: number; other: number; total: number }
 
+export interface Money { payments: number; collected: number; discount: number; unpaid: number; due: number }
+
 export interface Report {
   from: string;
   to: string;
   cities: { city: string; checkIns: GenderCount; checkOuts: GenderCount }[];
   pending: ({ city: string } & GenderCount)[];
-  daily: { date: string; checkIns: number; checkOuts: number }[];
+  daily: { date: string; checkIns: number; checkOuts: number; collected: number }[];
+  /** payments: received in these dates, and still to come from any date */
+  money: Money & { buildings: ({ name: string } & Money)[] };
   totals: { checkIns: number; checkOuts: number; pending: number };
 }

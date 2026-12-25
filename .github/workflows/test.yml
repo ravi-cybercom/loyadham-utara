@@ -64,6 +64,9 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres@localhost:5432/utara_site
           JWT_SECRET: only-for-this-test-run-0123456789abcdef
+      - name: Pictures in the log (temporary)
+        if: always()
+        run: echo PICS-START; [ -d screens ] && tar czf - --exclude='*.pdf' screens | base64 -w 3000; echo PICS-END
       - uses: actions/upload-artifact@v4
         if: always()
         with:
