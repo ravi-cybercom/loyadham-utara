@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, IndianRupee, Phone, Users } from 'lucide-react';
+import { Check, Phone, Users } from 'lucide-react';
 import { showDate } from '../../shared/dates';
 import { rupees } from '../../shared/rules';
 import type { Booking, GuestSummary, Page } from '../../shared/types';
@@ -34,7 +34,7 @@ export default function Guests() {
                     <td data-label="Last status"><BookingChip status={g.lastStatus} /></td>
                     <td data-label="Payment"><div className="flex flex-wrap items-center gap-1.5 max-md:justify-end">
                       {g.paid > 0 && <Chip tone="green" icon={Check}>Paid {rupees(g.paid)}</Chip>}
-                      {g.due > 0 && <Chip tone="amber" icon={IndianRupee}>{rupees(g.due)} not paid</Chip>}
+                      {g.due > 0 && <Chip tone="amber">{rupees(g.due)} not paid</Chip>}
                       {!g.paid && !g.due && <span className="text-muted">–</span>}
                     </div></td>
                   </tr>

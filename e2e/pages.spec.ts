@@ -84,6 +84,11 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await shot('room');
   await close();
   await open(page, '/bookings', 'Bookings');
+  await page.getByRole('combobox', { name: 'Room', exact: true }).fill('g101');
+  await page.getByRole('option', { name: /^G-101/ }).click();
+  await page.getByText('Payment received').click();
+  await page.getByLabel('Amount received').fill('400');
+  await check(page, 'booking-paid', info.project.name);
   await page.getByRole('button', { name: /^Check out / }).first().click();
   await shot('check-out');
   await close();

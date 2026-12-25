@@ -1,6 +1,6 @@
 // Prices and payments, wherever a guest or a room is shown.
 import { useState } from 'react';
-import { Check, IndianRupee } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { showDate } from '../../shared/dates';
 import { amountDue, discountOf, rupees } from '../../shared/rules';
 import type { Booking } from '../../shared/types';
@@ -13,7 +13,7 @@ import { Button, Chip, Dialog, Field, Notice, Switch, useAction } from './ui';
 export function PayChip({ booking: b }: { booking: Booking }) {
   if (b.paid) return <Chip tone="green" icon={Check}>Paid {rupees(b.amountPaid)}</Chip>;
   const due = amountDue(b);
-  return due ? <Chip tone="amber" icon={IndianRupee}>{rupees(due)} not paid</Chip> : null;
+  return due ? <Chip tone="amber">{rupees(due)} not paid</Chip> : null;
 }
 
 /** The discount, and who took the money and when */

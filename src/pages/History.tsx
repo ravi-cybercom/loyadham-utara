@@ -54,7 +54,7 @@ export default function History() {
                 <tbody>
                   {data.map(b => (
                     <tr key={b.id}>
-                      <td className="lead"><div><div className="font-semibold">{b.guestName}</div><div className="text-[13px] font-normal text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></td>
+                      <td className="lead"><div><div className="font-semibold">{b.guestName}</div><div className="text-[13px] font-normal whitespace-nowrap text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></td>
                       <td data-label="Room" className="whitespace-nowrap">{b.roomNo}</td>
                       <td data-label="City"><div>{b.city || '–'}<div className="text-[13px] whitespace-nowrap text-muted">{b.contact}</div></div></td>
                       <td data-label="Stay" className="whitespace-nowrap"><div>
