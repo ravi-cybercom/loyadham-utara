@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
-import { BedDouble, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
+import { BedDouble, Copy, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { rupees } from '../../shared/rules';
 import type { RoomWithCounts, Settings } from '../../shared/types';
 import { bedsText } from '../components/bookings';
+import { ExportButton, ImportDialog } from '../components/excel';
 import { MoneyField } from '../components/payments';
 import { Filter, SearchBox, SelectField, SuggestField } from '../components/fields';
 import { toast } from '../components/toast';
 import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
+import { roomSheet } from '../lib/excel';
 import { useCan, useEvent, useSession } from '../lib/session';
 
 const unique = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -20,8 +22,10 @@ export default function Rooms() {
   const [q, setQ] = useState('');
   const [dorm, setDorm] = useState('');
   const [type, setType] = useState('');
+  const [importing, setImporting] = useState(false);
   const [copying, setCopying] = useState(false);
-  const canCopy = useCan(ROUTES['POST /api/events/:id/copy']) && useSession(s => s.events.length > 1);
+  const several = useSession(s => s.events.length > 1);
+  const canCopy = useCan(ROUTES['POST /api/events/:id/copy']) && several;
   const [editing, setEditing] = useState<RoomWithCounts | 'new' | null>(null);
   const [deleting, setDeleting] = useState<RoomWithCounts | null>(null);
   const rooms = useMemo(() => state.data ?? [], [state.data]);
@@ -32,6 +36,8 @@ export default function Rooms() {
   return (
     <>
       <PageHead title="Rooms" note={state.data && `${rooms.length} room${rooms.length === 1 ? '' : 's'}, ${rooms.reduce((n, r) => n + r.capacity, 0)} beds`}>
+        {rooms.length > 0 && <ExportButton name="rooms" sheets={() => [roomSheet(shown)]} />}
+        {canEdit && <Button icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
         {canEdit && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add room</Button>}
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
@@ -72,6 +78,7 @@ export default function Rooms() {
         </div>
       )}</Loaded>
       {editing && <RoomDialog room={editing === 'new' ? undefined : editing} dorms={dorms} onClose={() => setEditing(null)} />}
+      {importing && <ImportDialog kind="rooms" onClose={() => setImporting(false)} />}
       {copying && <CopyDialog onClose={() => setCopying(false)} />}
       {deleting && (
         <Confirm title={`Delete room ${deleting.number}?`} action="Delete room" look="danger" onClose={() => setDeleting(null)} onConfirm={async () => {

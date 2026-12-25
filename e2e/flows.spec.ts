@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readSheet } from 'read-excel-file/node';
+import writeExcel from 'write-excel-file/node';
 import { choose, open, showFilters, signInAs, watch } from './helpers';
 
 let problems: string[];
@@ -22,7 +24,8 @@ test('checks a guest in, warns when the room is full, and checks them out', asyn
   await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
   await expect(dialog(page)).toContainText('is full');
   await dialog(page).getByRole('button', { name: 'Add anyway' }).click();
-  await expect(page.getByText(/is checked in to G-102, booking \d{5}/)).toBeVisible();
+  await expect(page.getByText(/is checked in to G-102/)).toBeVisible();
+  await expect(page.getByText(/^Booking \d{5}, room G-102/)).toBeVisible();
   // Room and city stay for the next person; the name is empty again
   await expect(page.getByLabel('Guest’s name')).toHaveValue('');
   await expect(page.getByLabel('City', { exact: true })).toHaveValue('Surat');
@@ -32,7 +35,7 @@ test('checks a guest in, warns when the room is full, and checks them out', asyn
   await page.getByRole('searchbox', { name: 'Find a room or guest' }).fill('ટેસ્ટ');
   await page.getByRole('button', { name: /^G-102/ }).click();
   await dialog(page).getByRole('button', { name: 'Check out રમેશભાઈ ટેસ્ટ' }).click();
-  await expect(dialog(page)).toContainText('1 pillow');
+  await expect(dialog(page)).toContainText('They were given 1 pillow');
   await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
   await expect(page.getByText('રમેશભાઈ ટેસ્ટ is checked out')).toBeVisible();
 });
@@ -180,7 +183,7 @@ test('charges for a room, with a discount, from check-in to the report', async (
   await expect(payment.getByText('₹300 discount on ₹1,500')).toBeVisible();
   await page.getByLabel('Guest’s name').fill('Discount Guest');
   await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
-  await expect(page.getByText(/Discount Guest is checked in to Q-1, booking \d+, ₹1,200 paid/)).toBeVisible();
+  await expect(page.getByText(/^Booking \d+, room Q-1, ₹1,200 paid/)).toBeVisible();
   // The next guest hasn't paid until someone says so
   await expect(payment.getByRole('switch')).not.toBeChecked();
   await page.getByLabel('Guest’s name').fill('Owing Guest');
@@ -203,6 +206,170 @@ test('charges for a room, with a discount, from check-in to the report', async (
   const row = page.getByRole('region', { name: 'Payments by building' }).getByRole('row', { name: /^Other rooms/ });
   await expect(row).toContainText('₹2,700');
   await expect(row).toContainText('₹300');
+});
+
+test('checks a family in together, takes one UPI payment, and follows their bedding', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/settings', 'Settings');
+  await page.getByLabel('UPI ID', { exact: true }).fill('testaccount@examplebank');
+  await page.getByLabel('Name on the account').fill('Test Trust');
+  await page.getByRole('button', { name: 'Save UPI ID' }).click();
+  await expect(page.getByRole('img', { name: 'Test QR code for ₹1' })).toBeVisible();
+
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await dialog(page).getByLabel('Room number').fill('Fam-1');
+  await dialog(page).getByText('Charge for this room').click();
+  await dialog(page).getByLabel('Price per guest').fill('500');
+  await dialog(page).getByRole('button', { name: 'Save room' }).click();
+  await expect(page.getByRole('row', { name: /Fam-1/ })).toBeVisible();
+
+  await open(page, '/bookings', 'Bookings');
+  await pickRoom(page, 'fam1', 'Fam-1');
+  await page.getByLabel('Guest’s name').fill('Mehul Shah');
+  for (const [n, name] of [[2, 'Nita Shah'], [3, 'Om Shah']] as const) {
+    await page.getByRole('button', { name: 'Add a family member' }).click();
+    await page.getByLabel(`Name of guest ${n}`).fill(name);
+  }
+  await choose(page.getByRole('group', { name: 'Family member 3' }), 'Age group', 'Child');
+  await page.getByLabel('Phone').fill('98765 43210');
+  await page.getByRole('button', { name: 'One pillow more' }).click();
+  await page.getByRole('button', { name: 'One pillow more' }).click();
+  await expect(page.getByText(/^Left to give: /)).toBeVisible();
+  const payment = page.getByRole('group', { name: 'Payment' });
+  await payment.getByText('Payment received').click();
+  await expect(payment.getByLabel('Amount received')).toHaveValue('1500');
+  await payment.getByRole('button', { name: 'UPI' }).click();
+  await expect(payment.getByRole('img', { name: 'UPI QR code for ₹1,500' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check in 3 guests' }).click();
+  await expect(page.getByText('Mehul Shah and 2 more are checked in to Fam-1')).toBeVisible();
+
+  // One receipt for all of them, with everything already written
+  const receipt = new URL((await page.getByRole('link', { name: 'Send receipt' }).getAttribute('href'))!);
+  expect(receipt.pathname).toBe('/919876543210');
+  const words = receipt.searchParams.get('text')!;
+  for (const part of ['Test event', 'Mehul Shah, Nita Shah, Om Shah', 'Fam-1', '₹1,500 (UPI)']) expect(words).toContain(part);
+  expect(words).not.toContain('Still to pay');
+
+  await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Fam-1');
+  await expect(page.getByText('Family of 3')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Check out Mehul Shah' }).click();
+  await expect(dialog(page)).toContainText('With Nita Shah, Om Shah');
+  await dialog(page).getByText('All bedding is back').click();
+  await dialog(page).getByRole('button', { name: 'One pillow less' }).click();
+  await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
+  await expect(page.getByText('Mehul Shah and 2 others are checked out')).toBeVisible();
+  await expect(page.getByText('Family of 3')).toHaveCount(0);
+
+  await open(page, '/services?tab=bedding', 'Services');
+  const owes = page.getByRole('listitem').filter({ hasText: 'Mehul Shah' });
+  await expect(owes).toContainText('1 pillow');
+  await owes.getByRole('button', { name: 'Mehul Shah gave the bedding back' }).click();
+  await expect(owes).toHaveCount(0);
+  await page.getByRole('button', { name: 'Set how many you have' }).click();
+  await dialog(page).getByLabel('Blankets').fill('500');
+  await dialog(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('region', { name: 'Blankets' })).toContainText('left of 500');
+});
+
+test('copies the rooms into a new event', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await dialog(page).getByLabel('Event name').fill('Mahotsav again');
+  await dialog(page).getByLabel('Place').fill('Loyadham');
+  await dialog(page).getByLabel('First day', { exact: true }).fill('10/02/2027');
+  await dialog(page).getByLabel('Last day', { exact: true }).fill('14/02/2027');
+  await choose(dialog(page), 'Rooms', 'Copy from Test event');
+  await dialog(page).getByText('Copy the staff too').click();
+  await dialog(page).getByRole('button', { name: 'Add event' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^G-101/ })).toContainText('₹');
+  await open(page, '/staff', 'Staff');
+  await expect(page.getByText('Ketan Bhatt')).toBeVisible();
+  await open(page, '/history', 'History');
+  await expect(page.getByText('No bookings yet')).toBeVisible();
+});
+
+test('takes rooms and guests from Excel, and gives lists back', async ({ page }) => {
+  const xlsx = (name: string, rows: (string | number | Date)[][]) => writeExcel(rows.map(r => r.map(value => (value instanceof Date ? { value, type: Date, format: 'dd/mm/yyyy' } : { value })))).toBuffer()
+    .then(buffer => ({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer }));
+  await signInAs(page, 'Test Owner');
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Import' }).click();
+  const example = page.waitForEvent('download');
+  await dialog(page).getByRole('button', { name: 'Get the example file' }).click();
+  expect((await readSheet(await (await example).path()))[0]).toContain('Room number');
+  const file = dialog(page).locator('input[type=file]');
+  await file.setInputFiles(await xlsx('rooms.xlsx', [['Room no', 'BEDS', 'Building', 'Price'], ['XL-1', 3, 'Excel Bhavan', 250], ['XL-2', 'three', 'Excel Bhavan', 0]]));
+  await dialog(page).getByRole('button', { name: 'Add 2 rooms' }).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('Row 3: Beds must be a whole number');
+  await file.setInputFiles(await xlsx('rooms.xlsx', [['Room no', 'BEDS', 'Building', 'Price'], ['XL-1', 3, 'Excel Bhavan', 250], ['XL-2', 1, 'Excel Bhavan', 0]]));
+  await dialog(page).getByRole('button', { name: 'Add 2 rooms' }).click();
+  await expect(page.getByText('2 rooms added')).toBeVisible();
+  await expect(page.getByRole('row', { name: /XL-1/ })).toContainText('₹250');
+
+  await open(page, '/bookings', 'Bookings');
+  await page.getByRole('button', { name: 'Import' }).click();
+  const soon = new Date(`${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}T00:00:00Z`);
+  await dialog(page).locator('input[type=file]').setInputFiles(await xlsx('guests.xlsx', [['Room', 'Name', 'Gender', 'Phone', 'Arrives on', 'Family'],
+    ['XL-1', 'Excel Asha', 'f', 9876543210, soon, 'Shah'], ['XL-1', 'Excel Bharat', 'M', '', soon, 'Shah']]));
+  await dialog(page).getByRole('button', { name: 'Add 2 guests' }).click();
+  await expect(page.getByText('2 guests added')).toBeVisible();
+  await open(page, '/bookings?tab=reservations', 'Bookings');
+  await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Excel Asha');
+  await expect(page.getByText('Family of 2')).toBeVisible();
+
+  await open(page, '/history', 'History');
+  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Excel');
+  await expect(page.getByText('2 bookings found')).toBeVisible();
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Excel', exact: true }).click();
+  const [head, ...rows] = await readSheet(await (await saved).path());
+  expect(rows.map(row => row[head.indexOf('Guest name')])).toEqual(expect.arrayContaining(['Excel Asha', 'Excel Bharat']));
+  expect(rows).toHaveLength(2);
+  for (const [path, heading] of [['/rooms', 'Rooms'], ['/guests', 'Guests'], ['/staff', 'Staff'], ['/reports', 'Reports'], ['/room-details', 'Room details']] as const) {
+    await open(page, path, heading);
+    const list = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Excel', exact: true }).click();
+    expect((await readSheet(await (await list).path())).length, path).toBeGreaterThan(3);
+  }
+});
+
+test('takes a room request from the public page and approves it', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/bookings?tab=requests', 'Bookings');
+  await expect(page.getByText('No requests yet')).toBeVisible();
+  await page.getByText('Let guests ask for a room online').click();
+  const link = await page.getByRole('link', { name: 'See the page' }).getAttribute('href');
+
+  // Signed out, as a guest would be
+  await page.evaluate(() => localStorage.removeItem('utara-session'));
+  await page.goto('about:blank');
+  await page.goto(link!);
+  await expect(page.getByRole('heading', { name: 'Ask for a room' })).toBeVisible();
+  await page.getByLabel('Your name').fill('Public Guest');
+  await page.getByRole('button', { name: 'Add a family member' }).click();
+  await page.getByLabel('Name of guest 2').fill('Public Child');
+  await page.getByLabel('Phone').fill('99999 88888');
+  await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
+  await page.getByRole('button', { name: 'Today' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Your request is sent')).toBeVisible();
+
+  await signInAs(page, 'Test Front Desk');
+  await open(page, '/', 'Today');
+  await page.getByRole('link', { name: '1 new room request is waiting' }).click();
+  await page.getByRole('button', { name: 'Approve Public Guest’s request' }).click();
+  await pickRoom(page, 's201', 'S-201');
+  await dialog(page).getByRole('button', { name: 'Reserve 2 beds' }).click();
+  await expect(page.getByText('Public Guest has a bed in S-201')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Send receipt' })).toBeVisible();
+  await page.getByRole('button', { name: /^Reservations/ }).click();
+  await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Public');
+  await expect(page.getByText('Family of 2')).toHaveCount(2);
+
+  await expect(page.getByText('Let guests ask for a room online')).toHaveCount(0);
 });
 
 async function changeEvent(page: Page, name: string) {

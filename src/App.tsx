@@ -24,6 +24,7 @@ const pages: Record<string, ComponentType> = {
   '/events': lazy(() => import('./pages/Events')),
   '/settings': lazy(() => import('./pages/Settings')),
 };
+const Request = lazy(() => import('./pages/Request'));
 const ChangePassword = lazy(() => import('./pages/ChangePassword'));
 
 function SignedIn({ children }: { children: ReactNode }) {
@@ -63,6 +64,7 @@ export default function App() {
     <HashRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/request/:token" element={<Suspense><Request /></Suspense>} />
         <Route path="/change-password" element={<SignedIn><Suspense><ChangePassword /></Suspense></SignedIn>} />
         <Route element={<SignedIn><Layout /></SignedIn>}>
           {NAV.map(({ to }) => <Route key={to} path={to} element={<Page path={to} />} />)}

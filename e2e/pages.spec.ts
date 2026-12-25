@@ -4,7 +4,7 @@ import { open, signInAs, watch } from './helpers';
 
 const PAGES: [path: string, heading: string | RegExp][] = [
   ['/', 'Today'], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
-  ['/services', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
+  ['/bookings?tab=requests', 'Bookings'], ['/services', 'Services'], ['/services?tab=bedding', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
   ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'], ['/events', 'Events'],
 ];
 
@@ -45,6 +45,7 @@ for (const theme of ['light', 'dark'] as const) {
 }
 
 test('dialogs fit the screen and pass the same checks', async ({ page }, info) => {
+  test.setTimeout(120_000);
   const problems = watch(page);
   const shot = async (name: string) => {
     const dialog = page.getByRole('dialog').last();
@@ -78,6 +79,37 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
     await expect(what).toHaveCount(0);
   };
   await signInAs(page, 'Test Owner');
+  await open(page, '/settings', 'Settings');
+  await page.getByLabel('UPI ID', { exact: true }).fill('testaccount@examplebank');
+  await page.getByRole('button', { name: 'Save UPI ID' }).click();
+  await expect(page.getByRole('img', { name: 'Test QR code for ₹1' })).toBeVisible();
+  await check(page, 'settings-upi', info.project.name);
+
+  // The public page with a request on it, and what the desk sees
+  await open(page, '/bookings?tab=requests', 'Bookings');
+  await page.getByText('Let guests ask for a room online').click();
+  const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
+  await page.goto(link);
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  await check(page, 'public-page', info.project.name);
+  await page.getByLabel('Your name').fill('Asha Patel');
+  await page.getByLabel('Phone').fill('98765 43210');
+  await page.getByLabel('City', { exact: true }).fill('Surat');
+  await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
+  await page.getByRole('button', { name: 'Today' }).click();
+  await page.getByLabel(/^Anything we should know/).fill('Ground floor if you can');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Your request is sent')).toBeVisible();
+  await check(page, 'public-page-sent', info.project.name);
+  await open(page, '/bookings?tab=requests', 'Bookings');
+  await check(page, 'requests', info.project.name);
+  await page.getByRole('button', { name: /^Approve / }).click();
+  await shot('approve');
+  await close();
+  await open(page, '/services?tab=bedding', 'Services');
+  await page.getByRole('button', { name: 'Set how many you have' }).click();
+  await shot('bedding-count');
+  await close();
 
   await open(page, '/occupancy', 'Occupancy');
   await page.getByRole('button', { name: /^A-101/ }).click();
@@ -88,7 +120,12 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await page.getByRole('option', { name: /^G-101/ }).click();
   await page.getByText('Payment received').click();
   await page.getByLabel('Amount received').fill('400');
+  await page.getByRole('button', { name: 'Add a family member' }).click();
+  await page.getByRole('group', { name: 'Payment' }).getByRole('button', { name: 'UPI' }).click();
   await check(page, 'booking-paid', info.project.name);
+  await page.getByRole('button', { name: 'Import' }).click();
+  await shot('import');
+  await close();
   await page.getByRole('button', { name: /^Check out / }).first().click();
   await shot('check-out');
   await close();

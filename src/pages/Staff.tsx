@@ -4,10 +4,12 @@ import { today } from '../../shared/dates';
 import { DEPARTMENTS } from '../../shared/rules';
 import type { StaffMember } from '../../shared/types';
 import { DateField, Filter, SearchBox, SelectField } from '../components/fields';
+import { ExportButton } from '../components/excel';
 import { toast } from '../components/toast';
 import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
+import { staffSheet } from '../lib/excel';
 
 const TONE = { Active: 'green', 'On Leave': 'amber', 'Off Duty': 'grey' } as const;
 
@@ -21,6 +23,7 @@ export default function Staff() {
   return (
     <>
       <PageHead title="Staff" note="Who to call. Sign-ins for this site are on the Users page.">
+        {!!state.data?.length && <ExportButton name="staff" sheets={() => [staffSheet(state.data!)]} />}
         <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add person</Button>
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">

@@ -3,10 +3,12 @@ import { BarChart3, Printer } from 'lucide-react';
 import { addDays, showDate, showDay, today } from '../../shared/dates';
 import { rupees } from '../../shared/rules';
 import type { GenderCount, Money, Report, RoomWithCounts } from '../../shared/types';
+import { ExportButton } from '../components/excel';
 import PrintHead from '../components/PrintHead';
 import { DateField, Filter } from '../components/fields';
 import { Button, Empty, IconButton, Loaded, PageHead, Scroll, Stat, TextField } from '../components/ui';
 import { query, useApi, useDebounced } from '../lib/data';
+import { reportSheets } from '../lib/excel';
 import { print } from '../lib/print';
 import { useEvent } from '../lib/session';
 
@@ -25,6 +27,7 @@ export default function Reports() {
   return (
     <>
       <PageHead title="Reports" note="Arrivals, departures and payments between two dates">
+        {state.data && <ExportButton name="report" sheets={() => reportSheets(state.data!)} />}
         <Button icon={Printer} onClick={() => print()}>Print all</Button>
       </PageHead>
       <PrintHead title="Arrivals, departures and payments" note={range} />

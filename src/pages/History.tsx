@@ -5,12 +5,14 @@ import { showDate } from '../../shared/dates';
 import { AGES, amountDue, BOOKING_STATUSES, GENDERS, rupees } from '../../shared/rules';
 import type { Booking, Page, RoomWithCounts } from '../../shared/types';
 import { RoomPicker, useForceable, WhatsAppLink } from '../components/bookings';
+import { ExportButton } from '../components/excel';
 import { DateField, Filter, Filters, SearchBox, SelectField } from '../components/fields';
 import { payBody, PayChip, PayDialog, PaymentFields, payLine, payNote } from '../components/payments';
 import { toast } from '../components/toast';
 import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
+import { allPages, bookingSheet } from '../lib/excel';
 import { useCan } from '../lib/session';
 import { familyOf } from '../lib/whatsapp';
 
@@ -34,7 +36,9 @@ export default function History() {
 
   return (
     <>
-      <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`} />
+      <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`}>
+        {!!state.data?.total && <ExportButton name="bookings" sheets={async () => [bookingSheet(await allPages(n => `/api/bookings${query({ ...filters, page: n, pageSize: 200 })}`))]} />}
+      </PageHead>
       <SearchBox label="Find by guest’s name" className="mb-3" value={filters.name} onChange={name => set({ name })} />
       <Filters count={count} onClear={() => { setFilters(f => ({ ...NONE, name: f.name })); setPage(1); }} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
         <DateField label="Arrived from" max={filters.to} value={filters.from} onChange={from => set({ from })} />

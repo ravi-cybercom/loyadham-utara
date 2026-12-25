@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Inbox, Plus } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { amountDue, dueState, rupees } from '../../shared/rules';
-import type { Booking, Dashboard } from '../../shared/types';
+import type { Booking, Dashboard, Requests } from '../../shared/types';
 import { GuestRow, MoveDialog, type Move } from '../components/bookings';
 import { Empty, Loaded, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
@@ -12,6 +12,7 @@ import { useCan } from '../lib/session';
 export default function Today() {
   const state = useApi<Dashboard>('/api/dashboard');
   const canBook = useCan(ROUTES['POST /api/bookings']);
+  const asked = useApi<Requests>(canBook ? '/api/requests' : null).data?.requests.filter(r => r.status === 'New').length ?? 0;
   const [move, setMove] = useState<Move>(null);
 
   return (
@@ -20,6 +21,13 @@ export default function Today() {
         note={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}>
         {canBook && <Link to="/bookings" className="btn btn-main"><Plus size={17} aria-hidden />New booking</Link>}
       </PageHead>
+      {asked > 0 && (
+        <Link to="/bookings?tab=requests" className="card mb-5 flex items-center gap-3 px-5 py-3.5 hover:bg-sunken">
+          <Inbox size={20} className="flex-none text-(--accent)" aria-hidden />
+          <span className="min-w-0 flex-1 font-semibold">{asked === 1 ? '1 new room request is waiting' : `${asked} new room requests are waiting`}</span>
+          <ChevronRight size={18} className="flex-none text-muted" aria-hidden />
+        </Link>
+      )}
       <Loaded state={state}>{data => <Overview data={data} act={canBook ? setMove : undefined} />}</Loaded>
       <MoveDialog move={move} onClose={() => setMove(null)} />
     </>

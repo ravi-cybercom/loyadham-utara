@@ -1,36 +1,53 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarCheck, Check, CheckCircle2, UserPlus, Users, X } from 'lucide-react';
+import { CalendarCheck, Check, CheckCircle2, FileUp, Users, X } from 'lucide-react';
 import { today } from '../../shared/dates';
-import { AGES, amountDue, dueState, GENDERS, MAX_FAMILY, rupees } from '../../shared/rules';
-import type { Booking, RoomWithCounts } from '../../shared/types';
+import { AGES, amountDue, dueState, GENDERS, rupees } from '../../shared/rules';
+import type { Booking, Requests, RoomWithCounts } from '../../shared/types';
 import { GuestRow, MoveDialog, RoomPicker, useBeddingLeft, useForceable, WhatsAppLink, type Move } from '../components/bookings';
+import { ImportDialog } from '../components/excel';
 import { DateField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, payBody, PaymentFields, payNote } from '../components/payments';
+import { People, type Member } from '../components/people';
+import RequestList, { shareOut } from '../components/requests';
 import { toast } from '../components/toast';
 import { Bedding, Button, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, Segments, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
 type Kind = 'Walk-In' | 'Reservation';
+type Tab = Kind | 'Requests';
 
 export default function Bookings() {
   const [params, setParams] = useSearchParams();
-  const kind: Kind = params.get('tab') === 'reservations' ? 'Reservation' : 'Walk-In';
+  const tab: Tab = ({ reservations: 'Reservation', requests: 'Requests' } as const)[params.get('tab') ?? ''] ?? 'Walk-In';
   const active = useApi<Booking[]>('/api/bookings/active');
   const rooms = useApi<RoomWithCounts[]>('/api/rooms');
+  const asked = useApi<Requests>('/api/requests').data?.requests.filter(r => r.status === 'New').length;
   const held = active.data?.filter(b => b.status === 'Reserved').length;
+  const [importing, setImporting] = useState(false);
+  const [approved, setApproved] = useState<Booking[]>([]);
+  const go = (t: Tab) => { setApproved([]); setParams(t === 'Walk-In' ? {} : { tab: t === 'Requests' ? 'requests' : 'reservations' }, { replace: true }); };
 
   return (
     <>
       <PageHead title="Bookings">
-        <Segments label="Kind of booking" value={kind} onChange={k => setParams(k === 'Reservation' ? { tab: 'reservations' } : {}, { replace: true })}
-          options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }]} />
+        <Segments<Tab> label="Kind of booking" value={tab} onChange={go}
+          options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }, { value: 'Requests', label: 'Requests', count: asked }]} />
+        <Button icon={FileUp} onClick={() => setImporting(true)}>Import</Button>
       </PageHead>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <Loaded state={rooms}>{list => <BookingForm key={`${kind}-${params.get('room')}`} kind={kind} rooms={list} room={params.get('room') ?? ''} />}</Loaded>
-        <Loaded state={active}>{list => <GuestList key={kind} kind={kind} bookings={list} />}</Loaded>
-      </div>
+      {tab === 'Requests' ? (
+        <div className="max-w-3xl">
+          {approved.length > 0 && <Saved guests={approved} onClose={() => setApproved([])} />}
+          <RequestList rooms={rooms.data ?? []} onSaved={setApproved} />
+        </div>
+      ) : (
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <Loaded state={rooms}>{list => <BookingForm key={`${tab}-${params.get('room')}`} kind={tab} rooms={list} room={params.get('room') ?? ''} />}</Loaded>
+          <Loaded state={active}>{list => <GuestList key={tab} kind={tab} bookings={list} />}</Loaded>
+        </div>
+      )}
+      {importing && <ImportDialog kind="guests" onClose={() => setImporting(false)} />}
     </>
   );
 }
@@ -62,8 +79,7 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
     refresh();
     toast(`${b.guestName}${people.length ? ` and ${people.length} more are` : ' is'} ${walkIn ? 'checked in to' : 'booked into'} ${b.roomNo}`);
     // The receipt needs only what the form just sent
-    const paid = price && pay.paid ? Number(pay.amount) : 0;
-    setSaved([{ ...b, amountPaid: paid }, ...people.map(p => ({ ...b, id: p.guestName, guestName: p.guestName, amountPaid: 0, paid: false, price: b.paid ? 0 : b.price }))]);
+    setSaved(shareOut(b, [b.guestName, ...people.map(p => p.guestName)], price && pay.paid ? Number(pay.amount) : 0));
     setPeople([]);
     // The next family often comes from the same place, so the room, city and dates stay
     setPay(NOT_PAID);
@@ -98,29 +114,6 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
       <Button look="main" type="submit" busy={save.busy} icon={walkIn ? Check : CalendarCheck} className="mt-5 w-full">{walkIn ? (people.length ? `Check in ${people.length + 1} guests` : 'Check in') : people.length ? `Save ${people.length + 1} reservations` : 'Save reservation'}</Button>
       {save.question}
     </form>
-  );
-}
-
-interface Member { guestName: string; gender: string; ageCategory: string }
-
-/** Everyone who came with the first guest. They share the room, city, phone and dates. */
-export function People({ people, onChange }: { people: Member[]; onChange: (p: Member[]) => void }) {
-  const set = (i: number, patch: Partial<Member>) => onChange(people.map((p, n) => (n === i ? { ...p, ...patch } : p)));
-  return (
-    <div className="col-span-full space-y-3">
-      {people.map((p, i) => (
-        <fieldset key={i} className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 rounded-[14px] border border-line p-4">
-          <legend className="sr-only">Family member {i + 2}</legend>
-          <div className="col-span-full flex items-end gap-1">
-            <div className="min-w-0 flex-1"><TextField label={`Name of guest ${i + 2}`} required maxLength={100} autoFocus={!p.guestName} value={p.guestName} onChange={e => set(i, { guestName: e.target.value })} /></div>
-            <IconButton icon={X} label={`Take guest ${i + 2} off`} onClick={() => onChange(people.filter((_, n) => n !== i))} />
-          </div>
-          <SelectField label="Gender" options={GENDERS} value={p.gender} onChange={v => set(i, { gender: v })} />
-          <SelectField label="Age group" options={AGES} value={p.ageCategory} onChange={v => set(i, { ageCategory: v })} />
-        </fieldset>
-      ))}
-      {people.length < MAX_FAMILY - 1 && <Button small icon={UserPlus} onClick={() => onChange([...people, { guestName: '', gender: 'Male', ageCategory: 'Adult' }])}>Add a family member</Button>}
-    </div>
   );
 }
 
