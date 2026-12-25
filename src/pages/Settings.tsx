@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
+import { upiLink } from '../../shared/rules';
 import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
+import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
-import { Button, Loaded, Notice, PageHead, Segments, useAction } from '../components/ui';
+import { Button, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 import { useTheme, type Theme } from '../lib/theme';
+
+const Qr = lazy(() => import('../components/Qr'));
 
 export default function Settings() {
   const { theme, setTheme } = useTheme();
@@ -20,6 +24,11 @@ export default function Settings() {
       <PageHead title="Settings" />
       <div className="space-y-5">
         <section className="card p-5">
+          <h2 className="text-[21px]">Language</h2>
+          <p className="mt-1 mb-4 text-muted">Only for this device</p>
+          <LangSwitch />
+        </section>
+        <section className="card p-5">
           <h2 className="text-[21px]">Appearance</h2>
           <p className="mt-1 mb-4 text-muted">Only for this device</p>
           <Segments<Theme> label="Appearance" value={theme} onChange={setTheme}
@@ -27,6 +36,7 @@ export default function Settings() {
         </section>
         {canEdit && (
           <Loaded state={state} rows={3}>{s => <>
+            {owner && <Upi key={s.upi.id + s.upi.name} upi={s.upi} />}
             <ListEditor name="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} />
             <ListEditor name="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} />
           </>}</Loaded>
@@ -34,6 +44,39 @@ export default function Settings() {
         {owner && <Log />}
       </div>
     </div>
+  );
+}
+
+/** Where guests pay by UPI. Whoever changes this decides where the money goes, so only an Owner can. */
+function Upi({ upi }: { upi: SettingsData['upi'] }) {
+  const [id, setId] = useState(upi.id);
+  const [name, setName] = useState(upi.name);
+  const { busy, error, run } = useAction();
+  const changed = id.trim() !== upi.id || name.trim() !== upi.name;
+  return (
+    <section className="card p-5">
+      <h2 className="text-[21px]">UPI payments</h2>
+      <p className="mt-1 mb-4 text-muted">Guests pay to this UPI ID in this event. The desk shows them a QR code with the exact amount.</p>
+      {error && <Notice tone="red">{error}</Notice>}
+      <form className="grid items-end gap-4 sm:grid-cols-2" onSubmit={e => {
+        e.preventDefault();
+        void run(async () => {
+          await api('PUT', '/api/settings', { key: 'upi', value: { id, name } });
+          refresh();
+          toast(id.trim() ? 'The UPI ID is saved' : 'The UPI ID is removed');
+        });
+      }}>
+        <TextField label="UPI ID" placeholder="name@bank" inputMode="email" autoCapitalize="none" spellCheck={false} maxLength={200} value={id} onChange={e => setId(e.target.value)} />
+        <TextField label="Name on the account" maxLength={50} value={name} onChange={e => setName(e.target.value)} />
+        <div className="sm:col-span-2"><Button type="submit" look="main" busy={busy} disabled={!changed}>Save UPI ID</Button></div>
+      </form>
+      {upi.id && !changed && (
+        <div className="mt-5 flex flex-wrap items-center gap-4 border-t border-line pt-5">
+          <Suspense fallback={<div className="skeleton size-[140px]" />}><Qr size={140} text={upiLink(upi, 1, 'Test')} label="Test QR code for ₹1" /></Suspense>
+          <p className="min-w-0 flex-1 basis-48 text-muted">Check it once: scan this with your phone. It should show your account and ₹1.</p>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -81,6 +124,8 @@ const WORDS: Record<string, string> = {
   create_ticket: 'added a ticket for', update_ticket: 'edited a ticket for', delete_ticket: 'deleted a ticket for',
   create_staff: 'added staff', update_staff: 'edited staff', delete_staff: 'removed staff',
   create_user: 'added user', update_user: 'edited user', add_user: 'added to the event', remove_user: 'removed from the event', delete_user: 'deleted the sign-in of',
+  bedding_back: 'took bedding back from', copy_event: 'copied rooms from',
+  open_requests: 'opened the request link', close_requests: 'closed the request link', approve_request: 'approved the request of', refuse_request: 'refused the request of',
   create_event: 'added event', update_event: 'edited event', delete_event: 'deleted event',
   change_password: 'changed their password', update_settings: 'changed the settings',
 };

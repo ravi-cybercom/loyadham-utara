@@ -4,14 +4,17 @@ import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
 import { AGES, amountDue, BOOKING_STATUSES, GENDERS, rupees } from '../../shared/rules';
 import type { Booking, Page, RoomWithCounts } from '../../shared/types';
-import { RoomPicker, useForceable } from '../components/bookings';
+import { RoomPicker, useForceable, WhatsAppLink } from '../components/bookings';
+import { ExportButton } from '../components/excel';
 import { DateField, Filter, Filters, SearchBox, SelectField } from '../components/fields';
-import { payBody, PayChip, PayDialog, PaymentFields, payLine } from '../components/payments';
+import { payBody, PayChip, PayDialog, PaymentFields, payLine, payNote } from '../components/payments';
 import { toast } from '../components/toast';
 import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
+import { allPages, bookingSheet } from '../lib/excel';
 import { useCan } from '../lib/session';
+import { familyOf } from '../lib/whatsapp';
 
 const NONE = { name: '', room: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
 
@@ -33,7 +36,9 @@ export default function History() {
 
   return (
     <>
-      <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`} />
+      <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`}>
+        {!!state.data?.total && <ExportButton name="bookings" sheets={async () => [bookingSheet(await allPages(n => `/api/bookings${query({ ...filters, page: n, pageSize: 200 })}`))]} />}
+      </PageHead>
       <SearchBox label="Find by guest’s name" className="mb-3" value={filters.name} onChange={name => set({ name })} />
       <Filters count={count} onClear={() => { setFilters(f => ({ ...NONE, name: f.name })); setPage(1); }} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
         <DateField label="Arrived from" max={filters.to} value={filters.from} onChange={from => set({ from })} />
@@ -65,6 +70,7 @@ export default function History() {
                       <td data-label="Payment">{b.price || b.paid ? <PayChip booking={b} /> : <span className="text-muted">–</span>}</td>
                       {act && (
                         <td className="actions">
+                          {b.status !== 'Cancelled' && <WhatsAppLink guests={familyOf(b, data)} />}
                           {canTake && amountDue(b) > 0 && <IconButton icon={IndianRupee} label={`Take payment from ${b.guestName}`} onClick={() => setPaying(b)} />}
                           {canEdit && <IconButton icon={Pencil} label={`Edit ${b.guestName}’s booking`} onClick={() => setEditing(b)} />}
                           {canEdit && <IconButton icon={Trash2} label={`Delete ${b.guestName}’s booking`} onClick={() => setDeleting(b)} />}
@@ -95,7 +101,7 @@ export default function History() {
 function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
   const [form, setForm] = useState(booking);
-  const [pay, setPay] = useState({ paid: booking.paid, amount: booking.paid ? String(booking.amountPaid) : '' });
+  const [pay, setPay] = useState({ paid: booking.paid, amount: booking.paid ? String(booking.amountPaid) : '', via: booking.paid ? booking.paidVia : 'Cash' as const });
   // Another room has another price, unless this one is paid already
   const price = booking.paid || form.roomNo === booking.roomNo ? booking.price : rooms.find(r => r.number === form.roomNo)?.price ?? 0;
   const pays = price > 0 || booking.paid;
@@ -125,7 +131,7 @@ function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => voi
         {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}
         {form.status === 'Checked Out' && <>{day('Checked in', 'checkIn')}{day('Checked out', 'checkOut', form.checkIn)}</>}
         {(form.status === 'Reserved' || form.status === 'Cancelled') && <>{day('Arrives on', 'estCheckIn')}{day('Leaves on', 'estCheckOut', form.estCheckIn)}</>}
-        {pays && <PaymentFields price={price} value={pay} onChange={setPay} />}
+        {pays && <PaymentFields price={price} note={payNote(form)} value={pay} onChange={setPay} />}
         <Bedding value={form} onChange={extras => set(extras)} />
         <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>

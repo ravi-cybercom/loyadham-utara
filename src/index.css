@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/noto-sans-gujarati/wght.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -80,7 +81,7 @@
     margin: 0;
     background: var(--page);
     color: var(--ink);
-    font-family: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Gujarati", "Gujarati Sangam MN", "Nirmala UI", sans-serif;
+    font-family: "Inter Variable", "Noto Sans Gujarati Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 16px;
     line-height: 1.47;
     font-variant-numeric: tabular-nums;
@@ -242,7 +243,7 @@
     --page: #fff; --card: #fff; --sunken: #fff; --ink: #000; --muted: #333; --line: #999; --line-strong: #999;
     --chart-in: #2a78d6; --chart-out: #d9701a;
   }
-  body { font-family: "Noto Serif Gujarati", "Noto Sans Gujarati", system-ui, sans-serif; font-size: 11pt; }
+  body { font-family: "Inter Variable", "Noto Sans Gujarati Variable", system-ui, sans-serif; font-size: 11pt; }
   .no-print, dialog, .drop { display: none !important; }
   .print-only { display: block; }
   /* "Print" on one part of a report prints that part alone */

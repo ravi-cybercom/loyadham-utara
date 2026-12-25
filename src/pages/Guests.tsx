@@ -3,10 +3,12 @@ import { Check, Phone, Users } from 'lucide-react';
 import { showDate } from '../../shared/dates';
 import { rupees } from '../../shared/rules';
 import type { Booking, GuestSummary, Page } from '../../shared/types';
+import { ExportButton } from '../components/excel';
 import { SearchBox } from '../components/fields';
 import { PayChip } from '../components/payments';
 import { BookingChip, Chip, Dialog, Empty, Loaded, PageHead, Pager } from '../components/ui';
 import { query, useApi, useDebounced } from '../lib/data';
+import { allPages, guestSheet } from '../lib/excel';
 
 export default function Guests() {
   const [q, setQ] = useState('');
@@ -16,7 +18,9 @@ export default function Guests() {
 
   return (
     <>
-      <PageHead title="Guests" note="Everyone who has stayed or booked, taken from the bookings" />
+      <PageHead title="Guests" note="Everyone who has stayed or booked, taken from the bookings">
+        {!!state.data?.total && <ExportButton name="guests" sheets={async () => [guestSheet(await allPages(n => `/api/guests${query({ q: q.trim(), page: n, pageSize: 200 })}`))]} />}
+      </PageHead>
       <SearchBox label="Name, phone or city" className="mb-4" value={q} onChange={v => { setQ(v); setPage(1); }} />
       <Loaded state={state}>{({ data, pages, total }) => (
         <div className="card overflow-hidden">

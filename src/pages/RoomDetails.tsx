@@ -4,10 +4,12 @@ import { showDate } from '../../shared/dates';
 import { amountDue } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import { PayChip } from '../components/payments';
+import { ExportButton } from '../components/excel';
 import PrintHead from '../components/PrintHead';
 import { Filter } from '../components/fields';
 import { BookingChip, Button, Empty, Loaded, PageHead, Scroll } from '../components/ui';
 import { useApi } from '../lib/data';
+import { roomGuestSheet } from '../lib/excel';
 import { print } from '../lib/print';
 
 const unique = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -33,6 +35,7 @@ export default function RoomDetails() {
   return (
     <>
       <PageHead title="Room details" note={state.data && `${guests} guest${guests === 1 ? '' : 's'} in ${shown.length} room${shown.length === 1 ? '' : 's'}`}>
+        <ExportButton name="guests by room" sheets={() => [roomGuestSheet(shown)]} disabled={!guests} />
         <Button icon={Printer} onClick={() => print()} disabled={!guests}>Print the list</Button>
       </PageHead>
       <PrintHead title="Guests by room" note={[f.dorm, f.type, f.city, f.status, f.payment].filter(Boolean).join(', ') || `${guests} guests`} />

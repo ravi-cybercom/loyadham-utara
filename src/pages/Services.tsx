@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Pencil, Plus, Trash2, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
@@ -6,6 +7,7 @@ import { PRIORITIES, TICKET_STATUSES } from '../../shared/rules';
 import type { RoomWithCounts, Settings, Ticket, TicketStatus } from '../../shared/types';
 import { DateField, SelectField } from '../components/fields';
 import { RoomPicker } from '../components/bookings';
+import BeddingStock from '../components/BeddingStock';
 import { toast } from '../components/toast';
 import {
   Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, PRIORITY_TONE, Segments,
@@ -18,6 +20,16 @@ import { useCan } from '../lib/session';
 type Show = 'open' | TicketStatus;
 
 export default function Services() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'bedding' ? 'bedding' : 'repairs';
+  const tabs = (
+    <Segments label="Kind of service" value={tab} onChange={v => setParams(v === 'bedding' ? { tab: v } : {}, { replace: true })}
+      options={[{ value: 'repairs', label: 'Repairs' }, { value: 'bedding', label: 'Bedding' }]} />
+  );
+  return tab === 'bedding' ? <BeddingStock tabs={tabs} /> : <Repairs tabs={tabs} />;
+}
+
+function Repairs({ tabs }: { tabs: ReactNode }) {
   const state = useApi<Ticket[]>('/api/maintenance');
   const canDelete = useCan(ROUTES['DELETE /api/maintenance/:id']);
   const [show, setShow] = useState<Show>('open');
@@ -29,6 +41,7 @@ export default function Services() {
   return (
     <>
       <PageHead title="Services" note="Repairs and cleaning for the rooms">
+        {tabs}
         <Button look="main" icon={Plus} onClick={() => setEditing('new')}>New ticket</Button>
       </PageHead>
       <div className="mb-4">

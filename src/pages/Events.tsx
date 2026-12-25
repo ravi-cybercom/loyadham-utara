@@ -5,9 +5,9 @@ import { ROUTES } from '../../shared/access';
 import { eventState, rupees, type EventState } from '../../shared/rules';
 import type { EventDetails, EventInfo } from '../../shared/types';
 import { DateTile, EventFacts, StateChip } from '../components/events';
-import { DateField } from '../components/fields';
+import { DateField, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Button, Chip, Dialog, Empty, IconButton, Loaded, Notice, PageHead, TextArea, TextField, useAction } from '../components/ui';
+import { Button, Chip, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api, refreshMe } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useSession } from '../lib/session';
@@ -89,20 +89,22 @@ function EventDialog({ event, onClose }: { event?: EventDetails; onClose: () => 
   });
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const { busy, error, run } = useAction();
+  const others = useSession(s => s.events);
+  const [copy, setCopy] = useState({ from: '', staff: false });
   return (
     <Dialog title={event ? 'Edit event' : 'Add an event'} onClose={onClose}
       onSubmit={() => run(async () => {
-        const saved = await (event ? api<EventInfo>('PUT', `/api/events/${event.id}`, form) : api<EventInfo>('POST', '/api/events', form));
+        const saved = await (event ? api<EventInfo>('PUT', `/api/events/${event.id}`, form) : api<EventInfo>('POST', '/api/events', { ...form, copyFrom: copy.from, copyStaff: copy.staff }));
         await refreshMe();
         onClose();
         if (event) {
           refresh();
           toast(`${saved.name} is updated`);
         } else {
-          // A new event is empty, so its rooms come next
+          // Its rooms come next, to add them or look over the copied ones
           openEvent(saved.id);
           navigate('/rooms');
-          toast(`${saved.name} is ready. Add its rooms first.`);
+          toast(copy.from ? `${saved.name} is ready, with the copied rooms` : `${saved.name} is ready. Add its rooms first.`);
         }
       })}
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy}>{event ? 'Save event' : 'Add event'}</Button></>}>
@@ -112,6 +114,13 @@ function EventDialog({ event, onClose }: { event?: EventDetails; onClose: () => 
         <TextField label="Place" wide required maxLength={100} value={form.place} onChange={e => set({ place: e.target.value })} />
         <DateField label="First day" required value={form.startDate} onChange={v => set({ startDate: v })} />
         <DateField label="Last day" required min={form.startDate} value={form.endDate} onChange={v => set({ endDate: v })} />
+        {!event && others.length > 0 && (
+          <div role="group" aria-label="Copy from another event" className="col-span-full space-y-3 rounded-[14px] border border-line p-4">
+            <SelectField label="Rooms" value={copy.from} options={[{ value: '', label: 'Start with no rooms' }, ...others.map(e => ({ value: e.id, label: `Copy from ${e.name}` }))]}
+              onChange={from => setCopy(c => ({ ...c, from }))} hint={copy.from ? 'With their prices, and the lists in Settings. No guests are copied.' : undefined} />
+            {copy.from && <Switch label="Copy the staff too" checked={copy.staff} onChange={staff => setCopy(c => ({ ...c, staff }))} />}
+          </div>
+        )}
         <TextArea label="Notes (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
     </Dialog>

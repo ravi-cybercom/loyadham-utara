@@ -58,15 +58,40 @@ export async function list(user: User): Promise<EventDetails[]> {
     ...(user.role === 'Owner' ? { collected: r.collected, due: r.due } : { collected: 0, due: 0 }) })));
 }
 
-export async function create(user: User, body: Body): Promise<EventInfo> {
+export const create = (user: User, body: Body): Promise<EventInfo> => tx(async db => {
   const e = checkEvent(body);
-  const { rows } = await getPool().query(
+  const { rows } = await db.query(
     'INSERT INTO events (name, place, start_date, end_date, notes) VALUES ($1,$2,$3,$4,$5) RETURNING *',
     [e.name, e.place, e.startDate, e.endDate, e.notes]);
   const event = toEvent(rows[0]);
-  await audit(getPool(), event.id, user.email, 'create_event', 'events', event.id, null, event);
+  await audit(db, event.id, user.email, 'create_event', 'events', event.id, null, event);
+  if (body.copyFrom) await copyInto(db, user, event.id, body.copyFrom, body.copyStaff === true);
   return event;
+});
+
+/** Rooms with their prices, the lists in Settings and, if asked, the staff. What is there already stays as it is. */
+async function copyInto(db: Db, user: User, to: string, from: unknown, staff: boolean) {
+  const source = typeof from === 'string' && /^[0-9a-f-]{36}$/i.test(from) ? from : '';
+  if (!source || source === to) throw new HttpError(400, 'Please choose another event to copy from');
+  const { name } = await find(db, source);
+  const { rowCount: rooms } = await db.query(
+    `INSERT INTO rooms (event_id, number, dorm_name, type, floor, capacity, status, description, price)
+     SELECT $2, number, dorm_name, type, floor, capacity, status, description, price FROM rooms WHERE event_id = $1
+     ON CONFLICT (event_id, number) DO NOTHING`, [source, to]);
+  await db.query(
+    'INSERT INTO settings (event_id, key, value) SELECT $2, key, value FROM settings WHERE event_id = $1 ON CONFLICT (event_id, key) DO NOTHING', [source, to]);
+  const people = staff ? await db.query(
+    `INSERT INTO staff (event_id, name, role, department, email, phone, shift, status, join_date)
+     SELECT $2, name, role, department, email, phone, shift, status, join_date FROM staff s WHERE event_id = $1
+       AND NOT EXISTS (SELECT 1 FROM staff t WHERE t.event_id = $2 AND LOWER(t.name) = LOWER(s.name))`, [source, to]) : null;
+  await audit(db, to, user.email, 'copy_event', 'events', to, null, { name });
+  return { rooms: rooms ?? 0, staff: people?.rowCount ?? 0 };
 }
+
+export const copy = (user: User, id: string, body: Body) => tx(async db => {
+  await find(db, id);
+  return copyInto(db, user, id, body.from, body.staff === true);
+});
 
 export const update = (user: User, id: string, body: Body) => tx(async db => {
   const before = await find(db, id);
@@ -199,7 +224,7 @@ export async function settings(event: string) {
   return { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map(r => [r.key, r.value])) };
 }
 
-export async function saveSetting(user: User, event: string, key: string, value: string[]) {
+export async function saveSetting(user: User, event: string, key: string, value: unknown) {
   await getPool().query(
     `INSERT INTO settings (event_id, key, value) VALUES ($1, $2, $3)
      ON CONFLICT (event_id, key) DO UPDATE SET value = $3, updated_at = NOW()`,

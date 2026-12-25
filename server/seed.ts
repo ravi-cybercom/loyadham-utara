@@ -6,11 +6,12 @@ import { SAMPLE_EVENT, sampleData } from '../shared/sample.js';
 import { closePool, prepareDatabase, tx } from './db.js';
 
 await prepareDatabase();
-const { rooms, bookings, tickets, staff } = sampleData();
+const { rooms, bookings, tickets, staff, bedding } = sampleData();
 await tx(async db => {
   const e = SAMPLE_EVENT();
   const { rows: [event] } = await db.query(
     'INSERT INTO events (name, place, start_date, end_date) VALUES ($1,$2,$3,$4) RETURNING id', [e.name, e.place, e.startDate, e.endDate]);
+  await db.query(`INSERT INTO settings (event_id, key, value) VALUES ($1, 'bedding', $2)`, [event.id, JSON.stringify(bedding)]);
   for (const r of rooms) {
     await db.query(
       'INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
@@ -19,11 +20,12 @@ await tx(async db => {
   for (const b of bookings) {
     await db.query(
       `INSERT INTO bookings (room_no, room_id, guest_name, gender, age_category, contact, city, check_in, check_out, est_check_in,
-         est_check_out, days_stay, status, booking_type, pillow, blanket, mattress, notes, created_by, event_id, price, paid, amount_paid, paid_at, paid_by)
-       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$18 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'test data',$18,$19,$20,$21,$22,$23)`,
+         est_check_out, days_stay, status, booking_type, pillow, blanket, mattress, notes, created_by, event_id, price, paid, amount_paid, paid_at, paid_by, paid_via,
+         owes_mattress, owes_pillow, owes_blanket)
+       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$18 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'test data',$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
       [b.roomNo, b.guestName, b.gender, b.ageCategory, b.contact, b.city, b.checkIn || null, b.checkOut || null,
         b.estCheckIn || null, b.estCheckOut || null, b.daysStay, b.status, b.bookingType, b.pillow, b.blanket, b.mattress, b.notes, event.id,
-        b.price, b.paid, b.amountPaid, b.paidAt || null, b.paidBy]);
+        b.price, b.paid, b.amountPaid, b.paidAt || null, b.paidBy, b.paidVia, b.owes?.mattress ?? 0, b.owes?.pillow ?? 0, b.owes?.blanket ?? 0]);
   }
   for (const t of tickets) {
     await db.query(

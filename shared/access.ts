@@ -45,22 +45,34 @@ export const ROUTES = {
   'PUT /api/events/:id': { roles: OWNER, global: true },
   'DELETE /api/events/:id': { roles: OWNER, global: true },
 
+  'POST /api/events/:id/copy': { roles: OWNER, global: true },
+
   'GET /api/dashboard': { any: ['occupancy', 'details'] },
 
   'GET /api/rooms': {},
   'POST /api/rooms': { any: ['rooms'], roles: EDITORS },
+  'POST /api/rooms/import': { any: ['rooms'], roles: EDITORS },
   'PUT /api/rooms/:id': { any: ['rooms'], roles: EDITORS },
   'DELETE /api/rooms/:id': { any: ['rooms'], roles: EDITORS },
 
   'GET /api/bookings/active': { any: ['bookings'] },
   'GET /api/bookings': { any: ['history'] },
   'POST /api/bookings': { any: ['bookings'] },
+  'POST /api/bookings/import': { any: ['bookings'] },
   'POST /api/bookings/:id/check-in': { any: ['bookings'] },
   'POST /api/bookings/:id/check-out': { any: ['bookings'] },
   'POST /api/bookings/:id/cancel': { any: ['bookings'] },
   'POST /api/bookings/:id/payment': { any: ['bookings'] },
+  'POST /api/bookings/:id/bedding-back': { any: ['bookings', 'services'] },
+  'GET /api/bedding': { any: ['bookings', 'services'] },
   'PUT /api/bookings/:id': { any: ['history'], roles: EDITORS },
   'DELETE /api/bookings/:id': { any: ['history'], roles: EDITORS },
+
+  // What guests ask for on the public page
+  'GET /api/requests': { any: ['bookings'] },
+  'PUT /api/requests/link': { roles: OWNER },
+  'POST /api/requests/:id/approve': { any: ['bookings'] },
+  'POST /api/requests/:id/refuse': { any: ['bookings'] },
 
   'GET /api/guests': { any: ['history'] },
   'GET /api/reports': { any: ['reports'] },

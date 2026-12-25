@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { t } from '../i18n';
 import type { Me } from '../../shared/types';
 import SignInFrame from '../components/SignInFrame';
 import { toast } from '../components/toast';
@@ -14,7 +15,7 @@ export default function ChangePassword() {
   const [form, setForm] = useState({ oldPassword: '', newPassword: '', again: '' });
   const { busy, error, setError, run } = useAction();
   const forced = user?.forceChangePw;
-  useEffect(() => { document.title = 'Change password · Loyadham Utara'; }, []);
+  useEffect(() => { document.title = t('Change password · Loyadham Utara'); }, []);
 
   return (
     <SignInFrame title={forced ? 'Choose your own password' : 'Change password'}>

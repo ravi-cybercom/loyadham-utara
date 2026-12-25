@@ -92,7 +92,12 @@ export interface Payment {
   paidAt: string;
   /** who marked it as paid */
   paidBy: string;
+  /** empty where nobody noted it */
+  paidVia: PaidVia | '';
 }
+export type PaidVia = 'Cash' | 'UPI';
+
+export interface Bedding { mattress: number; pillow: number; blanket: number }
 
 export interface Booking extends Payment {
   id: string;
@@ -114,6 +119,10 @@ export interface Booking extends Payment {
   blanket: number;
   mattress: number;
   notes: string;
+  /** the same for everyone who booked together; empty for one person */
+  familyId: string;
+  /** bedding they left without giving back */
+  owes: Bedding;
   createdBy: string;
   updatedBy: string;
   createdAt: string;
@@ -129,7 +138,43 @@ export interface Dashboard {
   rooms: RoomWithGuests[];
   /** money received today */
   collected: number;
+  collectedUpi: number;
 }
+
+/** Where the event's bedding is. */
+export interface BeddingState {
+  /** how many the event has; all zero until someone fills it in */
+  stock: Bedding;
+  /** with guests who are staying */
+  out: Bedding;
+  /** not given back by guests who left */
+  missing: Bedding;
+  guests: Booking[];
+}
+
+export interface Person { guestName: string; gender: Gender; ageCategory: AgeCategory }
+
+/** What someone asked for on the public page. The first person is the one who wrote. */
+export interface GuestRequest {
+  id: string;
+  createdAt: string;
+  people: Person[];
+  contact: string;
+  city: string;
+  arrive: string;
+  leave: string;
+  roomType: string;
+  notes: string;
+  status: 'New' | 'Approved' | 'Refused';
+  handledBy: string;
+  /** where they got a bed */
+  roomNo: string;
+}
+export interface Requests { open: boolean; token: string; requests: GuestRequest[] }
+/** What the public page shows. */
+export interface RequestPage { name: string; place: string; startDate: string; endDate: string; types: { type: string; price: number }[] }
+
+export interface ImportResult { saved: number; updated: number; skipped: number; errors: { row: number; message: string }[] }
 
 export interface Ticket {
   id: string;
@@ -181,6 +226,9 @@ export interface Page<T> {
 export interface Settings {
   roomTypes: string[];
   maintCategories: string[];
+  /** where guests pay by UPI; an empty id shows no QR code */
+  upi: { id: string; name: string };
+  bedding: Bedding;
 }
 
 export interface AuditEntry {
@@ -195,14 +243,14 @@ export interface AuditEntry {
 
 export interface GenderCount { male: number; female: number; other: number; total: number }
 
-export interface Money { payments: number; collected: number; discount: number; unpaid: number; due: number }
+export interface Money { payments: number; collected: number; cash: number; upi: number; discount: number; unpaid: number; due: number }
 
 export interface Report {
   from: string;
   to: string;
   cities: { city: string; checkIns: GenderCount; checkOuts: GenderCount }[];
   pending: ({ city: string } & GenderCount)[];
-  daily: { date: string; checkIns: number; checkOuts: number; collected: number }[];
+  daily: { date: string; checkIns: number; checkOuts: number; collected: number; cash: number; upi: number }[];
   /** payments: received in these dates, and still to come from any date */
   money: Money & { buildings: ({ name: string } & Money)[] };
   totals: { checkIns: number; checkOuts: number; pending: number };

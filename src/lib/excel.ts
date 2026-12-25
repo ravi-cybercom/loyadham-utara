@@ -1,0 +1,168 @@
+// Excel files, in and out. The two libraries load only when someone uses them.
+import { gujarati, t } from '../i18n';
+import { isDate, today } from '../../shared/dates';
+import type { Booking, GuestSummary, Page, Report, RoomWithCounts, RoomWithGuests, StaffMember } from '../../shared/types';
+import { api, HttpError } from './api';
+
+type Value = string | number | Date | undefined;
+/** `[heading, width, value]` */
+export type Column<T> = [string, number, (x: T) => Value];
+export interface Sheet { name: string; headings: string[]; widths: number[]; rows: Value[][] }
+
+/** A real date in the sheet, so that Excel can sort it. */
+const day = (d: string) => (d ? new Date(`${d}T00:00:00Z`) : undefined);
+
+export function sheet<T>(name: string, columns: Column<T>[], list: T[]): Sheet {
+  return {
+    name: t(name), headings: columns.map(c => t(c[0])), widths: columns.map(c => c[1]), rows: list.map(x => columns.map(c => c[2](x))),
+  };
+}
+
+export async function saveExcel(file: string, sheets: Sheet[]) {
+  const { default: write } = await import('write-excel-file/browser');
+  const cell = (v: Value) => (v === undefined || v === '' ? null
+    : v instanceof Date ? { value: v, type: Date, format: 'dd/mm/yyyy' }
+    : typeof v === 'number' ? { value: v, type: Number } : { value: v, type: String });
+  await write(sheets.map(s => ({
+    sheet: s.name.slice(0, 31), stickyRowsCount: 1, columns: s.widths.map(width => ({ width })),
+    data: [s.headings.map(value => ({ value, type: String, fontWeight: 'bold' as const })), ...s.rows.map(row => row.map(cell))],
+  }))).toFile(`${file.replace(/[\\/:*?"<>|]+/g, ' ').trim()}, ${today()}.xlsx`);
+}
+
+/** Every page of a long list. */
+export async function allPages<T>(path: (page: number) => string): Promise<T[]> {
+  const list: T[] = [];
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    const answer = await api<Page<T>>('GET', path(page));
+    list.push(...answer.data);
+    pages = answer.pages;
+  }
+  return list;
+}
+
+// ── What each list holds ──────────────────────────────────────────────────────
+export const ROOM_COLUMNS: Column<RoomWithCounts>[] = [
+  ['Room number', 14, r => r.number], ['Building', 22, r => r.dormName], ['Type', 14, r => r.type], ['Floor', 8, r => r.floor], ['Beds', 8, r => r.capacity],
+  ['Price per guest', 15, r => r.price], ['Open', 8, r => t(r.active ? 'Yes' : 'No')], ['Notes', 30, r => r.description],
+];
+const ROOM_COUNTS: Column<RoomWithCounts>[] = [['Guests staying', 15, r => r.checkedIn], ['Reserved', 11, r => r.reserved]];
+
+const BOOKING_COLUMNS: Column<Booking>[] = [
+  ['Booking', 10, b => b.bookingId], ['Guest name', 26, b => b.guestName], ['Gender', 10, b => t(b.gender)], ['Age group', 11, b => t(b.ageCategory)], ['City', 16, b => b.city], ['Phone', 16, b => b.contact],
+  ['Room number', 14, b => b.roomNo], ['Status', 13, b => t(b.status)], ['Kind', 13, b => t(b.bookingType === 'Walk-In' ? 'Walk-in' : b.bookingType)],
+  ['Arrives on', 13, b => day(b.estCheckIn)], ['Checked in', 13, b => day(b.checkIn)], ['Leaves on', 13, b => day(b.estCheckOut)], ['Checked out', 13, b => day(b.checkOut)],
+  ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.paid ? b.amountPaid : undefined)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy],
+  ['Mattress', 10, b => b.mattress], ['Pillow', 9, b => b.pillow], ['Blanket', 9, b => b.blanket], ['Notes', 30, b => b.notes],
+];
+
+export const roomSheet = (rooms: RoomWithCounts[]) => sheet('Rooms', [...ROOM_COLUMNS, ...ROOM_COUNTS], rooms);
+export const bookingSheet = (list: Booking[]) => sheet('Bookings', BOOKING_COLUMNS, list);
+export const guestSheet = (list: GuestSummary[]) => sheet<GuestSummary>('Guests', [
+  ['Guest name', 26, g => g.name], ['Gender', 10, g => t(g.gender)], ['City', 16, g => g.city], ['Phone', 16, g => g.contact], ['Stays', 8, g => g.stays],
+  ['Last room', 14, g => g.lastRoom], ['Last date', 13, g => day(g.lastDate)], ['Last status', 13, g => t(g.lastStatus)], ['Paid', 10, g => g.paid], ['Not paid yet', 13, g => g.due],
+], list);
+export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
+  ['Name', 26, s => s.name], ['Job', 20, s => s.role], ['Department', 18, s => s.department], ['Phone', 16, s => s.phone], ['Email', 28, s => s.email],
+  ['Shift', 10, s => t(s.shift)], ['Status', 11, s => t(s.status)], ['Joined on', 13, s => day(s.joinDate)],
+], list);
+export const roomGuestSheet = (rooms: RoomWithGuests[]) => sheet<{ r: RoomWithGuests; g: Booking }>('Guests by room', [
+  ['Building', 22, x => x.r.dormName], ['Room number', 14, x => x.r.number], ['Type', 14, x => x.r.type], ['Guest name', 26, x => x.g.guestName], ['Gender', 10, x => t(x.g.gender)], ['City', 16, x => x.g.city],
+  ['Phone', 16, x => x.g.contact], ['Status', 13, x => t(x.g.status)], ['Arrival', 13, x => day(x.g.checkIn || x.g.estCheckIn)], ['Leaves on', 13, x => day(x.g.estCheckOut)],
+  ['Price', 10, x => x.g.price], ['Amount paid', 13, x => (x.g.paid ? x.g.amountPaid : undefined)],
+], rooms.flatMap(r => r.guests.map(g => ({ r, g }))));
+
+export function reportSheets(r: Report): Sheet[] {
+  type City = Report['cities'][number];
+  type Building = Report['money']['buildings'][number];
+  return [
+    sheet<Report['daily'][number]>('Day by day', [
+      ['Date', 13, d => day(d.date)], ['Checked in', 12, d => d.checkIns], ['Checked out', 12, d => d.checkOuts], ['Received', 12, d => d.collected], ['Cash', 12, d => d.cash], ['UPI', 12, d => d.upi],
+    ], r.daily),
+    sheet<Building>('Payments', [
+      ['Building', 24, b => b.name], ['Guests paid', 13, b => b.payments], ['Received', 12, b => b.collected], ['Cash', 12, b => b.cash], ['UPI', 12, b => b.upi],
+      ['Discount', 12, b => b.discount], ['Guests not paid', 16, b => b.unpaid], ['Not paid yet', 14, b => b.due],
+    ], [...r.money.buildings, { ...r.money, name: t('Total') }]),
+    sheet<City>('By city', [
+      ['City', 20, c => c.city],
+      ...(['checkIns', 'checkOuts'] as const).flatMap(k => (['male', 'female', 'other', 'total'] as const).map((g): Column<City> =>
+        [`${k === 'checkIns' ? 'In' : 'Out'}: ${g}`, 12, c => c[k][g]])),
+    ], r.cities),
+    sheet<Report['pending'][number]>('Still to arrive', [['City', 20, c => c.city], ['Male', 10, c => c.male], ['Female', 10, c => c.female], ['Other', 10, c => c.other], ['Total', 10, c => c.total]], r.pending),
+  ];
+}
+
+// ── Reading a file ────────────────────────────────────────────────────────────
+/** A column people may fill in: its field, its headings (the first is in the example file) and an example. */
+export interface Input { field: string; heads: string[]; example: string | number; width?: number; read?: (text: string, value: unknown) => unknown }
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+
+/** 25/12/2026, 25-12-26, 2026-12-25 or a real Excel date */
+export function readDay(text: string, value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(text);
+  const iso = m ? `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : text;
+  return isDate(iso) ? iso : text; // the server says what is wrong with it
+}
+
+const word = (choices: Record<string, string>) => (text: string) => (text ? choices[plain(text)] ?? text : '');
+const yesNo = (text: string) => (text ? !['no', 'n', 'false', '0', 'closed', 'ના'].includes(plain(text)) : '');
+const number = (text: string) => { const t = text.replace(/[₹,\s]/g, ''); return t && !Number.isNaN(Number(t)) ? Number(t) : text; };
+
+export const ROOM_INPUTS: Input[] = [
+  { field: 'number', heads: ['Room number', 'Room', 'Room no', 'Number'], example: 'A-101', width: 14 },
+  { field: 'dormName', heads: ['Building', 'Dorm'], example: 'Bhavan A', width: 20 },
+  { field: 'type', heads: ['Type', 'Room type'], example: 'General', width: 14 },
+  { field: 'floor', heads: ['Floor'], example: 1, read: number },
+  { field: 'capacity', heads: ['Beds', 'Capacity'], example: 4, read: number },
+  { field: 'price', heads: ['Price per guest', 'Price'], example: 500, width: 15, read: number },
+  { field: 'active', heads: ['Open'], example: 'Yes', read: yesNo },
+  { field: 'description', heads: ['Notes'], example: '', width: 26 },
+];
+
+export const GUEST_INPUTS: Input[] = [
+  { field: 'roomNo', heads: ['Room number', 'Room', 'Room no'], example: 'A-101', width: 14 },
+  { field: 'guestName', heads: ['Guest name', 'Name', 'Guest'], example: 'Asha Patel', width: 24 },
+  { field: 'gender', heads: ['Gender'], example: 'Female', read: word({ m: 'Male', male: 'Male', f: 'Female', female: 'Female', o: 'Other', other: 'Other', પુરુષ: 'Male', સ્ત્રી: 'Female', અન્ય: 'Other' }) },
+  { field: 'ageCategory', heads: ['Age group', 'Age'], example: 'Adult', width: 12, read: word({ adult: 'Adult', child: 'Child', પુખ્ત: 'Adult', બાળક: 'Child' }) },
+  { field: 'city', heads: ['City'], example: 'Surat', width: 14 },
+  { field: 'contact', heads: ['Phone', 'Mobile', 'Contact'], example: '98765 43210', width: 15 },
+  { field: 'arrive', heads: ['Arrives on', 'Arrival', 'Check in', 'Checked in'], example: 'today', width: 13, read: readDay },
+  { field: 'leave', heads: ['Leaves on', 'Departure', 'Check out'], example: '', width: 13, read: readDay },
+  { field: 'family', heads: ['Family'], example: 'Patel 1', width: 12 },
+  { field: 'mattress', heads: ['Mattress', 'Mattresses'], example: 1, width: 10, read: number },
+  { field: 'pillow', heads: ['Pillow', 'Pillows'], example: 1, read: number },
+  { field: 'blanket', heads: ['Blanket', 'Blankets'], example: 1, read: number },
+  { field: 'amountPaid', heads: ['Amount paid', 'Paid'], example: '', width: 13, read: number },
+  { field: 'paidVia', heads: ['Paid by'], example: '', read: word({ cash: 'Cash', upi: 'UPI', રોકડ: 'Cash' }) },
+  { field: 'notes', heads: ['Notes'], example: '', width: 26 },
+];
+
+export const saveExample = (file: string, inputs: Input[]) => saveExcel(file, [{
+  name: 'Sheet1', headings: inputs.map(i => t(i.heads[0])), widths: inputs.map(i => i.width ?? 10),
+  rows: [inputs.map(i => (i.example === 'today' ? day(today()) : i.example))],
+}]);
+
+/** The filled rows of the first sheet, each with its row number in Excel. */
+export async function readExcel(file: File, inputs: Input[]): Promise<Record<string, unknown>[]> {
+  if (!/\.xlsx$/i.test(file.name)) throw new HttpError(0, 'Please choose an Excel file that ends in .xlsx. In Excel, use Save as to change an older file.');
+  const { readSheet } = await import('read-excel-file/browser');
+  let data: unknown[][];
+  try {
+    data = await readSheet(file) as unknown[][];
+  } catch {
+    throw new HttpError(0, 'That file couldn’t be read. Please save it again in Excel and try once more.');
+  }
+  const [head = [], ...rows] = data;
+  const at = inputs.map(input => head.findIndex(h => typeof h === 'string' && [...input.heads, gujarati(input.heads[0])].some(x => plain(x) === plain(h))));
+  if (at[0] < 0) throw new HttpError(0, `The first row needs a column called “${t(inputs[0].heads[0])}”. The example file shows them all.`);
+  return rows.map((cells, i): Record<string, unknown> => ({
+    row: i + 2,
+    ...Object.fromEntries(inputs.flatMap((input, n) => {
+      if (at[n] < 0) return [];
+      const value = cells[at[n]];
+      const text = value === null || value === undefined ? '' : String(value).trim();
+      return [[input.field, input.read ? input.read(text, value) : text]];
+    })),
+  })).filter(row => Object.entries(row).some(([k, v]) => k !== 'row' && v !== ''));
+}

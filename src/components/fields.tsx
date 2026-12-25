@@ -2,6 +2,7 @@
 // different on every device and write dates the American way.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, SlidersHorizontal, X } from 'lucide-react';
+import { t } from '../i18n';
 import { addDays, isDate, showDate, today } from '../../shared/dates';
 import { Button, Field } from './ui';
 
@@ -234,7 +235,7 @@ export function DateField({ label, hint, wide, value, onChange, min, max, requir
   const fault = text && !readDate(text, true) ? 'Write the date as day/month/year, like 24/12/2026'
     : value && min && value < min ? `Choose ${showDate(min)} or later`
     : value && max && value > max ? `Choose ${showDate(max)} or earlier` : '';
-  useEffect(() => { input.current?.setCustomValidity(fault); }, [fault]);
+  useEffect(() => { input.current?.setCustomValidity(t(fault)); }, [fault]);
 
   const close = (back = false) => { setOpen(null); if (back) input.current?.focus(); };
   const pick = (date: string) => { setText(null); onChange(date); close(true); };
