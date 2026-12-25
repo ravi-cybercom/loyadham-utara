@@ -41,7 +41,11 @@ const DAYS: Record<string, string> = { Mon: 'સોમ', Tue: 'મંગળ', We
 const MONTHS: Record<string, string> = {
   Jan: 'જાન્યુઆરી', Feb: 'ફેબ્રુઆરી', Mar: 'માર્ચ', Apr: 'એપ્રિલ', May: 'મે', Jun: 'જૂન', Jul: 'જુલાઈ', Aug: 'ઑગસ્ટ', Sep: 'સપ્ટેમ્બર', Oct: 'ઑક્ટોબર', Nov: 'નવેમ્બર', Dec: 'ડિસેમ્બર',
 };
-const DATE_WORD = /^(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|to|[\d:]+)$/;
+// For the small calendar leaf beside an event
+const SHORT: Record<string, string> = {
+  Jan: 'જાન્યુ', Feb: 'ફેબ્રુ', Mar: 'માર્ચ', Apr: 'એપ્રિ', May: 'મે', Jun: 'જૂન', Jul: 'જુલા', Aug: 'ઑગ', Sep: 'સપ્ટે', Oct: 'ઑક્ટો', Nov: 'નવે', Dec: 'ડિસે',
+};
+const DATE_WORD = /^(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|to|[\d:/]+)$/;
 
 /** "Friday 25 December 2026", "10 to 14 Feb 2027": words and numbers of a date and nothing else */
 function asDate(text: string): string | null {
@@ -55,7 +59,9 @@ function asDate(text: string): string | null {
     if (!m) return null;
     if (m[1]) return `${DAYS[m[1]]}વાર`;
     if (m[2]) { named = true; return MONTHS[m[2]]; }
-    return p === 'to' ? 'થી' : p;
+    if (p !== 'to') return p;
+    named = true;
+    return 'થી';
   });
   return named && !out.includes(null) ? out.join('') : null;
 }
@@ -64,7 +70,7 @@ const known = new Map<string, string>();
 declare global { var utaraMissing: Set<string> | undefined } // the test collects here what has no translation
 
 function look(text: string): string {
-  const exact = GU[text];
+  const exact = GU[text] ?? SHORT[text];
   if (exact !== undefined) return exact;
   const date = asDate(text);
   if (date) return date;

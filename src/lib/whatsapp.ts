@@ -35,4 +35,4 @@ export function receipt(all: Booking[], event: Pick<EventInfo, 'name' | 'place'>
 
 /** Everyone who booked together and is at the same point, this one first. */
 export const familyOf = (b: Booking, list: Booking[]) =>
-  (b.familyId ? [b, ...list.filter(x => x.familyId === b.familyId && x.id !== b.id && x.status === b.status)] : [b]);
+  (b.familyId ? [b, ...list.filter(x => x.familyId === b.familyId && x.id !== b.id && x.status === b.status).sort((x, y) => x.bookingId - y.bookingId)] : [b]);

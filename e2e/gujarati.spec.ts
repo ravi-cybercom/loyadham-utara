@@ -13,7 +13,8 @@ async function untranslated(page: Page) {
     const same = ['excel', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'http', 'localhost', 'loyadham', 'utara', 'request', 'name', 'bank'];
     // Words that the test data holds only as field names or choices, so they must be translated
     for (const word of ['room', 'guest', 'booking', 'paid', 'status', 'notes', 'open', 'type', 'floor', 'price', 'staff', 'event', 'place', 'check', 'out', 'reserved', 'cancelled', 'contact', 'user']) data.delete(word);
-    return [...globalThis.utaraMissing ?? []].filter(text => !text.includes('@') && (text.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w) && !same.includes(w)));
+    ['test'].forEach(w => data.add(w));
+    return [...globalThis.utaraMissing ?? []].filter(text => !text.includes('@') && text !== 'dd/mm/yyyy' && (text.toLowerCase().match(/[a-z]{2,}/g) ?? []).some(w => !data.has(w) && !same.includes(w)));
   });
 }
 

@@ -16,6 +16,18 @@ A room is free until **Charge for this room** is on and has a price per guest, w
 
 A booking keeps the price it was made at. When a room's price changes, only guests who are in it and haven't paid follow.
 
+Each payment is noted as cash or UPI, and the reports count them apart. With a UPI ID in **Settings** (only an Owner can set it), the desk shows a QR code for the exact amount. The site never sees the bank, so the desk saves the payment after the money arrives.
+
+## Also in the box
+
+- **Families:** one form for up to 20 people in a room, with one payment shared out among them. They can arrive, leave and cancel together or one by one.
+- **Bedding:** **Services > Bedding** shows how many mattresses, pillows and blankets are left, and who left without giving theirs back.
+- **WhatsApp:** opens a chat with the receipt already written. Someone still presses Send there; nothing is sent by itself.
+- **Excel:** every list has an **Excel** button to save it. Rooms and guests can also come in from a file, all of it or none when a row has a fault.
+- **A new event** can start with the rooms, prices and staff of an old one.
+- **Room requests:** a public page where guests ask for a room. It is off until an Owner turns it on under **Bookings > Requests**. A request is no booking until someone approves it and picks a room.
+- **Gujarati:** the whole site changes language in **Settings** or on the sign-in page, for that device only. Pages are written in English, and `src/i18n/gu.ts` holds the Gujarati for each text.
+
 ## Two ways to run it
 
 | | Test version | Real version |
