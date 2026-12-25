@@ -3,17 +3,17 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkEmail, checkEvent, checkPassword, checkPlaces, checkRoom,
+  amountDue, arrive, bookingFilters, buildDashboard, buildReport, cancelled, checkEdit, checkEmail, checkEvent, checkPassword, checkPayment, checkPlaces, checkRoom,
   checkRoomCanTake, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, HttpError, leave,
-  needsRepair, newBooking, paging, reportRange, sortEvents, sortRooms, sortTickets, takesBed, type Place,
+  needsRepair, newBooking, paging, reportRange, sortEvents, sortRooms, sortTickets, takePayment, takesBed, unpaid, type Place,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
-  Account, AuditEntry, Booking, EventDetails, EventInfo, GuestSummary, Me, Page, Permissions, Role, Room, RoomWithCounts,
+  Account, AuditEntry, Booking, EventDetails, EventInfo, GuestSummary, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
   Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v3';
+const KEY = 'utara-test-data-v4';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -66,7 +66,7 @@ function fresh(): Store {
   const next: Data = {
     ...emptyEvent(fixedId(102), { name: 'Youth shibir', place: 'Surat', startDate: addDays(today(), 40), endDate: addDays(today(), 45), notes: '' }),
     members: { [editor.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'rooms', 'events']) } },
-    rooms: ['1', '2', '3'].map(n => ({ id: newId(), number: `Hall ${n}`, dormName: 'School building', type: 'General', floor: 0, capacity: 20, active: true, description: '' })),
+    rooms: ['1', '2', '3'].map(n => ({ id: newId(), number: `Hall ${n}`, dormName: 'School building', type: 'General', floor: 0, capacity: 20, active: true, description: '', price: 0 })),
   };
   return { people, events: [main, next], audit: [], nextBookingId: 10001 + sample.bookings.length };
 }
@@ -161,17 +161,21 @@ const counted = (data: Data): RoomWithCounts[] => data.rooms.map(r => {
 
 const active = (data: Data) => data.bookings.filter(b => takesBed(b.status));
 
-function claimBed(data: Data, roomNo: string, force: boolean, except?: string) {
+function claimBed(data: Data, roomNo: string, force: boolean, except?: string): Room {
   const room = data.rooms.find(r => r.number === roomNo) ?? null;
   checkRoomCanTake(room, active(data).filter(b => b.roomNo === roomNo && b.id !== except).length, force);
+  return room!;
 }
 
+const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
 const firstDay = (b: Booking) => b.checkIn || b.estCheckIn;
 
 function paged<T>(rows: T[], query: Record<string, string>): Page<T> {
   const { page, pageSize, offset } = paging(query);
   return { data: rows.slice(offset, offset + pageSize), total: rows.length, page, pages: Math.max(1, Math.ceil(rows.length / pageSize)) };
 }
+
+const pick = ({ price, paid, amountPaid, paidAt, paidBy }: Booking): Payment => ({ price, paid, amountPaid, paidAt, paidBy });
 
 function move(call: Call, action: string, change: (b: Booking) => Partial<Booking>) {
   const b = find(call.data.bookings, call.id, 'booking');
@@ -195,6 +199,8 @@ const handlers: Record<RouteKey, Handler> = {
       ...info(e), rooms: e.rooms.length, bookings: e.bookings.length,
       staying: e.bookings.filter(b => b.status === 'Checked In').length,
       people: store.people.filter(p => !p.owner && e.members[p.id]).length,
+      collected: person.owner ? sum(e.bookings.map(b => b.amountPaid)) : 0,
+      due: person.owner ? sum(e.bookings.map(amountDue)) : 0,
     })));
   },
   'POST /api/events': ({ store, user, body }) => {
@@ -217,7 +223,8 @@ const handlers: Record<RouteKey, Handler> = {
     return { success: true };
   },
 
-  'GET /api/dashboard': ({ data }) => buildDashboard(counted(data), active(data)),
+  'GET /api/dashboard': ({ data }) => buildDashboard(counted(data), active(data),
+    sum(data.bookings.filter(b => b.paid && b.paidAt === today()).map(b => b.amountPaid))),
   'GET /api/reports': ({ data, query }) =>
     buildReport(data.bookings, new Map(data.rooms.map(r => [r.number, r.dormName])), reportRange(query)),
 
@@ -230,11 +237,14 @@ const handlers: Record<RouteKey, Handler> = {
     for (const b of rows) {
       const key = `${b.guestName.toLowerCase()}|${b.contact}`;
       const seen = people.get(key);
-      if (seen) seen.stays++;
-      else {
+      if (seen) {
+        seen.stays++;
+        seen.paid += b.amountPaid;
+        seen.due += amountDue(b);
+      } else {
         people.set(key, {
           name: b.guestName, contact: b.contact, city: b.city, gender: b.gender, stays: 1,
-          lastStatus: b.status, lastRoom: b.roomNo, lastDate: firstDay(b),
+          lastStatus: b.status, lastRoom: b.roomNo, lastDate: firstDay(b), paid: b.amountPaid, due: amountDue(b),
         });
       }
     }
@@ -247,6 +257,7 @@ const handlers: Record<RouteKey, Handler> = {
     return paged(data.bookings.filter(b =>
       (!f.room || has(b.roomNo, f.room)) && (!f.name || has(b.guestName, f.name)) && (!f.city || has(b.city, f.city))
       && (!f.contact || has(b.contact, f.contact)) && (!f.status || b.status === f.status)
+      && (!f.payment || (f.payment === 'paid' ? b.paid : amountDue(b) > 0))
       && (!f.gender || b.gender === f.gender) && (!f.bookingType || b.bookingType === f.bookingType)
       && (!f.from || firstDay(b) >= f.from) && (!f.to || (firstDay(b) !== '' && firstDay(b) <= f.to)),
     ).sort((a, b) => firstDay(b).localeCompare(firstDay(a)) || b.bookingId - a.bookingId), query);
@@ -254,23 +265,25 @@ const handlers: Record<RouteKey, Handler> = {
   'POST /api/bookings': call => {
     const { data, user, body } = call;
     const fields = newBooking(body);
-    claimBed(data, fields.roomNo, body.force === true);
+    const room = claimBed(data, fields.roomNo, body.force === true);
     const now = new Date().toISOString();
-    const b: Booking = { id: newId(), bookingId: call.store.nextBookingId++, ...fields, createdBy: user.email, updatedBy: user.email, createdAt: now, updatedAt: now };
+    const b: Booking = { id: newId(), bookingId: call.store.nextBookingId++, ...fields, ...checkPayment(unpaid(room.price), body, user.email), createdBy: user.email, updatedBy: user.email, createdAt: now, updatedAt: now };
     data.bookings.push(b);
     log(call, b.status === 'Reserved' ? 'reserve' : 'check_in', 'bookings', b.id, b.guestName);
     return b;
   },
-  'POST /api/bookings/:id/check-in': call => move(call, 'check_in', b => arrive(b, call.body)),
-  'POST /api/bookings/:id/check-out': call => move(call, 'check_out', leave),
-  'POST /api/bookings/:id/cancel': call => move(call, 'cancel', cancelled),
+  'POST /api/bookings/:id/check-in': call => move(call, 'check_in', b => arrive(b, call.body, call.user.email)),
+  'POST /api/bookings/:id/check-out': call => move(call, 'check_out', b => leave(b, call.body, call.user.email)),
+  'POST /api/bookings/:id/cancel': call => move(call, 'cancel', b => cancelled(b, call.body)),
+  'POST /api/bookings/:id/payment': call => move(call, 'take_payment', b => takePayment(b, call.body, call.user.email)),
   'PUT /api/bookings/:id': call => {
     const { data, body, id } = call;
     return move(call, 'update_booking', before => {
       checkEdit(body.updatedAt, before.updatedAt);
       const b = editBooking(before, body);
-      if (takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status))) claimBed(data, b.roomNo, body.force === true, id);
-      return b;
+      const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
+      const room = movesIn ? claimBed(data, b.roomNo, body.force === true, id) : null;
+      return { ...b, ...checkPayment(room && !before.paid ? unpaid(room.price) : pick(before), body, call.user.email) };
     });
   },
   'DELETE /api/bookings/:id': call => {
@@ -290,6 +303,7 @@ const handlers: Record<RouteKey, Handler> = {
   'PUT /api/rooms/:id': call => {
     const room = find(call.data.rooms, call.id, 'room');
     Object.assign(room, checkRoom(call.body, room));
+    for (const b of active(call.data)) if (b.roomNo === room.number && !b.paid) b.price = room.price;
     log(call, 'update_room', 'rooms', room.id, room.number);
     return room;
   },

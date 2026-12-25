@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { BedDouble, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
+import { rupees } from '../../shared/rules';
 import type { RoomWithCounts, Settings } from '../../shared/types';
 import { bedsText } from '../components/bookings';
+import { MoneyField } from '../components/payments';
 import { Filter, SearchBox, SelectField, SuggestField } from '../components/fields';
 import { toast } from '../components/toast';
 import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
@@ -39,7 +41,7 @@ export default function Rooms() {
         <div className="card overflow-hidden">
           {shown.length ? (
             <table className="table table-cards">
-              <thead><tr><th>Room</th><th>Building</th><th>Type</th><th className="num">Floor</th><th className="num">Beds</th><th>Now</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+              <thead><tr><th>Room</th><th>Building</th><th>Type</th><th className="num">Floor</th><th className="num">Beds</th><th className="num">Price a guest</th><th>Now</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {shown.map(r => {
                   const beds = bedsText(r);
@@ -50,6 +52,7 @@ export default function Rooms() {
                       <td data-label="Type">{r.type}</td>
                       <td data-label="Floor" className="num">{r.floor}</td>
                       <td data-label="Beds" className="num">{r.capacity}</td>
+                      <td data-label="Price a guest" className="num">{r.price ? rupees(r.price) : <span className="text-muted">Free</span>}</td>
                       <td data-label="Now"><Chip tone={beds.tone}>{beds.text}</Chip></td>
                       {canEdit && (
                         <td className="actions">
@@ -82,6 +85,7 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
   const [form, setForm] = useState({
     number: room?.number ?? '', dormName: room?.dormName ?? '', type: room?.type ?? '', floor: String(room?.floor ?? 1),
     capacity: String(room?.capacity ?? 4), active: room?.active ?? true, description: room?.description ?? '',
+    charge: !!room?.price, price: room?.price ? String(room.price) : '',
   });
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const { busy, error, run } = useAction();
@@ -92,7 +96,8 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
   return (
     <Dialog title={room ? `Edit room ${room.number}` : 'Add a room'} onClose={onClose}
       onSubmit={() => run(async () => {
-        const body = { ...form, type: form.type || types[0], floor: Number(form.floor), capacity: Number(form.capacity) };
+        const { charge, price, ...rest } = form;
+        const body = { ...rest, price: charge ? Number(price) : 0, type: form.type || types[0], floor: Number(form.floor), capacity: Number(form.capacity) };
         await (room ? api('PUT', `/api/rooms/${room.id}`, body) : api('POST', '/api/rooms', body));
         refresh();
         toast(room ? `Room ${form.number} is updated` : `Room ${form.number} is added`);
@@ -107,6 +112,11 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
         <TextField label="Beds" type="number" inputMode="numeric" required min={1} max={500} value={form.capacity} onChange={e => set({ capacity: e.target.value })}
           hint={taken > Number(form.capacity) ? `${taken} beds are taken, so it will show as overbooked` : undefined} />
         <TextField label="Floor" type="number" inputMode="numeric" required min={-5} max={100} value={form.floor} onChange={e => set({ floor: e.target.value })} />
+        <div role="group" aria-label="Price" className="col-span-full space-y-3 rounded-[14px] border border-line p-4">
+          <Switch label="Charge for this room" hint="Each guest pays once for their stay" checked={form.charge} onChange={charge => set({ charge })} />
+          {form.charge && <MoneyField label="Price per guest" min={1} value={form.price} onChange={price => set({ price })}
+            hint={taken > 0 ? 'Guests already in this room who haven’t paid will owe this price too' : undefined} />}
+        </div>
         <TextArea label="Notes" wide rows={2} maxLength={500} value={form.description} onChange={e => set({ description: e.target.value })} />
         <div className="col-span-full"><Switch label="Open for guests" hint={form.active ? 'New guests can be added' : 'No new guests; people already here stay'} checked={form.active} onChange={active => set({ active })} /></div>
       </div>

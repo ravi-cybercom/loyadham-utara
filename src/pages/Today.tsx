@@ -2,22 +2,21 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Plus } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { dueState } from '../../shared/rules';
+import { amountDue, dueState, rupees } from '../../shared/rules';
 import type { Booking, Dashboard } from '../../shared/types';
 import { GuestRow, MoveDialog, type Move } from '../components/bookings';
 import { Empty, Loaded, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
-import { useCan, useSession } from '../lib/session';
+import { useCan } from '../lib/session';
 
 export default function Today() {
-  const user = useSession(s => s.user)!;
   const state = useApi<Dashboard>('/api/dashboard');
   const canBook = useCan(ROUTES['POST /api/bookings']);
   const [move, setMove] = useState<Move>(null);
 
   return (
     <>
-      <PageHead title={`Jay Swaminarayan, ${user.name}`}
+      <PageHead title="Today"
         note={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}>
         {canBook && <Link to="/bookings" className="btn btn-main"><Plus size={17} aria-hidden />New booking</Link>}
       </PageHead>
@@ -48,6 +47,8 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
       inHouse, reserved, leaving: sorted(inHouse), arriving: sorted(reserved), buildings: [...buildings],
       beds: open.reduce((n, r) => n + r.capacity, 0),
       free: open.reduce((n, r) => n + Math.max(0, r.capacity - r.guests.length), 0),
+      owing: all.filter(b => amountDue(b) > 0).sort((a, b) => a.status.localeCompare(b.status) || a.roomNo.localeCompare(b.roomNo, 'en', { numeric: true })),
+      charges: rooms.some(r => r.price > 0) || all.some(b => b.price > 0),
       repairs: rooms.filter(r => r.needsRepair),
     };
   }, [rooms, today]);
@@ -66,6 +67,8 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <div className="contents xl:block xl:space-y-5">
           <People title="Arriving" none="No one else is due to arrive today" list={s.arriving} act={act} />
+          {s.charges && <People title="Not paid" none="Everyone has paid" list={s.owing} act={act}
+            note={`${rupees(s.owing.reduce((n, b) => n + b.price, 0))} still to come, ${rupees(data.collected)} received today`} />}
           <section className="card p-5 max-xl:order-1">
             <h2 className="mb-4 text-[21px]">Beds by building</h2>
             <ul className="space-y-4">
@@ -96,9 +99,12 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
   );
 }
 
-const People = ({ title, list, none, act }: { title: string; list: Booking[]; none: string; act?: (m: Move) => void }) => (
+const People = ({ title, list, none, note, act }: { title: string; note?: string; list: Booking[]; none: string; act?: (m: Move) => void }) => (
   <section className="card overflow-hidden">
-    <h2 className="border-b border-line px-5 py-4 text-[21px]">{title} <span className="font-normal text-muted">{list.length || ''}</span></h2>
+    <div className="border-b border-line px-5 py-4">
+      <h2 className="text-[21px]">{title} <span className="font-normal text-muted">{list.length || ''}</span></h2>
+      {note && <p className="mt-0.5 text-[14px] text-muted">{note}</p>}
+    </div>
     {list.length
       ? <ul className="xl:max-h-[460px] xl:overflow-y-auto">{list.map(b => <GuestRow key={b.id} booking={b} room act={act} />)}</ul>
       : <Empty icon={CheckCircle2} title={none} />}

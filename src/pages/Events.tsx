@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { eventState, type EventState } from '../../shared/rules';
+import { eventState, rupees, type EventState } from '../../shared/rules';
 import type { EventDetails, EventInfo } from '../../shared/types';
 import { DateTile, EventFacts, StateChip } from '../components/events';
 import { DateField } from '../components/fields';
@@ -55,6 +55,7 @@ export default function Events() {
                             <div key={label} className="flex min-w-0 flex-col-reverse"><dt className="text-[12px] text-muted">{label}</dt><dd className="text-[18px] leading-tight font-semibold">{n}</dd></div>
                           ))}
                         </dl>
+                        {owner && e.collected + e.due > 0 && <p className="text-[14px] text-muted"><strong className="text-ink">{rupees(e.collected)}</strong> received{e.due > 0 && `, ${rupees(e.due)} not paid yet`}</p>}
                         {e.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{e.notes}</p>}
                         <div className="mt-auto flex min-h-11 items-center justify-between gap-2">
                           <Button small onClick={() => open(e)}>{e.id === eventId ? 'Go to Today' : 'Open event'}<span className="sr-only">: {e.name}</span></Button>

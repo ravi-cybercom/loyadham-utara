@@ -1,16 +1,17 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
+import { BedDouble, Clock, DoorClosed, IndianRupee, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { dueState, occupancyStatus } from '../../shared/rules';
+import { amountDue, dueState, occupancyStatus, rupees } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import { beddingText, GuestRow, MoveDialog, type Move } from '../components/bookings';
 import { Filter, Filters, SearchBox } from '../components/fields';
+import { payLine } from '../components/payments';
 import { Chip, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 
-const NONE = { q: '', dorm: '', type: '', status: '', city: '', gender: '', closed: false, reserved: false, due: false };
+const NONE = { q: '', dorm: '', type: '', status: '', city: '', gender: '', closed: false, reserved: false, due: false, unpaid: false };
 type Filters = typeof NONE;
 const KEY = 'utara-occupancy';
 
@@ -42,13 +43,14 @@ export default function Occupancy() {
       <Loaded state={state} rows={8}>{data => <Grid data={data} filters={filters} change={change} onOpen={setOpen} />}</Loaded>
       {room && !move && (
         <Dialog title={`Room ${room.number}`} width={720} onClose={() => setOpen(null)}
-          note={`${room.dormName ? `${room.dormName}, ` : ''}${room.type}, ${room.guests.length} of ${room.capacity} beds taken`}
+          note={`${room.dormName ? `${room.dormName}, ` : ''}${room.type}, ${room.guests.length} of ${room.capacity} beds taken${room.price ? `, ${rupees(room.price)} a guest` : ''}`}
           footer={canBook && room.active && <Link className="btn btn-main" to={`/bookings?room=${encodeURIComponent(room.number)}`}><Plus size={17} aria-hidden />Add a guest</Link>}>
           {room.description && <p className="mb-3 text-muted">{room.description}</p>}
           {room.guests.length
             ? <ul className="-mx-5 -my-2">{room.guests.map(b => (
               <GuestRow key={b.id} booking={b} act={canBook ? setMove : undefined}>
                 {beddingText(b) && <div className="text-[14px] text-muted">Bedding: {beddingText(b)}</div>}
+                {payLine(b) && <div className="text-[14px] text-muted">Paid {payLine(b)}</div>}
                 {b.notes && <div className="text-[14px]">{b.notes}</div>}
               </GuestRow>))}
             </ul>
@@ -75,6 +77,10 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
   const type = lists.types.includes(f.type) ? f.type : '';
   const city = lists.cities.includes(f.city) ? f.city : '';
 
+  // Payments show only where some room or guest has a price
+  const charges = useMemo(() => rooms.some(r => r.price > 0 || r.guests.some(g => g.price > 0)), [rooms]);
+  const unpaid = f.unpaid && charges;
+
   const shown = useMemo(() => {
     const q = f.q.trim().toLowerCase();
     return rooms.filter(r =>
@@ -86,12 +92,13 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
       && (!f.gender || r.guests.some(g => g.gender === f.gender))
       && (!f.reserved || r.reserved > 0)
       && (!f.due || r.guests.some(g => dueState(g, today)))
+      && (!unpaid || r.guests.some(g => amountDue(g) > 0))
       && (!q || r.number.toLowerCase().includes(q) || r.guests.some(g => g.guestName.toLowerCase().includes(q))));
-  }, [rooms, today, f, dorm, type, city]);
+  }, [rooms, today, f, dorm, type, city, unpaid]);
 
   const count = (n: (r: RoomWithGuests) => number) => shown.reduce((sum, r) => sum + n(r), 0);
   const beds = count(r => (r.active ? r.capacity : 0));
-  const picked = [dorm, type, f.status, city, f.gender].filter(Boolean).length + [f.closed, f.reserved, f.due].filter(Boolean).length;
+  const picked = [dorm, type, f.status, city, f.gender].filter(Boolean).length + [f.closed, f.reserved, f.due, unpaid].filter(Boolean).length;
   const buildings = unique(shown.map(r => r.dormName || 'Other rooms'));
   const open = useCallback((id: string) => onOpen(id), [onOpen]);
 
@@ -112,7 +119,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
           <Filter all="Any occupancy" value={f.status} options={['Vacant', 'Partial', 'Full', 'Overbooked']} onChange={v => change({ status: v })} />
           <Filter all="All cities" value={city} options={lists.cities} onChange={v => change({ city: v })} />
           <Filter all="Any gender" value={f.gender} options={['Male', 'Female', 'Other']} onChange={v => change({ gender: v })} />
-          {([['due', 'Due today or late'], ['reserved', 'With reservations'], ['closed', 'Show closed rooms']] as const).map(([key, label]) => (
+          {([['due', 'Due today or late'], ...(charges ? [['unpaid', 'Not paid'] as const] : []), ['reserved', 'With reservations'], ['closed', 'Show closed rooms']] as const).map(([key, label]) => (
             <button key={key} className="toggle-chip max-sm:justify-center max-sm:!rounded-[11px] max-sm:!px-2" aria-pressed={f[key]} onClick={() => change({ [key]: !f[key] })}>{label}</button>
           ))}
         </Filters>
@@ -138,6 +145,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
   const taken = r.guests.length;
   const status = occupancyStatus(taken, r.capacity);
   const due = r.guests.map(g => dueState(g, today));
+  const owing = r.guests.filter(g => amountDue(g) > 0).length;
   const n = (f: (g: RoomWithGuests['guests'][number]) => boolean) => r.guests.filter(f).length;
   const children = n(g => g.ageCategory === 'Child');
   const people = [
@@ -153,14 +161,15 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
         <span className="text-[19px] font-semibold tracking-tight">{r.number}</span>
         {r.active ? <Chip tone={OCCUPANCY_TONE[status]}>{status}</Chip> : <Chip tone="grey" icon={DoorClosed}>Closed</Chip>}
       </span>
-      <span className="text-[14px] text-muted">{r.type}</span>
+      <span className="text-[14px] text-muted">{r.type}{r.price > 0 && `, ${rupees(r.price)} a guest`}</span>
       <Beds checkedIn={r.checkedIn} reserved={r.reserved} capacity={r.capacity} />
       <span className="text-[14px]"><strong>{taken}</strong> of {r.capacity} beds{r.reserved > 0 && <span className="text-blue">, {r.reserved} reserved</span>}</span>
       {people.length > 0 && <span className="text-[14px] text-muted">{people.join(', ')}</span>}
       {bedding && <span className="text-[13px] text-muted max-sm:hidden">{bedding}</span>}
-      {(due.some(Boolean) || r.needsRepair) && (
+      {(due.some(Boolean) || r.needsRepair || owing > 0) && (
         <span className="mt-auto flex flex-wrap gap-1.5 pt-1">
           {due.includes('overdue') ? <Chip tone="red" icon={TriangleAlert}>Late</Chip> : due.includes('today') && <Chip tone="amber" icon={Clock}>Due today</Chip>}
+          {owing > 0 && <Chip tone="amber" icon={IndianRupee}>{owing} not paid</Chip>}
           {r.needsRepair && <Chip tone="grey" icon={Wrench}>Repair</Chip>}
         </span>
       )}

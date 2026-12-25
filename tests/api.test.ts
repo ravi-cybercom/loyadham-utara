@@ -256,6 +256,97 @@ describe.each(backends)('%s', (name, make) => {
     expect((await api.call('viewer', 'GET', `/api/reports?from=${now}&to=${day}`)).status).toBe(400);
   });
 
+  describe('payments', () => {
+    const room = (price: unknown) => ({ dormName: 'Paid Bhavan', type: 'VIP', capacity: 50, price });
+    const book = (over = {}) => ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'P-1', city: 'Paytown', ...over }));
+    const report = async () => (await ok('viewer', 'GET', '/api/reports?city=Paytown')).money;
+    const pays = (id: string, body = {}) => api.call('desk', 'POST', `/api/bookings/${id}/payment`, body);
+    let roomId: string;
+
+    it('gives a room a price in whole rupees, or none', async () => {
+      for (const wrong of [-1, 1.5, 'x', 1_000_001]) expect((await api.call('editor', 'POST', '/api/rooms', { number: 'P-1', ...room(wrong) })).status, String(wrong)).toBe(400);
+      const r = await ok('editor', 'POST', '/api/rooms', { number: 'P-1', ...room(500) });
+      expect(r.price).toBe(500);
+      roomId = r.id;
+      expect((await ok('editor', 'POST', '/api/rooms', { number: 'P-2', capacity: 50 })).price).toBe(0);
+    });
+
+    it('takes the price from the room, and the amount from the desk', async () => {
+      const full = await book({ paid: true, amountPaid: 500, price: 1 });
+      expect(full).toMatchObject({ price: 500, paid: true, amountPaid: 500, paidAt: today(), paidBy: 'desk@example.org' });
+      expect(await book({ paid: true, amountPaid: 350 })).toMatchObject({ price: 500, paid: true, amountPaid: 350 });
+      expect(await book({ paid: true })).toMatchObject({ amountPaid: 500 });
+      expect(await book({ amountPaid: 200, paidBy: 'someone' })).toMatchObject({ price: 500, paid: false, amountPaid: 0, paidBy: '' });
+      expect(await book({ bookingType: 'Reservation', paid: true, amountPaid: 400 })).toMatchObject({ status: 'Reserved', paid: true, amountPaid: 400 });
+      // A free room takes no money
+      expect(await book({ roomNo: 'P-2', paid: true, amountPaid: 100 })).toMatchObject({ price: 0, paid: false, amountPaid: 0 });
+      expect((await api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'P-1', paid: true, amountPaid: -5 }))).status).toBe(400);
+      expect(await report()).toMatchObject({ payments: 4, collected: 1750, discount: 250, unpaid: 1, due: 500, buildings: [{ name: 'Paid Bhavan', payments: 4, collected: 1750, discount: 250, unpaid: 1, due: 500 }] });
+    });
+
+    it('takes a payment later, once', async () => {
+      const b = await book({ guestName: 'Later Payer' });
+      expect((await api.call('viewer', 'POST', `/api/bookings/${b.id}/payment`, {})).status).toBe(403);
+      expect((await pays(b.id, { amountPaid: 450 })).body).toMatchObject({ status: 'Checked In', paid: true, amountPaid: 450, paidBy: 'desk@example.org' });
+      expect((await pays(b.id, { amountPaid: 450 })).status).toBe(409);
+      expect((await api.call('desk', 'POST', `/api/bookings/${b.id}/check-out`, { paid: true, amountPaid: 500 })).status).toBe(409);
+      const free = await book({ roomNo: 'P-2' });
+      expect((await pays(free.id)).status).toBe(409);
+      await ok('desk', 'POST', `/api/bookings/${free.id}/check-out`);
+    });
+
+    it('takes a payment at check-in and at check-out', async () => {
+      const held = await book({ bookingType: 'Reservation' });
+      expect(await ok('desk', 'POST', `/api/bookings/${held.id}/check-in`, { pillow: 1, paid: true, amountPaid: 300 })).toMatchObject({ status: 'Checked In', pillow: 1, paid: true, amountPaid: 300 });
+      const b = await book();
+      expect(await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { paid: true, amountPaid: 500 })).toMatchObject({ status: 'Checked Out', paid: true, amountPaid: 500 });
+      // Leaving without paying is still owed, and can be paid afterwards
+      const owes = await book({ guestName: 'Left Owing' });
+      expect(await ok('desk', 'POST', `/api/bookings/${owes.id}/check-out`, { paid: false })).toMatchObject({ status: 'Checked Out', paid: false, price: 500 });
+      expect((await ok('editor', 'GET', '/api/bookings?payment=due&name=Left')).total).toBe(1);
+      expect((await pays(owes.id)).body.paid).toBe(true);
+      expect((await ok('editor', 'GET', '/api/bookings?payment=due&name=Left')).total).toBe(0);
+      expect((await ok('editor', 'GET', '/api/bookings?payment=paid&name=Left')).total).toBe(1);
+    });
+
+    it('keeps or gives back the money of a cancelled reservation', async () => {
+      const before = await report();
+      const [kept, back] = [await book({ bookingType: 'Reservation', paid: true }), await book({ bookingType: 'Reservation', paid: true })];
+      expect(await ok('desk', 'POST', `/api/bookings/${kept.id}/cancel`)).toMatchObject({ status: 'Cancelled', paid: true, amountPaid: 500 });
+      expect(await ok('desk', 'POST', `/api/bookings/${back.id}/cancel`, { refunded: true })).toMatchObject({ status: 'Cancelled', paid: false, amountPaid: 0 });
+      const after = await report();
+      expect([after.collected - before.collected, after.due - before.due]).toEqual([500, 0]);
+      expect((await pays(back.id)).status).toBe(409);
+    });
+
+    it('corrects a payment in an edit, and follows the room’s price until it is paid', async () => {
+      const [a, b] = [await book({ guestName: 'Moves Room' }), await book({ guestName: 'Paid Already', paid: true })];
+      expect(await ok('editor', 'PUT', `/api/bookings/${b.id}`, { paid: true, amountPaid: 100, price: 5 })).toMatchObject({ price: 500, amountPaid: 100 });
+      expect(await ok('editor', 'PUT', `/api/bookings/${b.id}`, { city: 'Paytown' })).toMatchObject({ paid: true, amountPaid: 100 });
+      // A new price reaches the guest who hasn't paid, not the one who has
+      await ok('editor', 'PUT', `/api/rooms/${roomId}`, { price: 600 });
+      const now = async (id: string) => (await ok('desk', 'GET', '/api/bookings/active')).find((x: { id: string }) => x.id === id);
+      expect((await now(a.id)).price).toBe(600);
+      expect((await now(b.id)).price).toBe(500);
+      expect((await ok('editor', 'PUT', `/api/bookings/${a.id}`, { roomNo: 'P-2' })).price).toBe(0);
+      expect((await ok('editor', 'PUT', `/api/bookings/${b.id}`, { roomNo: 'P-2' }))).toMatchObject({ price: 500, paid: true, amountPaid: 100 });
+      expect((await ok('editor', 'PUT', `/api/bookings/${b.id}`, { roomNo: 'P-1', paid: false }))).toMatchObject({ price: 500, paid: false, amountPaid: 0, paidAt: '' });
+    });
+
+    it('adds up for a guest, for today and for the event', async () => {
+      const contact = '11 22 33';
+      await book({ guestName: 'Two Stays', contact, paid: true, amountPaid: 550 });
+      await book({ guestName: 'Two Stays', contact });
+      expect((await ok('editor', 'GET', '/api/guests?q=Two')).data[0]).toMatchObject({ stays: 2, paid: 550, due: 600 });
+      const { money, daily } = await ok('owner', 'GET', '/api/reports');
+      expect(daily.at(-1)).toMatchObject({ date: today(), collected: (await ok('desk', 'GET', '/api/dashboard')).collected });
+      const find = async (who: Who) => (await ok(who, 'GET', '/api/events')).find((e: { id: string }) => e.id === main);
+      expect(await find('owner')).toMatchObject({ collected: money.collected, due: money.due });
+      expect(await find('editor')).toMatchObject({ collected: 0, due: 0 });
+      expect((await ok('owner', 'GET', '/api/audit-logs')).some((l: { action: string; label: string }) => l.action === 'take_payment' && l.label === 'Later Payer')).toBe(true);
+    });
+  });
+
   it('tracks repairs and flags the room', async () => {
     const t = await ok('desk', 'POST', '/api/maintenance', { roomNo: 'T-10', description: 'Leak', priority: 'High', category: 'Plumbing' });
     expect(t).toMatchObject({ status: 'Reported', dateReported: now, reportedBy: 'desk@example.org' });

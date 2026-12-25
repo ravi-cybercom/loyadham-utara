@@ -61,8 +61,9 @@ route('GET /api/bookings/active', ({ event }) => bookings.active(event));
 route('GET /api/bookings', ({ event, query }) => bookings.search(event, query));
 route('POST /api/bookings', ({ user, event, body }) => bookings.create(user, event, body), 201);
 route('POST /api/bookings/:id/check-in', ({ user, event, id, body }) => bookings.checkIn(user, event, id, body));
-route('POST /api/bookings/:id/check-out', ({ user, event, id }) => bookings.checkOut(user, event, id));
-route('POST /api/bookings/:id/cancel', ({ user, event, id }) => bookings.cancel(user, event, id));
+route('POST /api/bookings/:id/check-out', ({ user, event, id, body }) => bookings.checkOut(user, event, id, body));
+route('POST /api/bookings/:id/cancel', ({ user, event, id, body }) => bookings.cancel(user, event, id, body));
+route('POST /api/bookings/:id/payment', ({ user, event, id, body }) => bookings.pay(user, event, id, body));
 route('PUT /api/bookings/:id', ({ user, event, id, body }) => bookings.update(user, event, id, body));
 route('DELETE /api/bookings/:id', ({ user, event, id }) => bookings.remove(user, event, id));
 
@@ -72,8 +73,8 @@ route('GET /api/rooms', async ({ event }) => sortRooms(await bookings.roomsWithC
 route('POST /api/rooms', async ({ user, event, body }) => {
   const r = checkRoom(body);
   const { rows } = await getPool().query(
-    `INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event]);
+    `INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event, r.price]);
   const room = toRoom(rows[0]);
   await audit(getPool(), event, user.email, 'create_room', 'rooms', room.id, null, room);
   return room;
@@ -85,9 +86,10 @@ route('PUT /api/rooms/:id', ({ user, event, id, body }) => tx(async db => {
   const before = toRoom(found[0]);
   const r = checkRoom(body, before);
   const { rows } = await db.query(
-    `UPDATE rooms SET dorm_name=$1, type=$2, floor=$3, capacity=$4, status=$5, description=$6, updated_at=NOW() WHERE id=$7 RETURNING *`,
-    [r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, id]);
+    `UPDATE rooms SET dorm_name=$1, type=$2, floor=$3, capacity=$4, status=$5, description=$6, price=$8, updated_at=NOW() WHERE id=$7 RETURNING *`,
+    [r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, id, r.price]);
   const after = toRoom(rows[0]);
+  if (after.price !== before.price) await bookings.repriceRoom(db, event, after);
   await audit(db, event, user.email, 'update_room', 'rooms', id, before, after);
   return after;
 }));

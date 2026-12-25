@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { open, signInAs, watch } from './helpers';
 
 const PAGES: [path: string, heading: string | RegExp][] = [
-  ['/', /Jay Swaminarayan/], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
+  ['/', 'Today'], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
   ['/services', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
   ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'], ['/events', 'Events'],
 ];
@@ -84,12 +84,20 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await shot('room');
   await close();
   await open(page, '/bookings', 'Bookings');
+  await page.getByRole('combobox', { name: 'Room', exact: true }).fill('g101');
+  await page.getByRole('option', { name: /^G-101/ }).click();
+  await page.getByText('Payment received').click();
+  await page.getByLabel('Amount received').fill('400');
+  await check(page, 'booking-paid', info.project.name);
   await page.getByRole('button', { name: /^Check out / }).first().click();
   await shot('check-out');
   await close();
   await open(page, '/bookings?tab=reservations', 'Bookings');
   await page.getByRole('button', { name: /^Check in / }).nth(1).click();
   await shot('check-in');
+  await close();
+  await page.getByRole('button', { name: /^Take payment from / }).first().click();
+  await shot('payment');
   await close();
   await open(page, '/services', 'Services');
   await page.getByRole('button', { name: 'New ticket' }).click();
@@ -107,6 +115,7 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await close();
   await open(page, '/rooms', 'Rooms');
   await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByRole('dialog').getByText('Charge for this room').click();
   await shot('add-room');
   await close();
   await open(page, '/staff', 'Staff');

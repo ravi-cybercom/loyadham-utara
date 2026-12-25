@@ -2,13 +2,14 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { BedDouble, Check, Clock, TriangleAlert } from 'lucide-react';
 import { showNear } from '../../shared/dates';
-import { dueOut, dueState, occupancyStatus } from '../../shared/rules';
+import { amountDue, dueOut, dueState, occupancyStatus, rupees } from '../../shared/rules';
 import type { Booking, RoomWithCounts } from '../../shared/types';
 import { api, HttpError } from '../lib/api';
 import { refresh } from '../lib/data';
 import { Drop } from './fields';
+import { NOT_PAID, PayChip, PayDialog, payBody, PaymentFields } from './payments';
 import { toast } from './toast';
-import { Bedding, Button, Chip, Confirm, Dialog, Field, NO_EXTRAS, Notice, useAction } from './ui';
+import { Bedding, Button, Chip, Confirm, Dialog, Field, NO_EXTRAS, Notice, Switch, useAction } from './ui';
 
 const THINGS = [['mattress', 'mattresses'], ['pillow', 'pillows'], ['blanket', 'blankets']] as const;
 /** "2 mattresses, 1 pillow", or nothing when none was given */
@@ -39,11 +40,12 @@ const stayLine = (b: Booking) => [
 
 export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const [extras, setExtras] = useState(NO_EXTRAS);
+  const [pay, setPay] = useState(NOT_PAID);
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Check in ${booking.guestName}`} note={`Room ${booking.roomNo}`} width={460} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/check-in`, extras);
+        await api('POST', `/api/bookings/${booking.id}/check-in`, { ...extras, ...payBody(pay) });
         refresh();
         toast(`${booking.guestName} is checked in`);
         onClose();
@@ -51,43 +53,62 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy} icon={Check}>Check in</Button></>}>
       {error && <Notice tone="red">{error}</Notice>}
       <p className="mb-4 text-muted">{person(booking).join(', ')}</p>
-      <Bedding value={extras} onChange={setExtras} />
+      <div className="space-y-4">
+        {amountDue(booking) > 0 ? <PaymentFields price={booking.price} value={pay} onChange={setPay} /> : booking.paid && <PayChip booking={booking} />}
+        <Bedding value={extras} onChange={setExtras} />
+      </div>
     </Dialog>
   );
 }
 
 export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const items = beddingText(booking);
+  const due = amountDue(booking);
+  const [pay, setPay] = useState(NOT_PAID);
+  const { busy, error, run } = useAction();
   return (
-    <Confirm title={`Check out ${booking.guestName}?`} action="Check out" onClose={onClose} onConfirm={async () => {
-      await api('POST', `/api/bookings/${booking.id}/check-out`);
-      refresh();
-      toast(`${booking.guestName} is checked out`);
-    }}>
+    <Dialog title={`Check out ${booking.guestName}?`} width={420} onClose={onClose}
+      onSubmit={() => run(async () => {
+        await api('POST', `/api/bookings/${booking.id}/check-out`, payBody(pay));
+        refresh();
+        toast(`${booking.guestName} is checked out`);
+        onClose();
+      })}
+      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy}>Check out</Button></>}>
+      {error && <Notice tone="red">{error}</Notice>}
       <p>This frees their bed in room {booking.roomNo}.</p>
       {items && <p className="mt-2">Bedding to collect: <strong>{items}</strong>.</p>}
-    </Confirm>
+      {due > 0 && <div className="mt-4">
+        {!pay.paid && <Notice tone="amber">{rupees(due)} is not paid yet. If they leave without paying, it stays on the not paid list.</Notice>}
+        <PaymentFields price={due} value={pay} onChange={setPay} />
+      </div>}
+    </Dialog>
   );
 }
 
 export function CancelDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
+  const [refunded, setRefunded] = useState(false);
   return (
     <Confirm title={`Cancel ${booking.guestName}’s reservation?`} action="Cancel reservation" look="danger" onClose={onClose} onConfirm={async () => {
-      await api('POST', `/api/bookings/${booking.id}/cancel`);
+      await api('POST', `/api/bookings/${booking.id}/cancel`, { refunded });
       refresh();
       toast('The reservation is cancelled');
     }}>
       The bed in room {booking.roomNo} becomes free. The booking stays in History as cancelled.
+      {booking.paid && booking.amountPaid > 0 && <div className="mt-4 border-t border-line pt-3">
+        <Switch label={`Give back ${rupees(booking.amountPaid)}`} hint={refunded ? 'It no longer counts as money received' : 'Off: you keep the money, and it stays in the reports'} checked={refunded} onChange={setRefunded} />
+      </div>}
     </Confirm>
   );
 }
 
-export type Move = { kind: 'in' | 'out' | 'cancel'; booking: Booking } | null;
+export type Move = { kind: 'in' | 'out' | 'cancel' | 'pay'; booking: Booking } | null;
 
 export function MoveDialog({ move, onClose }: { move: Move; onClose: () => void }) {
   if (!move) return null;
   if (move.kind === 'in') return <CheckInDialog booking={move.booking} onClose={onClose} />;
   if (move.kind === 'out') return <CheckOutDialog booking={move.booking} onClose={onClose} />;
+  if (move.kind === 'pay') return <PayDialog booking={move.booking} onClose={onClose} />;
   return <CancelDialog booking={move.booking} onClose={onClose} />;
 }
 
@@ -101,13 +122,15 @@ export function GuestRow({ booking: b, room, act, children }: { booking: Booking
           <span className="font-semibold [overflow-wrap:anywhere]">{b.guestName}</span>
           {b.status === 'Reserved' && !room && <Chip tone="blue">Reserved</Chip>}
           <DueChip booking={b} />
+          <PayChip booking={b} />
         </div>
         <div className="text-[14px] text-muted"><Facts of={[...person(b), b.contact]} /></div>
         <div className="text-[14px] text-muted"><Facts of={stayLine(b)} /></div>
         {children}
       </div>
       {act && (
-        <div className="ml-auto flex gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+        <div className="ml-auto flex gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2">
+          {amountDue(b) > 0 && <Button small onClick={() => act({ kind: 'pay', booking: b })} aria-label={`Take payment from ${b.guestName}`}>Take payment</Button>}
           {b.status === 'Reserved' ? <>
             <Button small onClick={() => act({ kind: 'cancel', booking: b })} aria-label={`Cancel ${b.guestName}’s reservation`}>Cancel</Button>
             <Button small look="main" onClick={() => act({ kind: 'in', booking: b })} aria-label={`Check in ${b.guestName}`}>Check in</Button>
@@ -169,7 +192,7 @@ export function RoomPicker({ rooms, value, onChange, repairs }: { rooms: RoomWit
                 return (
                   <div key={r.id} id={`${id}-${i}`} role="option" aria-selected={i === at} data-at={i === at || undefined} className="option !font-normal" onClick={() => pick(r)}>
                     <span className="font-semibold">{r.number}</span>
-                    <span className="min-w-0 flex-1 truncate text-[14px] text-muted">{r.dormName}, {r.type}</span>
+                    <span className="min-w-0 flex-1 truncate text-[14px] text-muted">{r.dormName}, {r.type}{r.price > 0 && `, ${rupees(r.price)}`}</span>
                     <Chip tone={beds.tone}>{beds.text}</Chip>
                   </div>
                 );
@@ -189,7 +212,7 @@ function RoomHint({ room }: { room: RoomWithCounts }) {
   return (
     <span className="flex items-center gap-1.5">
       <BedDouble size={15} aria-hidden />
-      {taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}
+      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}
     </span>
   );
 }

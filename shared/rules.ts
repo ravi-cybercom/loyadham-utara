@@ -3,7 +3,7 @@
 import { addDays, daysBetween, isDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import type {
-  Booking, BookingStatus, Dashboard, EventInfo, GenderCount, OccupancyStatus, Permissions, Report, Role,
+  Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Report, Role,
   Room, RoomWithCounts, RoomWithGuests, StaffMember, Ticket,
 } from './types.js';
 
@@ -51,6 +51,16 @@ function count(value: unknown, label: string, max = 99): number {
   return n;
 }
 
+const MAX_PRICE = 1_000_000;
+function rupeesIn(value: unknown, label: string): number {
+  const n = typeof value === 'string' && value.trim() === '' ? NaN : Number(value ?? 0);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_PRICE) throw bad(`${label} must be in whole rupees, up to ${rupees(MAX_PRICE)}`);
+  return n;
+}
+
+/** 1500 -> ₹1,500 */
+export const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+
 function oneOf<T extends string>(value: unknown, options: readonly T[], label: string, fallback: T): T {
   if (value === undefined || value === null || value === '') return fallback;
   if (!options.includes(value as T)) throw bad(`${label} must be one of: ${options.join(', ')}`);
@@ -72,7 +82,7 @@ export function checkPassword(value: unknown): string {
 }
 
 // ── Bookings ──────────────────────────────────────────────────────────────────
-export type BookingFields = Omit<Booking, 'id' | 'bookingId' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>;
+export type BookingFields = Omit<Booking, 'id' | 'bookingId' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt' | keyof Payment>;
 
 /** Puts each status's dates in the right place and works out the length of stay. */
 function settleDates(b: BookingFields, now: string): BookingFields {
@@ -142,24 +152,52 @@ export const extras = (body: Body) => ({
   mattress: count(body.mattress, 'Mattresses'),
 });
 
-// Moving a booking along: arrive, leave, cancel
-export function arrive(b: Booking, body: Body): Partial<Booking> {
-  if (b.status !== 'Reserved') throw new HttpError(409, `${b.guestName} is already ${b.status.toLowerCase()}`);
-  const now = today();
-  return { status: 'Checked In', checkIn: now, estCheckOut: b.estCheckOut && b.estCheckOut < now ? '' : b.estCheckOut, ...extras(body) };
+// ── Payments ──────────────────────────────────────────────────────────────────
+export const unpaid = (price: number): Payment => ({ price, paid: false, amountPaid: 0, paidAt: '', paidBy: '' });
+
+const received = (price: number, amount: unknown, by: string): Payment =>
+  ({ price, paid: true, amountPaid: rupeesIn(amount ?? price, 'The amount received'), paidAt: today(), paidBy: by });
+
+/** The payment on a new booking, or on an edited one. The price always comes from the room, never from the form. */
+export function checkPayment(before: Payment, body: Body, by: string): Payment {
+  if (body.paid === undefined || (before.price === 0 && !before.paid)) return before;
+  if (body.paid !== true) return unpaid(before.price);
+  const now = received(before.price, body.amountPaid, by);
+  return before.paid && before.amountPaid === now.amountPaid ? before : now;
 }
 
-export function leave(b: Booking): Partial<Booking> {
+/** Money taken for a booking that wasn't paid. Two desks can't both take it. */
+export function takePayment(b: Booking, body: Body, by: string): Partial<Booking> {
+  if (b.paid) throw new HttpError(409, `${b.guestName} has already paid ${rupees(b.amountPaid)}`);
+  if (!amountDue(b)) throw new HttpError(409, `${b.guestName} has nothing to pay`);
+  return received(b.price, body.amountPaid, by);
+}
+const paidToo = (b: Booking, body: Body, by: string) => (body.paid === true && (b.paid || amountDue(b)) ? takePayment(b, body, by) : {});
+
+type Paying = Pick<Booking, 'price' | 'paid' | 'amountPaid' | 'status'>;
+/** What a guest still has to pay */
+export const amountDue = (b: Paying) => (b.paid || b.status === 'Cancelled' ? 0 : b.price);
+export const discountOf = (b: Pick<Booking, 'price' | 'paid' | 'amountPaid'>) => (b.paid ? Math.max(0, b.price - b.amountPaid) : 0);
+
+// Moving a booking along: arrive, leave, cancel
+export function arrive(b: Booking, body: Body, by: string): Partial<Booking> {
+  if (b.status !== 'Reserved') throw new HttpError(409, `${b.guestName} is already ${b.status.toLowerCase()}`);
+  const now = today();
+  return { status: 'Checked In', checkIn: now, estCheckOut: b.estCheckOut && b.estCheckOut < now ? '' : b.estCheckOut, ...extras(body), ...paidToo(b, body, by) };
+}
+
+export function leave(b: Booking, body: Body, by: string): Partial<Booking> {
   if (b.status !== 'Checked In') throw new HttpError(409, `${b.guestName} is already ${b.status.toLowerCase()}`);
   const now = today();
   // A check-in dated tomorrow by mistake must not give a stay below zero
   const from = b.checkIn && b.checkIn < now ? b.checkIn : now;
-  return { status: 'Checked Out', checkIn: from, checkOut: now, daysStay: daysBetween(from, now) };
+  return { status: 'Checked Out', checkIn: from, checkOut: now, daysStay: daysBetween(from, now), ...paidToo(b, body, by) };
 }
 
-export function cancelled(b: Booking): Partial<Booking> {
+/** `refunded` says that the guest got their money back, so it no longer counts as received. */
+export function cancelled(b: Booking, body: Body): Partial<Booking> {
   if (b.status !== 'Reserved') throw new HttpError(409, `Only a reservation can be cancelled, and ${b.guestName} is ${b.status.toLowerCase()}`);
-  return { status: 'Cancelled' };
+  return { status: 'Cancelled', ...(body.refunded === true ? unpaid(b.price) : {}) };
 }
 
 export const takesBed = (status: BookingStatus) => status === 'Checked In' || status === 'Reserved';
@@ -204,6 +242,7 @@ export function checkRoom(body: Body, existing?: Room): Omit<Room, 'id'> {
     capacity,
     active: b.active !== false,
     description: longText(b.description, 500),
+    price: rupeesIn(b.price, 'The price'),
   };
 }
 
@@ -217,7 +256,7 @@ const byNumber = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 export const sortRooms = <T extends Pick<Room, 'dormName' | 'number'>>(rooms: T[]): T[] =>
   [...rooms].sort((a, b) => byNumber.compare(a.dormName, b.dormName) || byNumber.compare(a.number, b.number));
 
-export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], now = today()): Dashboard {
+export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], collected: number, now = today()): Dashboard {
   const guests = new Map<string, Booking[]>();
   for (const b of active) {
     const list = guests.get(b.roomNo);
@@ -228,7 +267,7 @@ export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], now =
     ...r,
     guests: (guests.get(r.number) ?? []).sort((a, b) => a.guestName.localeCompare(b.guestName)),
   }));
-  return { today: now, rooms: withGuests };
+  return { today: now, rooms: withGuests, collected };
 }
 
 // ── Services ──────────────────────────────────────────────────────────────────
@@ -392,10 +431,31 @@ export function buildReport(
   const cities = new Map<string, Report['cities'][number]>();
   const pending = new Map<string, Report['pending'][number]>();
   const days = new Map<string, Report['daily'][number]>();
-  for (let d = from; d <= to; d = addDays(d, 1)) days.set(d, { date: d, checkIns: 0, checkOuts: 0 });
+  for (let d = from; d <= to; d = addDays(d, 1)) days.set(d, { date: d, checkIns: 0, checkOuts: 0, collected: 0 });
+
+  const none = (): Money => ({ payments: 0, collected: 0, discount: 0, unpaid: 0, due: 0 });
+  const all = none();
+  const buildings = new Map<string, Money>();
 
   const totals = { checkIns: 0, checkOuts: 0, pending: 0 };
   for (const b of rows) {
+    const payDay = b.paid ? days.get(b.paidAt) : undefined;
+    const due = amountDue(b);
+    if (payDay || due) {
+      const building = roomDorms.get(b.roomNo) || 'Other rooms';
+      if (!buildings.has(building)) buildings.set(building, none());
+      for (const m of [all, buildings.get(building)!]) {
+        if (payDay) {
+          m.payments++;
+          m.collected += b.amountPaid;
+          m.discount += discountOf(b);
+        } else {
+          m.unpaid++;
+          m.due += due;
+        }
+      }
+      if (payDay) payDay.collected += b.amountPaid;
+    }
     const name = b.city || 'Not given';
     const key = name.toLowerCase();
     const cityRow = () => {
@@ -428,6 +488,7 @@ export function buildReport(
       b.checkIns.total - a.checkIns.total || b.checkOuts.total - a.checkOuts.total || a.city.localeCompare(b.city)),
     pending: [...pending.values()].sort((a, b) => b.total - a.total || a.city.localeCompare(b.city)),
     daily: [...days.values()],
+    money: { ...all, buildings: [...buildings].map(([name, m]) => ({ name, ...m })).sort((a, b) => a.name.localeCompare(b.name)) },
     totals,
   };
 }
@@ -445,5 +506,6 @@ export function bookingFilters(query: Record<string, unknown>) {
     room: q('room'), name: q('name'), city: q('city'), contact: q('contact'),
     status: q('status'), gender: q('gender'), bookingType: q('bookingType'),
     from: date(query.from, 'The start date'), to: date(query.to, 'The end date'),
+    payment: oneOf(query.payment, ['paid', 'due', ''], 'Payment', ''),
   };
 }

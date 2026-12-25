@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Phone, Users } from 'lucide-react';
+import { Check, Phone, Users } from 'lucide-react';
 import { showDate } from '../../shared/dates';
+import { rupees } from '../../shared/rules';
 import type { Booking, GuestSummary, Page } from '../../shared/types';
 import { SearchBox } from '../components/fields';
-import { BookingChip, Dialog, Empty, Loaded, PageHead, Pager } from '../components/ui';
+import { PayChip } from '../components/payments';
+import { BookingChip, Chip, Dialog, Empty, Loaded, PageHead, Pager } from '../components/ui';
 import { query, useApi, useDebounced } from '../lib/data';
 
 export default function Guests() {
@@ -20,7 +22,7 @@ export default function Guests() {
         <div className="card overflow-hidden">
           {data.length ? (
             <table className="table table-cards">
-              <thead><tr><th>Guest</th><th>City</th><th>Phone</th><th className="num">Stays</th><th>Last room</th><th>Last status</th></tr></thead>
+              <thead><tr><th>Guest</th><th>City</th><th>Phone</th><th className="num">Stays</th><th>Last room</th><th>Last status</th><th>Payment</th></tr></thead>
               <tbody>
                 {data.map(g => (
                   <tr key={`${g.name}|${g.contact}`}>
@@ -30,6 +32,11 @@ export default function Guests() {
                     <td data-label="Stays" className="num">{g.stays}</td>
                     <td data-label="Last room">{g.lastRoom}, {showDate(g.lastDate)}</td>
                     <td data-label="Last status"><BookingChip status={g.lastStatus} /></td>
+                    <td data-label="Payment"><div className="flex flex-wrap items-center gap-1.5 max-md:justify-end">
+                      {g.paid > 0 && <Chip tone="green" icon={Check}>Paid {rupees(g.paid)}</Chip>}
+                      {g.due > 0 && <Chip tone="amber">{rupees(g.due)} not paid</Chip>}
+                      {!g.paid && !g.due && <span className="text-muted">–</span>}
+                    </div></td>
                   </tr>
                 ))}
               </tbody>
@@ -54,7 +61,7 @@ function GuestDialog({ guest, onClose }: { guest: GuestSummary; onClose: () => v
           {data.filter(b => b.guestName.toLowerCase() === guest.name.toLowerCase() && b.contact === guest.contact).map(b => (
             <li key={b.id} className="flex items-center justify-between gap-3 py-3">
               <div><div className="font-semibold">Room {b.roomNo}</div><div className="text-[14px] text-muted">{showDate(b.checkIn || b.estCheckIn)}{(b.checkOut || b.estCheckOut) && ` to ${showDate(b.checkOut || b.estCheckOut)}`}</div></div>
-              <BookingChip status={b.status} />
+              <div className="flex flex-wrap justify-end gap-1.5"><PayChip booking={b} /><BookingChip status={b.status} /></div>
             </li>
           ))}
         </ul>
