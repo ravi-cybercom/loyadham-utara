@@ -33,5 +33,4 @@ export const useTheme = create<{ theme: Theme; /** what is on the screen now */ 
   },
 }));
 
-apply(stored());
 dark.addEventListener('change', () => useTheme.setState(s => ({ dark: apply(s.theme) })));

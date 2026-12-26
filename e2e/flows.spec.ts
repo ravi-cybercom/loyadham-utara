@@ -133,7 +133,7 @@ test('handles tickets, staff and lists', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove Family' })).toBeVisible();
   await page.getByRole('button', { name: /^Activity/ }).click();
   await expect(page.getByText(/added staff: New Helper/)).toBeVisible();
-  await page.getByRole('button', { name: 'Dark' }).click();
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
