@@ -139,7 +139,7 @@ export function sampleData(now = today()): Sample {
     bookings: [{ ...paying[0], owes: { mattress: 0, pillow: 1, blanket: 1 } }, ...paying.slice(1)],
     lots: [
       { date: addDays(now, -30), mattress: 40, pillow: 60, blanket: 50, note: '' },
-      { date: addDays(now, -12), mattress: 20, pillow: 20, blanket: 30, note: 'Bought in Surat' },
+      { date: addDays(now, -12), mattress: 20, pillow: 20, blanket: 30, note: 'From Surat' },
       { date: addDays(now, -3), mattress: 0, pillow: 10, blanket: 0, note: '' },
     ],
     tickets: [

@@ -248,9 +248,7 @@ test('suggests cities, and asks about a wrong spelling', async ({ page }) => {
   await expect(page.getByRole('option')).toHaveCount(0);
   await city.fill('Ahmdabad');
   await expect(page.getByRole('option', { name: 'Ahmedabad' })).toBeVisible();
-  await page.screenshot({ path: `screens/${test.info().project.name}/city-list.jpg`, type: 'jpeg', scale: 'css' });
   await page.getByLabel('Guest’s name').fill('City Guest');
-  await page.screenshot({ path: `screens/${test.info().project.name}/city-hint.jpg`, type: 'jpeg', scale: 'css' });
   await page.getByRole('button', { name: 'Ahmedabad' }).click();
   await expect(city).toHaveValue('Ahmedabad');
   await expect(page.getByText('Did you mean')).toHaveCount(0);

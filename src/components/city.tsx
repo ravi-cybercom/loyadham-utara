@@ -11,5 +11,5 @@ export function CityField({ value, onChange }: { value: string; onChange: (city:
   const known = useApi<HistoryChoices>(allowed ? '/api/bookings/choices' : null).data?.cities ?? [];
   const [like] = likeCity(value, known);
   return <SuggestField label="City" maxLength={50} value={value} suggest={typed => suggestCities(typed, known)} onChange={onChange}
-    hint={like && <>Did you mean <button type="button" className="link min-h-6" onClick={() => onChange(like)}>{like}</button>?</>} />;
+    hint={like && <>Did you mean <span className="whitespace-nowrap"><button type="button" className="link min-h-6" onClick={() => onChange(like)}>{like}</button>?</span></>} />;
 }
