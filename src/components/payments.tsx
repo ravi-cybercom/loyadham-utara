@@ -6,7 +6,7 @@ import { amountDue, discountOf, rupees, upiLink } from '../../shared/rules';
 import type { Booking, PaidVia, Settings } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
-import { useCan } from '../lib/session';
+import { useCan, useOver } from '../lib/session';
 import type { Who } from '../lib/who';
 import { FamilyList, useFamily } from './family';
 import { toast } from './toast';
@@ -17,9 +17,10 @@ const Qr = lazy(() => import('./Qr'));
 /** "Paid ₹400", "₹500 not paid", or both after a part payment; nothing where there is no charge. */
 export function PayChip({ booking: b, onPay }: { booking: Booking; /** makes the unpaid amount a button */ onPay?: () => void }) {
   const due = amountDue(b);
+  const over = useOver();
   return <>
     {(b.paid || b.amountPaid > 0) && <Chip tone="green" icon={Check}>Paid {rupees(b.amountPaid)}</Chip>}
-    {due > 0 && (onPay
+    {due > 0 && (onPay && !over
       ? <button className="min-h-6 rounded-full hover:opacity-80" title={`Take payment from ${b.guestName}`} onClick={onPay}><Chip tone="amber">{rupees(due)} not paid</Chip></button>
       : <Chip tone="amber">{rupees(due)} not paid</Chip>)}
   </>;

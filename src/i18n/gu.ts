@@ -122,6 +122,11 @@ export const GU: Record<string, string> = {
 
   'Show in the list': 'યાદીમાં બતાવો', Show: 'બતાવો',
 
+  // ── After the last day of an event
+  'This event ended on {a}, so nothing in it can be changed': 'આ ઇવેન્ટ {1}ના રોજ પૂરી થઈ, એટલે તેમાં કંઈ બદલી શકાશે નહીં', 'This event has ended, so nothing in it can be changed': 'આ ઇવેન્ટ પૂરી થઈ ગઈ છે, એટલે તેમાં કંઈ બદલી શકાશે નહીં',
+  'This event ended on {a}, so you can only look at it.': 'આ ઇવેન્ટ {1}ના રોજ પૂરી થઈ, એટલે તમે ફક્ત જોઈ શકો છો.', 'To change something, move its last day in': 'કંઈ બદલવું હોય તો તેનો છેલ્લો દિવસ અહીં બદલો:',
+  'This event ended on {a}, so you can only look at it. An Owner can move its last day in Events.': 'આ ઇવેન્ટ {1}ના રોજ પૂરી થઈ, એટલે તમે ફક્ત જોઈ શકો છો. ઓનર ઇવેન્ટમાં તેનો છેલ્લો દિવસ બદલી શકે છે.',
+
   // ── One change for many guests
   'Mass action': 'એકસાથે ફેરફાર', 'Close mass action': 'એકસાથે ફેરફાર બંધ કરો', Action: 'કામ', 'Choose an action': 'કામ પસંદ કરો', 'Choose a badge': 'બેજ પસંદ કરો', None: 'કોઈ નહીં', 'Check-out date': 'ચેક આઉટ તારીખ',
   'Tick the guests to change': 'જે મહેમાનો બદલવા હોય તેમના પર ટિક કરો', '{n} guest(s) selected': '{1} મહેમાન પસંદ કર્યા', '{n} guest(s) will change': '{1} મહેમાન બદલાશે',

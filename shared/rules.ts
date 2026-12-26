@@ -1,6 +1,6 @@
 // The rules of the house: what a valid booking, room or ticket is, and how
 // occupancy and reports are counted. Shared by the server and the test version.
-import { addDays, daysBetween, isDate, today } from './dates.js';
+import { addDays, daysBetween, isDate, showDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import { CITIES } from './cities.js';
 import type {
@@ -584,6 +584,12 @@ export function checkEvent(body: Body, existing?: Omit<EventInfo, 'id'>): Omit<E
 export type EventState = 'current' | 'upcoming' | 'past';
 export const eventState = (e: Pick<EventInfo, 'startDate' | 'endDate'>, now = today()): EventState =>
   (e.endDate < now ? 'past' : e.startDate > now ? 'upcoming' : 'current');
+
+/** After its last day an event can only be looked at. */
+export const isOver = (e: Pick<EventInfo, 'endDate'>, now = today()) => e.endDate < now;
+export function checkNotOver(e: Pick<EventInfo, 'endDate'>) {
+  if (isOver(e)) throw new HttpError(403, `This event ended on ${showDate(e.endDate)}, so nothing in it can be changed`, 'EVENT_OVER');
+}
 
 /** Running events first, then the next ones, then the past with the newest on top. */
 export function sortEvents<T extends EventInfo>(events: T[], now = today()): T[] {

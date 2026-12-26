@@ -1,7 +1,7 @@
 // Events, and who belongs to them.
 import { permissionSet } from '../shared/access.js';
 import {
-  checkEmail, checkEvent, checkPassword, checkPlaces, checkUser, HttpError, joinLists, sortEvents, type Place,
+  checkEmail, checkEvent, checkNotOver, checkPassword, checkPlaces, checkUser, HttpError, joinLists, sortEvents, type Place,
 } from '../shared/rules.js';
 import type { Account, EventDetails, EventInfo, Me, MyEvent, User } from '../shared/types.js';
 import { audit, getPool, tx, type Db, type Row } from './db.js';
@@ -29,17 +29,14 @@ export async function me(user: User): Promise<Me> {
   return { user, events: sortEvents(events) };
 }
 
-/** The same person, with the rights they have in this event. Every event route goes through here. */
-export async function inEvent(user: User, event: string | undefined): Promise<User> {
+/** The same person, with the rights they have in this event, and its last day. Every event route goes through here. */
+export async function inEvent(user: User, event: string | undefined): Promise<{ user: User; endDate: string }> {
   if (!event) throw new HttpError(400, 'Please load the site again', 'NO_EVENT');
   if (!/^[0-9a-f-]{36}$/i.test(event)) throw noEvent();
-  if (user.role === 'Owner') {
-    if (!(await getPool().query('SELECT 1 FROM events WHERE id = $1', [event])).rows.length) throw noEvent();
-    return user;
-  }
-  const { rows } = await getPool().query('SELECT role, permissions FROM event_users WHERE event_id = $1 AND user_id = $2', [event, user.id]);
-  if (!rows.length) throw noEvent();
-  return { ...user, role: rows[0].role, permissions: rows[0].permissions };
+  const { rows } = await getPool().query(
+    'SELECT e.end_date, m.role, m.permissions FROM events e LEFT JOIN event_users m ON m.event_id = e.id AND m.user_id = $2 WHERE e.id = $1', [event, user.id]);
+  if (!rows.length || (user.role !== 'Owner' && !rows[0].role)) throw noEvent();
+  return { endDate: rows[0].end_date, user: user.role === 'Owner' ? user : { ...user, role: rows[0].role, permissions: rows[0].permissions } };
 }
 
 // ── The Events page ───────────────────────────────────────────────────────────
@@ -100,7 +97,7 @@ async function copyInto(db: Db, user: User, to: string, from: unknown, staff: bo
 }
 
 export const copy = (user: User, id: string, body: Body) => tx(async db => {
-  await find(db, id);
+  checkNotOver(await find(db, id));
   return copyInto(db, user, id, body.from, body.staff === true);
 });
 

@@ -1,12 +1,12 @@
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { addUp, amountDue, dueState, occupancyStatus, rupees, beddingText } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import { FOR, ForChip, MoveDialog, RoomGuests, useBeddingKinds, type Move } from '../components/bookings';
 import { Filter, Filters, SearchBox } from '../components/fields';
-import { Badge, Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
+import { Badge, Button, Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 
@@ -28,6 +28,7 @@ export default function Occupancy() {
   const [filters, setFilters] = useState(remembered);
   const [open, setOpen] = useState<string | null>(null);
   const [move, setMove] = useState<Move>(null);
+  const navigate = useNavigate();
 
   const change = (patch: Partial<Filters>) => {
     const next = { ...filters, ...patch };
@@ -43,7 +44,7 @@ export default function Occupancy() {
       {room && !move && (
         <Dialog title={`Room ${room.number}`} width={1080} onClose={() => setOpen(null)}
           note={`${room.dormName ? `${room.dormName}, ` : ''}${room.type}, ${room.guests.length} of ${room.capacity} beds taken${room.price ? `, ${rupees(room.price)} a guest` : ''}${room.forGender ? `, only for ${FOR[room.forGender].toLowerCase()}` : ''}`}
-          footer={canBook && room.active && <Link className="btn btn-main" to={`/bookings?room=${encodeURIComponent(room.number)}`}><Plus size={17} aria-hidden />Add a guest</Link>}>
+          footer={canBook && room.active && <Button edits look="main" icon={Plus} onClick={() => navigate(`/bookings?room=${encodeURIComponent(room.number)}`)}>Add a guest</Button>}>
           {room.description && <p className="mb-3 text-muted">{room.description}</p>}
           {room.guests.length
             ? <div className="-mx-5 -my-2 overflow-x-auto"><RoomGuests bookings={room.guests} act={canBook ? setMove : undefined} /></div>
@@ -77,11 +78,14 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
   const unpaid = f.unpaid && charges;
   const split = useMemo(() => rooms.some(r => r.forGender), [rooms]);
   const who = split ? f.who : '';
+  // Closed rooms by themselves, or all the others
+  const anyClosed = useMemo(() => rooms.some(r => !r.active), [rooms]);
+  const closed = f.closed && anyClosed;
 
   const shown = useMemo(() => {
     const q = f.q.trim().toLowerCase();
     return rooms.filter(r =>
-      (f.closed || r.active)
+      r.active !== closed
       && (!dorm || r.dormName === dorm)
       && (!type || r.type === type)
       && (!f.status || occupancyStatus(r.guests.length, r.capacity) === f.status)
@@ -93,11 +97,11 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
       && (!f.due || r.guests.some(g => dueState(g, today)))
       && (!unpaid || r.guests.some(g => amountDue(g) > 0))
       && (!q || r.number.toLowerCase().includes(q) || r.guests.some(g => g.guestName.toLowerCase().includes(q))));
-  }, [rooms, today, f, dorm, type, city, badge, unpaid, who]);
+  }, [rooms, today, f, dorm, type, city, badge, unpaid, who, closed]);
 
   const count = (n: (r: RoomWithGuests) => number) => shown.reduce((sum, r) => sum + n(r), 0);
   const beds = count(r => (r.active ? r.capacity : 0));
-  const picked = [dorm, type, f.status, city, badge, f.gender, who].filter(Boolean).length + [f.closed, f.reserved, f.due, unpaid].filter(Boolean).length;
+  const picked = [dorm, type, f.status, city, badge, f.gender, who].filter(Boolean).length + [closed, f.reserved, f.due, unpaid].filter(Boolean).length;
   const buildings = unique(shown.map(r => r.dormName || 'Other rooms'));
   const open = useCallback((id: string) => onOpen(id), [onOpen]);
 
@@ -120,7 +124,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
           {lists.badges.length > 0 && <Filter all="Any badge" value={badge} options={lists.badges} onChange={v => change({ badge: v })} />}
           <Filter all="Any gender" value={f.gender} options={['Male', 'Female', 'Other']} onChange={v => change({ gender: v })} />
           {split && <Filter all="All rooms" value={who} options={[{ value: 'Men', label: 'Only for men' }, { value: 'Women', label: 'Only for women' }, { value: 'Anyone', label: 'For anyone' }]} onChange={v => change({ who: v })} />}
-          {([['due', 'Due today or late'], ...(charges ? [['unpaid', 'Not paid'] as const] : []), ['reserved', 'With reservations'], ['closed', 'Show closed rooms']] as const).map(([key, label]) => (
+          {([['due', 'Due today or late'], ...(charges ? [['unpaid', 'Not paid'] as const] : []), ['reserved', 'With reservations'], ...(anyClosed ? [['closed', 'Show closed rooms'] as const] : [])] as const).map(([key, label]) => (
             <button key={key} className="toggle-chip max-sm:justify-center max-sm:!rounded-[11px] max-sm:!px-2" aria-pressed={f[key]} onClick={() => change({ [key]: !f[key] })}>{label}</button>
           ))}
         </Filters>

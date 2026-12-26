@@ -488,10 +488,10 @@ describe.each(backends)('%s', (name, make) => {
 
   describe('events', () => {
     let other = '';
-    const NEW = { name: 'Shibir', place: 'Surat', startDate: '2024-05-01', endDate: '2024-05-04' };
+    const NEW = { name: 'Shibir', place: 'Surat', startDate: addDays(now, -3), endDate: now };
 
     it('checks an event’s name, place and days', async () => {
-      for (const wrong of [{ name: ' ' }, { place: '' }, { startDate: '' }, { endDate: '2024-04-30' }, { endDate: 'soon' }]) {
+      for (const wrong of [{ name: ' ' }, { place: '' }, { startDate: '' }, { endDate: addDays(now, -4) }, { endDate: 'soon' }]) {
         expect((await api.call('owner', 'POST', '/api/events', { ...NEW, ...wrong })).status, JSON.stringify(wrong)).toBe(400);
       }
       for (const who of ['editor', 'desk', 'viewer'] as const) {
@@ -587,7 +587,7 @@ describe.each(backends)('%s', (name, make) => {
       const ids = list.map((e: { id: string }) => e.id);
       expect(ids.indexOf(main)).toBeLessThan(ids.indexOf(other));
       expect(list.find((e: { id: string }) => e.id === other)).toMatchObject({ name: 'Shibir', place: 'Surat', rooms: 1, bookings: 1, staying: 1, people: 0 });
-      expect(await ok('owner', 'PUT', `/api/events/${other}`, { place: 'Vadodara' })).toMatchObject({ name: 'Shibir', place: 'Vadodara', startDate: '2024-05-01' });
+      expect(await ok('owner', 'PUT', `/api/events/${other}`, { place: 'Vadodara' })).toMatchObject({ name: 'Shibir', place: 'Vadodara', startDate: NEW.startDate });
     });
 
     it('deletes an event with all its data, and nothing else', async () => {
@@ -811,6 +811,35 @@ describe.each(backends)('%s', (name, make) => {
     await set('badges', { remove: 'Star' });
     expect(await lists()).toEqual({ badges: [], bedding: ['Quilt', 'Pillow'] });
     await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Apart' });
+  });
+
+  it('lets nobody change an event after its last day', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Over', place: 'Surat', startDate: addDays(now, -5), endDate: now });
+    const call = (method: string, path: string, body?: unknown) => api.call('owner', method, path, body, event.id);
+    // On its last day everything still works
+    const room = (await call('POST', '/api/rooms', { number: 'O-1', capacity: 4 })).body;
+    const b = (await call('POST', '/api/bookings', guest({ roomNo: 'O-1', guestName: 'Still Here' }))).body;
+    const { id, ...info } = event;
+    await ok('owner', 'PUT', `/api/events/${id}`, { ...info, endDate: addDays(now, -1) });
+
+    for (const [method, path, body] of [
+      ['POST', '/api/rooms', { number: 'O-2', capacity: 4 }], ['PUT', `/api/rooms/${room.id}`, { capacity: 5 }], ['DELETE', `/api/rooms/${room.id}`], ['POST', '/api/rooms/import', { rows: [{ number: 'O-3', capacity: 1 }] }],
+      ['POST', '/api/bookings', guest({ roomNo: 'O-1' })], ['PUT', `/api/bookings/${b.id}`, { notes: 'x' }], ['POST', `/api/bookings/${b.id}/check-out`], ['DELETE', `/api/bookings/${b.id}`],
+      ['POST', '/api/bookings/mass', { ids: [b.id], action: 'check_out', date: addDays(now, -1) }], ['POST', '/api/bedding', { items: { Pillow: 1 } }],
+      ['POST', '/api/maintenance', { roomNo: 'O-1', description: 'Leak' }], ['POST', '/api/staff', { name: 'New Person' }], ['PUT', '/api/settings', { key: 'badges', add: 'VIP' }], ['PUT', '/api/requests/link', { open: true }],
+      ['POST', `/api/events/${id}/copy`, { from: main }],
+    ] as [string, string, unknown?][]) {
+      expect(await call(method, path, body), `${method} ${path}`).toMatchObject({ status: 403, body: { code: 'EVENT_OVER', error: expect.stringContaining('This event ended on') } });
+    }
+    // Nothing changed, and everything can still be read
+    expect((await call('GET', '/api/rooms')).body).toHaveLength(1);
+    expect((await call('GET', '/api/bookings')).body.data[0]).toMatchObject({ guestName: 'Still Here', status: 'Checked In' });
+    for (const path of ['/api/dashboard', '/api/reports', '/api/maintenance', '/api/staff', '/api/settings', '/api/bedding', '/api/requests', '/api/audit-logs']) expect((await call('GET', path)).status, path).toBe(200);
+
+    // With a later last day it goes on
+    await ok('owner', 'PUT', `/api/events/${id}`, { ...info, endDate: now });
+    expect((await call('POST', `/api/bookings/${b.id}/check-out`)).status).toBe(200);
+    await ok('owner', 'DELETE', `/api/events/${id}`, { name: 'Over' });
   });
 
   it('changes many guests at once', async () => {

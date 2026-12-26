@@ -4,6 +4,7 @@ import {
 } from 'react';
 import { AlertTriangle, LoaderCircle, Minus, Plus, X, Star } from 'lucide-react';
 import { t } from '../i18n';
+import { useOver } from '../lib/session';
 import { PHONE_FAULT, phoneDigits } from '../../shared/rules';
 import type { Bedding as Counts, BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
 
@@ -16,23 +17,31 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   busy?: boolean;
   icon?: Icon;
 }
+/** `edits`: this button changes something in the event, so it is off once the event is over */
+interface Edits { edits?: boolean }
+const OVER = 'This event has ended, so nothing in it can be changed';
 
-export function Button({ look = 'quiet', small, busy, icon: Icon, children, className = '', disabled, type = 'button', ...rest }: ButtonProps) {
+export function Button({ look = 'quiet', small, busy, icon: Icon, children, className = '', disabled, type = 'button', edits, ...rest }: ButtonProps & Edits) {
+  const off = useOver() && !!edits;
   return (
-    <button type={type} className={`btn btn-${look} ${small ? 'btn-small' : ''} ${className}`} disabled={disabled || busy} aria-busy={busy} {...rest}>
+    <button type={type} className={`btn btn-${look} ${small ? 'btn-small' : ''} ${className}`} disabled={disabled || busy || off} aria-busy={busy} title={off ? OVER : undefined} {...rest}>
       {busy ? <LoaderCircle size={17} className="animate-spin" aria-hidden /> : Icon && <Icon size={17} aria-hidden />}
       {children}
     </button>
   );
 }
 
-export function IconButton({ icon: Icon, label, className = '', ...rest }: { icon: Icon; label: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
+export function IconButton({ icon: Icon, label, className = '', disabled, edits, ...rest }: { icon: Icon; label: string } & Edits & ButtonHTMLAttributes<HTMLButtonElement>) {
+  const off = useOver() && !!edits;
   return (
-    <button type="button" className={`icon-btn ${className}`} aria-label={label} title={label} {...rest}>
+    <button type="button" className={`icon-btn ${className}`} aria-label={label} title={off ? OVER : label} disabled={disabled || off} {...rest}>
       <Icon size={19} aria-hidden />
     </button>
   );
 }
+
+/** Everything inside is grey and off once the event is over. */
+export const Editable = ({ children }: { children: ReactNode }) => <fieldset disabled={useOver()} className="contents">{children}</fieldset>;
 
 // ── Form fields ───────────────────────────────────────────────────────────────
 export function Field({ label, hint, wide, children }: { label: string; hint?: ReactNode; wide?: boolean; children: (id: string) => ReactNode }) {

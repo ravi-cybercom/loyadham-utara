@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { can, permissionSet, type Rule } from '../../shared/access';
-import { sortEvents } from '../../shared/rules';
+import { isOver, sortEvents } from '../../shared/rules';
 import type { Me, MyEvent, User } from '../../shared/types';
 import { clearCache } from './data';
 
@@ -47,3 +47,5 @@ export const useSession = create<Session>()(
 /** Whether the person signed in may do this. The server checks again. */
 export const useCan = (rule: Rule) => can(useSession(s => s.user), rule);
 export const useEvent = () => useSession(s => s.events.find(e => e.id === s.eventId));
+/** Whether the open event's last day has passed: then it can only be looked at. */
+export const useOver = () => { const event = useEvent(); return !!event && isOver(event); };

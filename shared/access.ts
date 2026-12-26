@@ -26,6 +26,8 @@ export interface Rule {
   any?: Permission[];
   /** works without an open event */
   global?: true;
+  /** still works once the event's last day has passed; reading always does */
+  past?: true;
 }
 
 const EDITORS: Role[] = ['Owner', 'Editor'];
@@ -101,9 +103,9 @@ export const ROUTES = {
 
   // Everyone who can sign in. The next three change their place in the open event.
   'GET /api/users': { roles: OWNER, global: true },
-  'POST /api/users': { roles: OWNER },
-  'PUT /api/users/:id': { roles: OWNER },
-  'DELETE /api/users/:id': { roles: OWNER },
+  'POST /api/users': { roles: OWNER, past: true },
+  'PUT /api/users/:id': { roles: OWNER, past: true },
+  'DELETE /api/users/:id': { roles: OWNER, past: true },
   'DELETE /api/accounts/:id': { roles: OWNER, global: true },
 
   'GET /api/audit-logs': { roles: OWNER },

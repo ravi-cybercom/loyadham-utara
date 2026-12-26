@@ -43,7 +43,7 @@ function Repairs({ tabs }: { tabs: ReactNode }) {
     <>
       <PageHead title="Services" note="Repairs and cleaning for the rooms">
         {tabs}
-        <Button look="main" icon={Plus} onClick={() => setEditing('new')}>New ticket</Button>
+        <Button edits look="main" icon={Plus} onClick={() => setEditing('new')}>New ticket</Button>
       </PageHead>
       <div className="mb-4">
         <Segments label="Show tickets" value={show} onChange={setShow}
@@ -70,8 +70,8 @@ function Repairs({ tabs }: { tabs: ReactNode }) {
                     <div>Reported {showDate(t.dateReported)}</div>
                   </div>
                   <div className="-mr-2 -mb-2 flex">
-                    <IconButton icon={Pencil} label={`Edit the ticket for ${t.roomNo}`} onClick={() => setEditing(t)} />
-                    {canDelete && <IconButton icon={Trash2} label={`Delete the ticket for ${t.roomNo}`} onClick={() => setDeleting(t)} />}
+                    <IconButton edits icon={Pencil} label={`Edit the ticket for ${t.roomNo}`} onClick={() => setEditing(t)} />
+                    {canDelete && <IconButton edits icon={Trash2} label={`Delete the ticket for ${t.roomNo}`} onClick={() => setDeleting(t)} />}
                   </div>
                 </div>
               </li>

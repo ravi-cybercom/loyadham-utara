@@ -5,7 +5,7 @@ import { upiLink, usedBy, type ListKey, type Uses } from '../../shared/rules';
 import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
 import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
-import { Button, IconButton, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
+import { Button, Editable, IconButton, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -37,14 +37,14 @@ export default function Settings() {
             options={[{ value: 'system', label: 'Same as device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
         </section>
         {canEdit && (
-          <Loaded state={state} rows={3}>{s => <>
+          <Loaded state={state} rows={3}>{s => <Editable>
             {owner && <Upi key={s.upi.id + s.upi.name} upi={s.upi} />}
             <ListEditor list="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} uses={uses} />
             <ListEditor list="badges" title="Guest badges" note="Marks for important guests in this event, such as VIP. Their room shows the badge, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere."
               one="badge" items={s.badges} uses={uses} empty="No badges for this event" />
             <ListEditor list="beddingKinds" title="Bedding" note="What you give guests in this event. With nothing here, bookings and check-in don’t ask about bedding." one="kind of bedding" items={s.beddingKinds} uses={uses} empty="No bedding for this event" />
             <ListEditor list="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} uses={uses} />
-          </>}</Loaded>
+          </Editable>}</Loaded>
         )}
         {owner && <Log />}
       </div>

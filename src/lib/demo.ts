@@ -3,7 +3,7 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  addUp, amountDue, askOnce, badgeQuestion, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkMass, checkPassword, checkPayment, checkPlaces,
+  addUp, amountDue, askOnce, badgeQuestion, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkMass, checkNotOver, checkPassword, checkPayment, checkPlaces,
   checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, massChanges, massQuestions, moveAll, noUses, renameKind, roomQuestions, paymentOf,
   needsRepair, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
   takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type ListKey, type Place, type Step, type UsedBy, type Uses,
@@ -319,7 +319,11 @@ const handlers: Record<RouteKey, Handler> = {
     log({ data: event, user }, 'update_event', 'events', id, event.name);
     return info(event);
   },
-  'POST /api/events/:id/copy': ({ store, user, id, body }) => copyInto(store, user, find(store.events, id, 'event'), body.from, body.staff === true),
+  'POST /api/events/:id/copy': ({ store, user, id, body }) => {
+    const event = find(store.events, id, 'event');
+    checkNotOver(event);
+    return copyInto(store, user, event, body.from, body.staff === true);
+  },
   'DELETE /api/events/:id': ({ store, user, id, body }) => {
     const event = find(store.events, id, 'event');
     if (body.name !== event.name) throw new HttpError(400, 'Type the event’s name exactly to delete it');
@@ -631,6 +635,7 @@ export async function demoRequest(method: string, url: string, body: unknown, to
     if (!member) throw new HttpError(403, 'You don’t have access to that event', 'NO_EVENT');
     const user = asUser(person, member);
     if (!can(user, rule)) throw new HttpError(403, 'You don’t have permission to do that');
+    if (!rule.global && method !== 'GET' && !rule.past) checkNotOver(event!);
     const result = handlers[key]({
       store, data: event ?? store.events[0], person, user, id: match[1] ?? '',
       body: (body ?? {}) as Record<string, unknown>, query: Object.fromEntries(searchParams),
