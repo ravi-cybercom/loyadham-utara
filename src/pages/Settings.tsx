@@ -40,7 +40,7 @@ export default function Settings() {
           <Loaded state={state} rows={3}>{s => <>
             {owner && <Upi key={s.upi.id + s.upi.name} upi={s.upi} />}
             <ListEditor list="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} uses={uses} />
-            <ListEditor list="badges" title="Guest badges" note="Marks for important guests in this event, such as VIP. Their room is highlighted, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere."
+            <ListEditor list="badges" title="Guest badges" note="Marks for important guests in this event, such as VIP. Their room shows the badge, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere."
               one="badge" items={s.badges} uses={uses} empty="No badges for this event" />
             <ListEditor list="beddingKinds" title="Bedding" note="What you give guests in this event. With nothing here, bookings and check-in don’t ask about bedding." one="kind of bedding" items={s.beddingKinds} uses={uses} empty="No bedding for this event" />
             <ListEditor list="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} uses={uses} />

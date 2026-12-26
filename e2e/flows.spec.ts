@@ -317,7 +317,7 @@ test('each event has its own bedding, or none', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
-test('marks an important guest, highlights their room, and asks before anyone else is added', async ({ page }) => {
+test('marks an important guest and their room, and asks before anyone else is added', async ({ page }) => {
   const shot = (name: string, fullPage = false) => page.screenshot({ path: `screens/${test.info().project.name}/${name}.jpg`, type: 'jpeg', scale: 'css', fullPage });
   await signInAs(page, 'Test Owner');
   await open(page, '/settings', 'Settings');
@@ -354,8 +354,10 @@ test('marks an important guest, highlights their room, and asks before anyone el
 
   await open(page, '/occupancy', 'Occupancy');
   await expect(page.getByRole('button', { name: /^G-203/ })).toContainText('Mukhya mehman');
-  await expect(page.getByRole('button', { name: /^G-203/ })).toHaveClass(/card-gold/);
-  await expect(page.getByRole('button', { name: /^A-203/ })).not.toHaveClass(/card-gold/);
+  // Only the tag tells them apart: the tiles look the same
+  const look = (room: RegExp) => page.getByRole('button', { name: room }).evaluate(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderColor, c.boxShadow]; });
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await look(/^G-203/)).join()).toBe((await look(/^A-203/)).join());
   await shot('badge-rooms', true);
   await page.getByRole('button', { name: /^G-203/ }).click();
   await expect(dialog(page).getByRole('row', { name: /Star Son/ })).toContainText('Mukhya mehman');

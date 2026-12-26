@@ -122,7 +122,7 @@ export const GU: Record<string, string> = {
 
   // ── Badges of important guests
   Badge: 'બેજ', badge: 'બેજ', 'No badge': 'બેજ નથી', 'Any badge': 'કોઈ પણ બેજ', 'Guest badges': 'મહેમાનના બેજ', 'New badge': 'નવો બેજ', 'No badges for this event': 'આ ઇવેન્ટ માટે બેજ નથી',
-  'Marks for important guests in this event, such as VIP. Their room is highlighted, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere.': 'આ ઇવેન્ટના ખાસ મહેમાનો માટેની નિશાની, જેમ કે VIP. તેમનો રૂમ અલગ રંગમાં દેખાશે, અને બેજ વગરની વ્યક્તિને તેમાં ઉમેરતાં પહેલાં પૂછવામાં આવશે. અહીં કંઈ ન હોય તો બેજ ક્યાંય દેખાશે નહીં.',
+  'Marks for important guests in this event, such as VIP. Their room shows the badge, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere.': 'આ ઇવેન્ટના ખાસ મહેમાનો માટેની નિશાની, જેમ કે VIP. તેમના રૂમ પર બેજ દેખાશે, અને બેજ વગરની વ્યક્તિને તેમાં ઉમેરતાં પહેલાં પૂછવામાં આવશે. અહીં કંઈ ન હોય તો બેજ ક્યાંય દેખાશે નહીં.',
   'Same badge for everyone': 'બધા માટે એક જ બેજ', 'Untick it to choose one for each person': 'દરેક વ્યક્તિ માટે અલગ પસંદ કરવા ટિક કાઢો', 'Each person below has their own badge': 'નીચે દરેક વ્યક્તિનો પોતાનો બેજ છે',
   'Add them anyway?': 'તોપણ ઉમેરવા છે?', 'Share the room with this guest?': 'આ મહેમાન સાથે રૂમમાં ઉમેરવા છે?',
   'Room {a} is for {a}. Without a badge: {a}': 'રૂમ {1} આમના માટે છે: {2}. બેજ વગર: {3}', '{a} would share room {a} with guests without a badge: {a}': '{1} રૂમ {2}માં બેજ વગરના મહેમાનો સાથે રહેશે: {3}',
