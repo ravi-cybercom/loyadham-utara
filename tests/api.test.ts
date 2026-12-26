@@ -679,7 +679,7 @@ describe.each(backends)('%s', (name, make) => {
     let token = '';
     const day = (n: number) => addDays(now, n);
     const ask = (over = {}, at = token) => api.call(null, 'POST', `/api/public/${at}`, {
-      people: [{ guestName: 'Web Visitor', gender: 'Female' }, { guestName: 'Web Child', ageCategory: 'Child' }], contact: '98765 43210', city: 'Webtown', arrive: day(1), leave: day(3), roomType: 'General', notes: 'Ground floor please', ...over,
+      people: [{ guestName: 'Web Visitor', gender: 'Female' }, { guestName: 'Web Child', gender: 'Male', ageCategory: 'Child' }], contact: '98765 43210', city: 'Webtown', arrive: day(1), leave: day(3), roomType: 'General', notes: 'Ground floor please', ...over,
     });
     const list = () => ok('desk', 'GET', '/api/requests');
 
@@ -691,8 +691,8 @@ describe.each(backends)('%s', (name, make) => {
       const page = await api.call(null, 'GET', `/api/public/${token}`);
       expect(page.status).toBe(200);
       expect(page.body).toMatchObject({ name: 'Mahotsav 2026', place: 'Loyadham' });
-      // Room kinds and prices, but nothing about the people or the rooms
-      expect(Object.keys(page.body).sort()).toEqual(['endDate', 'name', 'place', 'startDate', 'types']);
+      // Nothing about the people or the rooms
+      expect(Object.keys(page.body).sort()).toEqual(['endDate', 'name', 'place', 'startDate']);
       expect((await api.call(null, 'GET', '/api/public/wrong-token')).status).toBe(404);
       await ok('owner', 'PUT', '/api/requests/link', { open: false });
       expect((await api.call(null, 'GET', `/api/public/${token}`)).status).toBe(404);
@@ -701,14 +701,14 @@ describe.each(backends)('%s', (name, make) => {
     });
 
     it('checks what people send and keeps floods out', async () => {
-      for (const wrong of [{ people: [] }, { people: [{ guestName: ' ' }] }, { contact: '123' }, { arrive: '' }, { arrive: day(-1) }, { arrive: day(100) }, { leave: day(0) }]) {
+      for (const wrong of [{ people: [] }, { people: [{ guestName: ' ' }] }, { people: [{ guestName: 'No Gender' }] }, { contact: '123' }, { arrive: '' }, { arrive: day(-1) }, { arrive: day(100) }, { leave: day(0) }]) {
         expect((await ask(wrong)).status, JSON.stringify(wrong)).toBe(400);
       }
       for (let i = 0; i < 3; i++) expect((await ask()).status).toBeLessThan(300);
       expect((await ask()).status).toBe(429);
       const { requests } = await list();
       expect(requests).toHaveLength(3);
-      expect(requests[0]).toMatchObject({ status: 'New', contact: '98765 43210', arrive: day(1), roomType: 'General' });
+      expect(requests[0]).toMatchObject({ status: 'New', contact: '98765 43210', arrive: day(1), roomType: '' });
       expect((await api.call('viewer', 'GET', '/api/requests')).status).toBe(403);
     });
 
@@ -727,6 +727,92 @@ describe.each(backends)('%s', (name, make) => {
       const after = (await list()).requests;
       expect(after.map((r: { status: string }) => r.status).sort()).toEqual(['Approved', 'New', 'Refused']);
       expect(after.find((r: { status: string }) => r.status === 'Approved')).toMatchObject({ handledBy: 'desk@example.org', roomNo: 'W-1' });
+    });
+  });
+
+  describe('rooms for men and for women', () => {
+    const man = { guestName: 'Ravi Man', gender: 'Male' };
+    const woman = { guestName: 'Rekha Woman', gender: 'Female' };
+    const day = (n: number) => addDays(now, n);
+    const book = (roomNo: string, over = {}) => api.call('desk', 'POST', '/api/bookings', guest({ roomNo, city: 'Septown', ...over }));
+    const room = async (number: string) => (await ok('editor', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === number);
+
+    it('sets who a room is for', async () => {
+      expect(await ok('editor', 'POST', '/api/rooms', { number: 'MEN-1', capacity: 4, price: 100, forGender: 'Male' })).toMatchObject({ forGender: 'Male' });
+      expect(await ok('editor', 'POST', '/api/rooms', { number: 'WOM-1', capacity: 2, price: 200, forGender: 'Female' })).toMatchObject({ forGender: 'Female' });
+      expect(await ok('editor', 'POST', '/api/rooms', { number: 'ANY-1', capacity: 9 })).toMatchObject({ forGender: '' });
+      expect((await api.call('editor', 'POST', '/api/rooms', { number: 'BAD-1', capacity: 9, forGender: 'Cats' })).status).toBe(400);
+    });
+
+    it('keeps men and women apart, with children beside either', async () => {
+      expect(await book('MEN-1', woman)).toMatchObject({ status: 409, body: { error: 'Room MEN-1 is only for men, so it can’t take Rekha Woman' } });
+      expect((await book('MEN-1', { ...woman, force: true })).status).toBe(409);
+      expect((await book('WOM-1', man)).status).toBe(409);
+      const [a, b] = [await book('MEN-1', man), await book('MEN-1', { ...woman, guestName: 'Little Girl', ageCategory: 'Child' })];
+      expect([a.status, b.status]).toEqual([201, 201]);
+      // An edit goes by the same rule
+      expect((await api.call('editor', 'PUT', `/api/bookings/${a.body.id}`, { gender: 'Female' })).status).toBe(409);
+      expect((await api.call('editor', 'PUT', `/api/bookings/${a.body.id}`, { roomNo: 'WOM-1' })).status).toBe(409);
+      expect((await api.call('editor', 'PUT', `/api/bookings/${b.body.id}`, { ageCategory: 'Adult' })).status).toBe(409);
+      await ok('editor', 'PUT', `/api/bookings/${a.body.id}`, { city: 'Septown' });
+      for (const x of [a, b]) await ok('desk', 'POST', `/api/bookings/${x.body.id}/check-out`);
+    });
+
+    it('changes a room only when its guests fit', async () => {
+      const inside = (await book('ANY-1', woman)).body;
+      const { id } = await room('ANY-1');
+      expect(await api.call('editor', 'PUT', `/api/rooms/${id}`, { forGender: 'Male' })).toMatchObject({ status: 409, body: { error: 'Room ANY-1 can’t be only for men yet. Move Rekha Woman first.' } });
+      expect((await ok('editor', 'POST', '/api/rooms/import', { rows: [{ number: 'ANY-1', forGender: 'Male' }], update: true })).errors).toHaveLength(1);
+      await ok('editor', 'PUT', `/api/rooms/${id}`, { forGender: 'Female' });
+      await ok('desk', 'POST', `/api/bookings/${inside.id}/check-out`);
+      await ok('editor', 'POST', '/api/rooms/import', { rows: [{ number: 'ANY-1', forGender: 'Anyone' }], update: true });
+      expect((await room('ANY-1')).forGender).toBe('');
+      expect((await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'WOM-1', guestName: 'Filed Man', gender: 'Male', arrive: now }] })).errors[0].message).toContain('only for women');
+    });
+
+    it('gives a family separate rooms and days on one form, with one payment', async () => {
+      const lead = await ok('desk', 'POST', '/api/bookings', guest({
+        ...man, roomNo: 'MEN-1', city: 'Aparttown', bookingType: 'Reservation', estCheckIn: now, estCheckOut: day(4), paid: true, amountPaid: 500,
+        people: [{ ...woman, roomNo: 'WOM-1' }, { guestName: 'Late Daughter', gender: 'Female', roomNo: 'WOM-1', estCheckIn: day(2), estCheckOut: '' }],
+      }));
+      const all = async () => (await ok('editor', 'GET', '/api/bookings?city=Aparttown')).data as { id: string; guestName: string; status: string }[];
+      const get = async (n: string) => (await all()).find(b => b.guestName === n)!;
+      expect(await get('Ravi Man')).toMatchObject({ roomNo: 'MEN-1', price: 100, amountPaid: 100, estCheckIn: now, estCheckOut: day(4) });
+      expect(await get('Rekha Woman')).toMatchObject({ roomNo: 'WOM-1', price: 200, amountPaid: 200, estCheckIn: now, estCheckOut: day(4) });
+      expect(await get('Late Daughter')).toMatchObject({ roomNo: 'WOM-1', estCheckIn: day(2), estCheckOut: '' });
+      // Only those who are here come in
+      await ok('desk', 'POST', `/api/bookings/${lead.id}/check-in`, { family: [(await get('Rekha Woman')).id, 'nonsense'] });
+      expect((await all()).map(b => [b.guestName, b.status]).sort()).toEqual([['Late Daughter', 'Reserved'], ['Ravi Man', 'Checked In'], ['Rekha Woman', 'Checked In']]);
+      // One question for every room that is too full, and nobody is saved before the answer
+      const again = await api.call('desk', 'POST', '/api/bookings', guest({ ...man, roomNo: 'MEN-1', city: 'Aparttown', people: [...Array(3).fill({ ...man, guestName: 'More Men' }), { ...woman, roomNo: 'WOM-1' }] }));
+      expect(again).toMatchObject({ status: 409, body: { code: 'ROOM_FULL' } });
+      expect(again.body.error).toMatch(/MEN-1.*WOM-1/);
+      expect((await api.call('desk', 'POST', '/api/bookings', guest({ ...man, roomNo: 'MEN-1', city: 'Aparttown', people: [woman] }))).status).toBe(409);
+      expect(await all()).toHaveLength(3);
+    });
+
+    it('approves a request with a room and days for each person', async () => {
+      const { token } = await ok('owner', 'PUT', '/api/requests/link', { open: true });
+      const ask = (people: object[]) => api.call(null, 'POST', `/api/public/${token}`, { people, contact: '90000 11111', city: 'Asktown', arrive: day(1), leave: day(3) });
+      expect((await ask([man, { ...woman, arrive: day(2), leave: day(1) }])).body.error).toBe('Rekha Woman: The departure date is before the arrival date');
+      expect((await ask([man, { ...woman, arrive: day(99) }])).status).toBe(400);
+      expect((await ask([man, { ...woman, arrive: day(2), leave: day(5) }])).status).toBeLessThan(300);
+      const mine = async () => (await ok('desk', 'GET', '/api/requests')).requests.find((x: { contact: string }) => x.contact === '90000 11111');
+      const r = await mine();
+      expect(r).toMatchObject({ arrive: day(1), leave: day(5), people: [{ arrive: day(1), leave: day(3) }, { arrive: day(2), leave: day(5) }] });
+      await ok('editor', 'POST', '/api/rooms', { number: 'WOM-2', capacity: 2, forGender: 'Female' });
+      expect((await api.call('desk', 'POST', `/api/requests/${r.id}/approve`, { roomNo: 'MEN-1' })).status).toBe(409);
+      await ok('desk', 'POST', `/api/requests/${r.id}/approve`, { roomNos: ['MEN-1', 'WOM-2'] });
+      const list = (await ok('editor', 'GET', '/api/bookings?city=Asktown')).data;
+      expect(list.find((b: { gender: string }) => b.gender === 'Male')).toMatchObject({ roomNo: 'MEN-1', estCheckIn: day(1), estCheckOut: day(3) });
+      expect(list.find((b: { gender: string }) => b.gender === 'Female')).toMatchObject({ roomNo: 'WOM-2', estCheckIn: day(2), estCheckOut: day(5) });
+      expect(await mine()).toMatchObject({ status: 'Approved', roomNo: 'MEN-1, WOM-2' });
+    });
+
+    it('takes the rule along to a copied event', async () => {
+      const e = await ok('owner', 'POST', '/api/events', { name: 'Rule copy', place: 'X', startDate: now, endDate: now, copyFrom: main });
+      expect((await ok('owner', 'GET', '/api/rooms', undefined, e.id)).find((r: { number: string }) => r.number === 'WOM-1').forGender).toBe('Female');
+      await ok('owner', 'DELETE', `/api/events/${e.id}`, { name: 'Rule copy' });
     });
   });
 

@@ -4,7 +4,7 @@ import { checkRequest, HttpError, requestBooking, requestPage } from '../shared/
 import { today } from '../shared/dates.js';
 import type { Booking, GuestRequest, RequestPage, Requests, User } from '../shared/types.js';
 import { createIn } from './bookings.js';
-import { audit, getPool, toRequest, toRoom, tx, type Db } from './db.js';
+import { audit, getPool, toRequest, tx, type Db } from './db.js';
 import { toEvent } from './events.js';
 
 type Body = Record<string, unknown>;
@@ -16,9 +16,7 @@ async function openEvent(token: string) {
 }
 
 export async function page(token: string): Promise<RequestPage> {
-  const event = await openEvent(token);
-  const { rows } = await getPool().query('SELECT * FROM rooms WHERE event_id = $1', [event.id]);
-  return requestPage(event, rows.map(toRoom));
+  return requestPage(await openEvent(token));
 }
 
 // Anyone can send one, so nobody may send many
@@ -78,10 +76,10 @@ const settle = (db: Db, id: string, status: GuestRequest['status'], by: string, 
 /** Gives everyone on the request a bed, all or none. */
 export const approve = (user: User, event: string, id: string, body: Body): Promise<Booking> => tx(async db => {
   const r = await lock(db, event, id);
-  const booking = await createIn(db, user, event, requestBooking(r, body));
-  await settle(db, id, 'Approved', user.email, booking.roomNo);
+  const all = await createIn(db, user, event, requestBooking(r, body));
+  await settle(db, id, 'Approved', user.email, [...new Set(all.map(b => b.roomNo))].join(', '));
   await audit(db, event, user.email, 'approve_request', 'requests', id, null, { guestName: r.people[0].guestName });
-  return booking;
+  return all[0];
 });
 
 export const refuse = (user: User, event: string, id: string) => tx(async db => {

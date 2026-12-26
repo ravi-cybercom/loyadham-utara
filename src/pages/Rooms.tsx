@@ -3,12 +3,12 @@ import { BedDouble, Copy, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { rupees } from '../../shared/rules';
 import type { RoomWithCounts, Settings } from '../../shared/types';
-import { bedsText } from '../components/bookings';
+import { bedsText, FOR, ForChip } from '../components/bookings';
 import { ExportButton, ImportDialog } from '../components/excel';
 import { MoneyField } from '../components/payments';
 import { Filter, SearchBox, SelectField, SuggestField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
+import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Segments, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { roomSheet } from '../lib/excel';
@@ -16,12 +16,16 @@ import { useCan, useEvent, useSession } from '../lib/session';
 
 const unique = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
+const WHO = [{ value: 'Men', label: 'Only for men' }, { value: 'Women', label: 'Only for women' }, { value: 'Anyone', label: 'For anyone' }];
+
 export default function Rooms() {
   const state = useApi<RoomWithCounts[]>('/api/rooms');
   const canEdit = useCan(ROUTES['POST /api/rooms']);
   const [q, setQ] = useState('');
   const [dorm, setDorm] = useState('');
   const [type, setType] = useState('');
+  const [who, setWho] = useState('');
+  const split = !!state.data?.some(r => r.forGender);
   const [importing, setImporting] = useState(false);
   const [copying, setCopying] = useState(false);
   const several = useSession(s => s.events.length > 1);
@@ -31,7 +35,7 @@ export default function Rooms() {
   const rooms = useMemo(() => state.data ?? [], [state.data]);
   const dorms = useMemo(() => unique(rooms.map(r => r.dormName)), [rooms]);
   const types = useMemo(() => unique(rooms.map(r => r.type)), [rooms]);
-  const shown = rooms.filter(r => (!dorm || r.dormName === dorm) && (!type || r.type === type) && r.number.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = rooms.filter(r => (!dorm || r.dormName === dorm) && (!type || r.type === type) && (!who || !split || FOR[r.forGender] === who) && r.number.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
     <>
@@ -44,12 +48,13 @@ export default function Rooms() {
         <SearchBox label="Room number" className="max-sm:col-span-2 sm:w-60" value={q} onChange={setQ} />
         <Filter all="All buildings" value={dorm} options={dorms} onChange={setDorm} />
         <Filter all="All types" value={type} options={types} onChange={setType} />
+        {split && <Filter all="Men and women" value={who} options={WHO} onChange={setWho} />}
       </div>
       <Loaded state={state}>{() => (
         <div className="card overflow-hidden">
           {shown.length ? (
             <table className="table table-cards">
-              <thead><tr><th>Room</th><th>Building</th><th>Type</th><th className="num">Floor</th><th className="num">Beds</th><th className="num">Price a guest</th><th>Now</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+              <thead><tr><th>Room</th><th>Building</th><th>Type</th><th>For</th><th className="num">Floor</th><th className="num">Beds</th><th className="num">Price a guest</th><th>Now</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {shown.map(r => {
                   const beds = bedsText(r);
@@ -58,6 +63,7 @@ export default function Rooms() {
                       <td className="lead font-semibold">{r.number}</td>
                       <td data-label="Building">{r.dormName || '–'}</td>
                       <td data-label="Type">{r.type}</td>
+                      <td data-label="For">{r.forGender ? <ForChip room={r} /> : <span className="text-muted">Anyone</span>}</td>
                       <td data-label="Floor" className="num">{r.floor}</td>
                       <td data-label="Beds" className="num">{r.capacity}</td>
                       <td data-label="Price a guest" className="num">{r.price ? rupees(r.price) : <span className="text-muted">Free</span>}</td>
@@ -120,7 +126,7 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
   const settings = useApi<Settings>('/api/settings').data;
   const [form, setForm] = useState({
     number: room?.number ?? '', dormName: room?.dormName ?? '', type: room?.type ?? '', floor: String(room?.floor ?? 1),
-    capacity: String(room?.capacity ?? 4), active: room?.active ?? true, description: room?.description ?? '',
+    capacity: String(room?.capacity ?? 4), active: room?.active ?? true, description: room?.description ?? '', forGender: room?.forGender ?? '',
     charge: !!room?.price, price: room?.price ? String(room.price) : '',
   });
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
@@ -148,6 +154,12 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
         <TextField label="Beds" type="number" inputMode="numeric" required min={1} max={500} value={form.capacity} onChange={e => set({ capacity: e.target.value })}
           hint={taken > Number(form.capacity) ? `${taken} beds are taken, so it will show as overbooked` : undefined} />
         <TextField label="Floor" type="number" inputMode="numeric" required min={-5} max={100} value={form.floor} onChange={e => set({ floor: e.target.value })} />
+        <div className="col-span-full">
+          <div className="mb-1 text-[14px] font-semibold">Who can stay here?</div>
+          <Segments label="Who can stay here?" value={form.forGender} onChange={forGender => set({ forGender })}
+            options={[{ value: '', label: 'Anyone' }, { value: 'Male', label: 'Only men' }, { value: 'Female', label: 'Only women' }]} />
+          {form.forGender && <p className="mt-1 text-[13px] text-muted">Children can stay here with a parent</p>}
+        </div>
         <div role="group" aria-label="Price" className="col-span-full space-y-3 rounded-[14px] border border-line p-4">
           <Switch label="Charge for this room" hint="Each guest pays once for their stay" checked={form.charge} onChange={charge => set({ charge })} />
           {form.charge && <MoneyField label="Price per guest" min={1} value={form.price} onChange={price => set({ price })}

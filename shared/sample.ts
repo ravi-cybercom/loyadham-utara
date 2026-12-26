@@ -53,13 +53,16 @@ export function sampleData(now = today()): Sample {
       active: true,
       description: '',
       price: prefix !== 'G' ? 0 : floor === 2 ? 1000 : 500,
+      // One building with a floor for men and a floor for women
+      forGender: prefix !== 'S' ? '' as const : floor === 1 ? 'Male' as const : 'Female' as const,
     }))));
   const closed = rooms.find(r => r.number === 'A-205')!;
   closed.active = false;
   closed.description = 'Closed while the bathroom pipe is repaired.';
 
-  const person = () => {
-    const female = next() < 0.48;
+  const person = (room?: Sample['rooms'][number]) => {
+    const any = next() < 0.48;
+    const female = room?.forGender ? room.forGender === 'Female' : any;
     const first = pick(female ? FEMALE : MALE);
     const gujarati = /[^\p{ASCII}]/u.test(first);
     return {
@@ -79,7 +82,7 @@ export function sampleData(now = today()): Sample {
     const checkIn = addDays(checkOut, -between(1, 4));
     const room = pick(rooms.filter(r => r.active));
     bookings.push({
-      ...newBooking({ ...person(), roomNo: room.number, checkIn, bookingType: 'Walk-In', pillow: 1, blanket: 1 }, now),
+      ...newBooking({ ...person(room), roomNo: room.number, checkIn, bookingType: 'Walk-In', pillow: 1, blanket: 1 }, now),
       status: 'Checked Out', checkOut, estCheckOut: checkOut, daysStay: Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000),
     });
   }
@@ -90,7 +93,7 @@ export function sampleData(now = today()): Sample {
         : next() < 0.25 ? 0 : between(1, Math.max(1, room.capacity - 1));
     for (let i = 0; i < taken; i++) {
       const reserved = i > 0 && next() < 0.2;
-      const base = { ...person(), roomNo: room.number };
+      const base = { ...person(room), roomNo: room.number };
       bookings.push(reserved
         ? newBooking({ ...base, bookingType: 'Reservation', estCheckIn: addDays(now, between(0, 4)), estCheckOut: addDays(now, between(5, 8)) }, now)
         : newBooking({

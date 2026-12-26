@@ -254,7 +254,8 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
   await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Fam-1');
   await expect(page.getByText('Family of 3')).toHaveCount(3);
   await page.getByRole('button', { name: 'Check out Mehul Shah' }).click();
-  await expect(dialog(page)).toContainText('With Nita Shah, Om Shah');
+  await expect(dialog(page)).toContainText('Nita Shah');
+  for (const name of [/^Nita Shah/, /^Om Shah/]) await expect(dialog(page).getByRole('checkbox', { name })).toBeChecked();
   await dialog(page).getByText('All bedding is back').click();
   await dialog(page).getByRole('button', { name: 'One pillow less' }).click();
   await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
@@ -348,9 +349,13 @@ test('takes a room request from the public page and approves it', async ({ page 
   await page.goto('about:blank');
   await page.goto(link!);
   await expect(page.getByRole('heading', { name: 'Ask for a room' })).toBeVisible();
+  await expect(page.getByText(/^(Kind of room|Room)$/)).toHaveCount(0);
   await page.getByLabel('Your name').fill('Public Guest');
+  await choose(page, 'Gender', 'Female');
   await page.getByRole('button', { name: 'Add a family member' }).click();
   await page.getByLabel('Name of guest 2').fill('Public Child');
+  await choose(page.getByRole('group', { name: 'Family member 2' }), 'Gender', 'Male');
+  await choose(page.getByRole('group', { name: 'Family member 2' }), 'Age group', 'Child');
   await page.getByLabel('Phone').fill('99999 88888');
   await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
   await page.getByRole('button', { name: 'Today' }).click();
@@ -378,6 +383,92 @@ async function changeEvent(page: Page, name: string) {
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByRole('button', { name: new RegExp(`^${name}.*Change event$`) })).toBeVisible();
 }
+
+test('gives men and women of a family their own rooms and dates', async ({ page }) => {
+  const day = (n: number) => new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  await signInAs(page, 'Test Owner');
+  await open(page, '/rooms', 'Rooms');
+  for (const [number, who, chip] of [['Pair-M', 'Only men', 'Men'], ['Pair-W', 'Only women', 'Women']] as const) {
+    await page.getByRole('button', { name: 'Add room' }).click();
+    await dialog(page).getByLabel('Room number').fill(number);
+    await dialog(page).getByRole('button', { name: who }).click();
+    await dialog(page).getByRole('button', { name: 'Save room' }).click();
+    await expect(page.getByRole('row', { name: new RegExp(number) })).toContainText(chip);
+  }
+
+  // A guest asks: everyone has their own days, and there is no room to choose
+  await open(page, '/bookings?tab=requests', 'Bookings');
+  await page.getByText('Let guests ask for a room online').click();
+  const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
+  await page.goto(link);
+  await page.getByLabel('Your name').fill('Hari Joshi');
+  await page.getByLabel('Phone').fill('99999 77777');
+  await page.getByLabel('Arrives on', { exact: true }).fill(day(0));
+  await page.getByLabel('Leaves on', { exact: true }).fill(day(2));
+  for (const [n, name, gender] of [[2, 'Hema Joshi', 'Female'], [3, 'Harsh Joshi', 'Male']] as const) {
+    await page.getByRole('button', { name: 'Add a family member' }).click();
+    const card = page.getByRole('group', { name: `Family member ${n}` });
+    await card.getByLabel(`Name of guest ${n}`).fill(name);
+    await choose(card, 'Gender', gender);
+  }
+  await choose(page.getByRole('group', { name: 'Family member 3' }), 'Age group', 'Child');
+  await expect(page.getByLabel('Arrives on', { exact: true })).toHaveCount(1);
+  await page.getByRole('checkbox', { name: /^Same dates for everyone/ }).uncheck();
+  const hema = page.getByRole('group', { name: 'Family member 2' });
+  await expect(hema.getByLabel('Leaves on', { exact: true })).toHaveValue(day(2));
+  await hema.getByLabel('Arrives on', { exact: true }).fill(day(1));
+  await hema.getByLabel('Leaves on', { exact: true }).fill(day(3));
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Please choose a gender for everyone')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Gender', exact: true }).first().click();
+  await page.getByRole('option', { name: 'Male', exact: true }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Your request is sent')).toBeVisible();
+
+  // The desk approves it with a room for each side, and the boy stays with his mother
+  await open(page, '/bookings?tab=requests', 'Bookings');
+  await page.getByRole('button', { name: 'Approve Hari Joshi’s request' }).click();
+  await expect(dialog(page).getByRole('switch', { name: 'Separate rooms for men and women' })).toBeChecked();
+  const men = dialog(page).getByRole('combobox', { name: 'Room for men' });
+  await men.fill('pair');
+  await expect(dialog(page).getByRole('option')).toHaveCount(1);
+  await dialog(page).getByRole('option', { name: /^Pair-M/ }).click();
+  await dialog(page).getByRole('combobox', { name: 'Room for women' }).fill('pair');
+  await dialog(page).getByRole('option', { name: /^Pair-W/ }).click();
+  await dialog(page).getByRole('group', { name: 'Harsh Joshi stays with' }).getByRole('button', { name: 'Women' }).click();
+  await dialog(page).getByRole('button', { name: 'Reserve 3 beds' }).click();
+  await expect(page.getByText('Hari Joshi and family have beds in Pair-M, Pair-W')).toBeVisible();
+
+  // Only those who are due today are ticked to come in
+  await page.getByRole('button', { name: /^Reservations/ }).click();
+  await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Joshi');
+  await page.getByRole('button', { name: 'Check in Hari Joshi' }).click();
+  await expect(dialog(page).getByRole('checkbox', { name: /^Harsh Joshi/ })).toBeChecked();
+  await expect(dialog(page).getByRole('checkbox', { name: /^Hema Joshi/ })).not.toBeChecked();
+  await dialog(page).getByRole('button', { name: /^Check in/ }).click();
+  await expect(page.getByText('Family of 3')).toHaveCount(1);
+  await open(page, '/occupancy', 'Occupancy');
+  await page.getByRole('button', { name: /^Pair-W/ }).click();
+  await expect(dialog(page)).toContainText('only for women');
+  await expect(dialog(page)).toContainText('Harsh Joshi');
+  await expect(dialog(page)).toContainText('Hema Joshi');
+  await page.keyboard.press('Escape');
+
+  // At the desk, a women's room makes the guest a woman, and a man can't be put there
+  await open(page, '/bookings', 'Bookings');
+  await pickRoom(page, 'pairw', 'Pair-W');
+  await expect(page.getByRole('combobox', { name: 'Gender', exact: true })).toHaveText('Female');
+  await page.getByRole('button', { name: 'Add a family member' }).click();
+  await expect(page.getByRole('combobox', { name: 'Room for women' })).toHaveValue(/Pair-W/);
+  await expect(page.getByRole('combobox', { name: 'Room for men' })).toHaveValue('');
+
+  // The room can't become a men's room around them
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('row', { name: /Pair-W/ }).getByRole('button', { name: /^Edit/ }).click();
+  await dialog(page).getByRole('button', { name: 'Only men' }).click();
+  await dialog(page).getByRole('button', { name: 'Save room' }).click();
+  await expect(dialog(page)).toContainText('Room Pair-W can’t be only for men yet. Move Hema Joshi first.');
+});
 
 test('makes an event, keeps its data apart, and deletes it', async ({ page }) => {
   await signInAs(page, 'Test Owner');

@@ -133,6 +133,8 @@ const SCHEMA = `
 
   -- Whole rupees. A booking keeps the price it was made at.
   ALTER TABLE rooms ADD COLUMN IF NOT EXISTS price INTEGER NOT NULL DEFAULT 0;
+  -- '' anyone, 'Male' only men, 'Female' only women
+  ALTER TABLE rooms ADD COLUMN IF NOT EXISTS for_gender TEXT NOT NULL DEFAULT '';
   ALTER TABLE bookings
     ADD COLUMN IF NOT EXISTS price INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS paid BOOLEAN NOT NULL DEFAULT false,
@@ -314,6 +316,7 @@ export const toRoom = (r: Row): Room => ({
   active: r.status !== 'Maintenance',
   description: r.description,
   price: r.price,
+  forGender: r.for_gender,
 });
 
 export const toRoomWithCounts = (r: Row): RoomWithCounts => ({
@@ -360,7 +363,8 @@ export const toBooking = (r: Row): Booking => ({
 export const toRequest = (r: Row): GuestRequest => ({
   id: r.id,
   createdAt: r.created_at.toISOString(),
-  people: r.people,
+  // Before everyone had days of their own, the request held them for all
+  people: r.people.map((p: Row) => ({ ...p, arrive: p.arrive ?? r.arrive, leave: p.leave ?? r.leave ?? '' })),
   contact: r.contact,
   city: r.city,
   arrive: r.arrive,

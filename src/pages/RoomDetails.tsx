@@ -3,6 +3,7 @@ import { ClipboardList, Printer } from 'lucide-react';
 import { showDate } from '../../shared/dates';
 import { amountDue } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
+import { ForChip } from '../components/bookings';
 import { PayChip } from '../components/payments';
 import { ExportButton } from '../components/excel';
 import PrintHead from '../components/PrintHead';
@@ -59,7 +60,7 @@ export default function RoomDetails() {
                   <tbody key={r.id} className="room-rows break-inside-avoid">
                     {r.guests.map((g, i) => (
                       <tr key={g.id}>
-                        {i === 0 && <td rowSpan={r.guests.length} className="align-top font-semibold">{r.number}<div className="text-[13px] font-normal text-muted">{r.type}</div></td>}
+                        {i === 0 && <td rowSpan={r.guests.length} className="align-top font-semibold">{r.number}<div className="text-[13px] font-normal text-muted">{r.type}</div><ForChip room={r} /></td>}
                         <td>{g.guestName}<div className="text-[13px] text-muted sm:hidden">{[g.gender, g.city].filter(Boolean).join(' · ')}<div>{g.contact}</div></div></td>
                         <td className={WIDE}>{g.city || '–'}</td><td className={WIDE}>{g.ageCategory === 'Child' ? `${g.gender}, child` : g.gender}</td>
                         <td className={`whitespace-nowrap ${WIDE}`}>{g.contact || '–'}</td>

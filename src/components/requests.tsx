@@ -9,8 +9,9 @@ import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { whatsApp } from '../lib/whatsapp';
-import { RoomPicker, useForceable } from './bookings';
+import { useForceable } from './bookings';
 import { NOT_PAID, payBody, PaymentFields, payNote } from './payments';
+import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
 import { Button, Chip, Confirm, Dialog, Empty, Loaded, Notice, Switch, useAction } from './ui';
 
@@ -76,6 +77,17 @@ function LinkCard({ open, token }: { open: boolean; token: string }) {
 
 const kind = (p: GuestRequest['people'][number]) => (p.ageCategory === 'Child' ? `child (${p.gender.toLowerCase()})` : p.gender.toLowerCase());
 
+const sameDays = (r: GuestRequest) => r.people.every(p => p.arrive === r.people[0].arrive && p.leave === r.people[0].leave);
+
+/** Everyone with their own days */
+const Each = ({ people }: { people: GuestRequest['people'] }) => (
+  <ul className="my-1 space-y-0.5 text-[14px]">
+    {people.map((p, i) => (
+      <li key={i} className="[overflow-wrap:anywhere]"><span translate="no">{p.guestName}</span> <span className="text-muted">({kind(p)}), {showNear(p.arrive)}{p.leave ? ` to ${showNear(p.leave)}` : ', no leaving date'}</span></li>
+    ))}
+  </ul>
+);
+
 function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApprove: () => void; onRefuse: () => void }) {
   const event = useEvent();
   const [first, ...others] = r.people;
@@ -86,8 +98,10 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
         {r.status === 'Approved' ? <Chip tone="green">Room {r.roomNo}</Chip> : r.status === 'Refused' ? <Chip tone="grey">Refused</Chip> : <Chip tone="blue">New</Chip>}
         <span className="text-[14px] text-muted">{r.people.length === 1 ? kind(first) : `${r.people.length} guests`}{r.city && `, ${r.city}`}</span>
       </div>
-      {others.length > 0 && <p className="text-[14px] [overflow-wrap:anywhere]">With {others.map(p => `${p.guestName}, ${kind(p)}`).join('; ')}</p>}
-      <p className="text-[14px] text-muted">Arrives {showNear(r.arrive)}{r.leave && `, leaves ${showNear(r.leave)}`}{r.roomType && `, would like ${r.roomType}`}</p>
+      {others.length > 0 && sameDays(r) && <p className="text-[14px] [overflow-wrap:anywhere]">With {others.map(p => `${p.guestName}, ${kind(p)}`).join('; ')}</p>}
+      {sameDays(r)
+        ? <p className="text-[14px] text-muted">Arrives {showNear(r.arrive)}{r.leave && `, leaves ${showNear(r.leave)}`}{r.roomType && `, would like ${r.roomType}`}</p>
+        : <Each people={r.people} />}
       {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{r.notes}</p>}
       <p className="text-[13px] text-muted">Sent {showDate(r.createdAt.slice(0, 10))}{r.handledBy && `, answered by ${r.handledBy}`}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -104,15 +118,15 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
 }
 
 function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: GuestRequest; rooms: RoomWithCounts[]; onSaved: (guests: Booking[]) => void; onClose: () => void }) {
-  const [roomNo, setRoomNo] = useState('');
+  const plan = useRoomPlan(rooms, r.people, '');
   const [pay, setPay] = useState(NOT_PAID);
   const n = r.people.length;
-  const price = (rooms.find(x => x.number === roomNo)?.price ?? 0) * n;
+  const price = plan.prices.reduce((a, b) => a + b, 0);
   const save = useForceable(async force => {
-    const b = await api<Booking>('POST', `/api/requests/${r.id}/approve`, { roomNo, force, ...(price ? payBody(pay) : {}) });
+    const b = await api<Booking>('POST', `/api/requests/${r.id}/approve`, { roomNos: plan.roomNos, force, ...(price ? payBody(pay) : {}) });
     refresh();
-    toast(`${b.guestName} has a bed in ${b.roomNo}`);
-    onSaved(shareOut(b, r.people.map(p => p.guestName), price && pay.paid ? Number(pay.amount) : 0));
+    toast(plan.separate && new Set(plan.roomNos).size > 1 ? `${b.guestName} and family have beds in ${[...new Set(plan.roomNos)].join(', ')}` : `${b.guestName} has a bed in ${b.roomNo}`);
+    onSaved(shareOut(b, r.people.map((p, i) => ({ guestName: p.guestName, roomNo: plan.roomNos[i], estCheckIn: p.arrive, estCheckOut: p.leave })), price && pay.paid ? Number(pay.amount) : 0));
     onClose();
   });
   return (
@@ -120,8 +134,10 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={save.busy}>{n === 1 ? 'Reserve the bed' : `Reserve ${n} beds`}</Button></>}>
       {save.error && <Notice tone="red">{save.error}</Notice>}
       <div className="grid gap-4">
-        <RoomPicker rooms={rooms} value={roomNo} onChange={v => { setRoomNo(v); setPay(NOT_PAID); }} />
-        {price > 0 && <PaymentFields price={price} people={n} note={payNote({ guestName: r.people[0].guestName, roomNo })} value={pay} onChange={setPay} />}
+        {n > 1 || !r.notes ? <Each people={r.people} /> : null}
+        {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]" translate="no">{r.notes}</p>}
+        <RoomPlanFields plan={plan} onPick={() => setPay(NOT_PAID)} />
+        {price > 0 && <PaymentFields price={price} people={n} note={payNote({ guestName: r.people[0].guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}
       </div>
       {save.question}
     </Dialog>
@@ -129,5 +145,5 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
 }
 
 /** Everyone on one form as the receipt needs them: the first carries the whole payment. */
-export const shareOut = (lead: Booking, names: string[], paid: number): Booking[] =>
-  names.map((guestName, i) => (i ? { ...lead, id: `${lead.id}-${i}`, guestName, amountPaid: 0, paid: false, price: lead.paid ? 0 : lead.price } : { ...lead, amountPaid: paid }));
+export const shareOut = (lead: Booking, people: (Pick<Booking, 'guestName' | 'roomNo'> & Partial<Booking>)[], paid: number): Booking[] =>
+  people.map((p, i) => ({ ...lead, ...p, ...(i ? { id: `${lead.id}-${i}`, amountPaid: 0, paid: false, price: lead.paid ? 0 : p.price ?? lead.price } : { amountPaid: paid }) }));

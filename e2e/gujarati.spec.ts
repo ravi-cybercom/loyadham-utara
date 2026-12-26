@@ -73,6 +73,9 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByText('પેમેન્ટ મળ્યું').click();
   await page.getByRole('button', { name: 'UPI' }).click();
   await page.getByRole('button', { name: 'પરિવારના સભ્ય ઉમેરો' }).click();
+  await page.getByRole('combobox', { name: 'સ્ત્રી/પુરુષ' }).last().click();
+  await page.getByRole('option', { name: 'સ્ત્રી', exact: true }).click();
+  await page.getByRole('checkbox', { name: /^બધા માટે સરખી તારીખ/ }).uncheck();
   await check('booking-paid');
   await page.getByRole('button', { name: /નું ચેક આઉટ$/ }).first().click();
   await shot('check-out');
@@ -134,7 +137,27 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByText('મહેમાનો ઓનલાઇન રૂમ માગી શકે').click();
   await page.goto((await page.getByRole('link', { name: 'પેજ જુઓ' }).getAttribute('href'))!);
   await expect(page.getByLabel('તમારું નામ')).toBeVisible();
+  await page.getByRole('button', { name: 'પરિવારના સભ્ય ઉમેરો' }).click();
   await check('public-page');
+  await page.getByLabel('તમારું નામ').fill('આશા પટેલ');
+  await page.getByLabel('મહેમાન 2નું નામ').fill('ભરત પટેલ');
+  await page.getByLabel('ફોન').fill('98765 43210');
+  await page.getByRole('button', { name: 'આગમન તારીખ માટે કેલેન્ડર ખોલો' }).click();
+  await page.getByRole('button', { name: 'આજે', exact: true }).click();
+  await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
+  await expect(page.getByText('દરેક માટે સ્ત્રી/પુરુષ પસંદ કરો')).toBeVisible();
+  for (const [i, gender] of [[0, 'સ્ત્રી'], [1, 'પુરુષ']] as const) {
+    await page.getByRole('combobox', { name: 'સ્ત્રી/પુરુષ' }).nth(i).click();
+    await page.getByRole('option', { name: gender, exact: true }).click();
+  }
+  await page.getByRole('checkbox', { name: /^બધા માટે સરખી તારીખ/ }).uncheck();
+  await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
+  await expect(page.getByText('તમારી વિનંતી મોકલાઈ ગઈ')).toBeVisible();
+  const back = page.url();
+  await go('/bookings?tab=requests');
+  await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
+  await shot('approve');
+  await page.goto(back);
 
   expect(await page.evaluate(() => [...(globalThis as unknown as { seen: Set<string> }).seen])).toEqual([]);
   // Back to English

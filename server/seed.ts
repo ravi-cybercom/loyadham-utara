@@ -14,8 +14,8 @@ await tx(async db => {
   await db.query(`INSERT INTO settings (event_id, key, value) VALUES ($1, 'bedding', $2)`, [event.id, JSON.stringify(bedding)]);
   for (const r of rooms) {
     await db.query(
-      'INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event.id, r.price]);
+      'INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price, for_gender) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event.id, r.price, r.forGender]);
   }
   for (const b of bookings) {
     await db.query(

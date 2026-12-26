@@ -9,7 +9,7 @@ import { api, HttpError } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { familyOf, receipt, whatsApp } from '../lib/whatsapp';
-import { FamilySwitch, useFamily } from './family';
+import { comesToo, FamilyList, leavesToo, roomsOf, useFamily } from './family';
 import { Drop } from './fields';
 import { NOT_PAID, PayChip, PayDialog, payBody, PaymentFields, payNote } from './payments';
 import { toast } from './toast';
@@ -62,14 +62,14 @@ export function useBeddingLeft() {
 export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const [extras, setExtras] = useState(NO_EXTRAS);
   const [pay, setPay] = useState(NOT_PAID);
-  const family = useFamily(booking);
+  const family = useFamily(booking, comesToo);
   const left = useBeddingLeft();
   const due = dueOf(family.all);
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Check in ${whom(family.all)}`} note={`Room ${booking.roomNo}`} width={460} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/check-in`, { ...extras, ...payBody(pay), family: family.on });
+        await api('POST', `/api/bookings/${booking.id}/check-in`, { ...extras, ...payBody(pay), family: family.ids });
         refresh();
         toast(`${whom(family.all)} ${areIs(family.all)} checked in`);
         onClose();
@@ -78,7 +78,7 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
       {error && <Notice tone="red">{error}</Notice>}
       <p className="mb-4 text-muted">{person(booking).join(', ')}</p>
       <div className="space-y-4">
-        <FamilySwitch family={{ ...family, setOn: on => { family.setOn(on); setPay(NOT_PAID); } }} />
+        <FamilyList family={family} onChange={() => setPay(NOT_PAID)} />
         {due > 0 ? <PaymentFields price={due} people={family.all.length} note={payNote(booking)} value={pay} onChange={setPay} /> : booking.paid && <PayChip booking={booking} />}
         <Bedding value={extras} onChange={setExtras} hint={left} />
       </div>
@@ -87,7 +87,7 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
 }
 
 export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
-  const family = useFamily(booking);
+  const family = useFamily(booking, leavesToo);
   const given = family.all.reduce((sum, b) => addBedding(sum, b), NO_BEDDING);
   const due = dueOf(family.all);
   const [pay, setPay] = useState(NOT_PAID);
@@ -97,7 +97,7 @@ export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose
   return (
     <Dialog title={`Check out ${whom(family.all)}?`} width={440} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/check-out`, { ...payBody(pay), family: family.on, missing: back ? NO_EXTRAS : missing });
+        await api('POST', `/api/bookings/${booking.id}/check-out`, { ...payBody(pay), family: family.ids, missing: back ? NO_EXTRAS : missing });
         refresh();
         toast(`${whom(family.all)} ${areIs(family.all)} checked out`);
         onClose();
@@ -105,8 +105,8 @@ export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy}>Check out</Button></>}>
       {error && <Notice tone="red">{error}</Notice>}
       <div className="space-y-4">
-        <p>{family.all.length > 1 ? `This frees ${family.all.length} beds in room ${booking.roomNo}.` : `This frees their bed in room ${booking.roomNo}.`}</p>
-        <FamilySwitch family={{ ...family, setOn: on => { family.setOn(on); setPay(NOT_PAID); setMissing(NO_EXTRAS); } }} />
+        <p>{family.all.length > 1 ? `This frees ${family.all.length} beds in ${roomsOf(family.all)}.` : `This frees their bed in room ${booking.roomNo}.`}</p>
+        <FamilyList family={family} onChange={() => { setPay(NOT_PAID); setMissing(NO_EXTRAS); setBack(true); }} />
         {beddingCount(given) > 0 && <div className="space-y-3 rounded-[14px] border border-line p-4">
           <Switch label="All bedding is back" hint={`They were given ${beddingText(given)}`} checked={back} onChange={on => { setBack(on); setMissing(on ? NO_EXTRAS : given); }} />
           {!back && <Bedding title="Not returned" max={given} value={missing} onChange={setMissing} />}
@@ -122,17 +122,18 @@ export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose
 
 export function CancelDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const [refunded, setRefunded] = useState(false);
-  const family = useFamily(booking, false);
+  const family = useFamily(booking, () => false);
+  const several = family.all.length > 1;
   const paid = family.all.reduce((n, b) => n + b.amountPaid, 0);
   return (
-    <Confirm title={`Cancel ${booking.guestName}’s reservation?`} action={family.on ? `Cancel ${family.all.length} reservations` : 'Cancel reservation'} look="danger" onClose={onClose} onConfirm={async () => {
-      await api('POST', `/api/bookings/${booking.id}/cancel`, { refunded, family: family.on });
+    <Confirm title={`Cancel ${booking.guestName}’s reservation?`} action={several ? `Cancel ${family.all.length} reservations` : 'Cancel reservation'} look="danger" onClose={onClose} onConfirm={async () => {
+      await api('POST', `/api/bookings/${booking.id}/cancel`, { refunded, family: family.ids });
       refresh();
-      toast(family.on ? 'The reservations are cancelled' : 'The reservation is cancelled');
+      toast(several ? 'The reservations are cancelled' : 'The reservation is cancelled');
     }}>
       <div className="space-y-4">
-        <p>{family.on ? `${family.all.length} beds in room ${booking.roomNo} become free. The bookings stay in History as cancelled.` : `The bed in room ${booking.roomNo} becomes free. The booking stays in History as cancelled.`}</p>
-        <FamilySwitch family={family} />
+        <p>{several ? `${family.all.length} beds in ${roomsOf(family.all)} become free. The bookings stay in History as cancelled.` : `The bed in room ${booking.roomNo} becomes free. The booking stays in History as cancelled.`}</p>
+        <FamilyList family={family} />
         {paid > 0 && <div className="border-t border-line pt-3">
           <Switch label={`Give back ${rupees(paid)}`} hint={refunded ? 'It no longer counts as money received' : 'Off: you keep the money, and it stays in the reports'} checked={refunded} onChange={setRefunded} />
         </div>}
@@ -202,7 +203,13 @@ export function bedsText(r: RoomWithCounts) {
 }
 
 /** Type part of a room number or a building name, then pick from the list. */
-export function RoomPicker({ rooms, value, onChange, repairs }: { rooms: RoomWithCounts[]; value: string; onChange: (roomNo: string) => void; /** for a ticket, closed rooms count too */ repairs?: boolean }) {
+/** Who sleeps in this room, where it isn't for everyone. */
+export const ForChip = ({ room }: { room: Pick<RoomWithCounts, 'forGender'> }) => (room.forGender ? <Chip tone={room.forGender === 'Male' ? 'blue' : 'purple'}>{FOR[room.forGender]}</Chip> : null);
+export const FOR = { '': 'Anyone', Male: 'Men', Female: 'Women' } as const;
+
+export function RoomPicker({ rooms, value, onChange, repairs, label = 'Room' }: {
+  rooms: RoomWithCounts[]; value: string; onChange: (roomNo: string) => void; /** for a ticket, closed rooms count too */ repairs?: boolean; label?: string;
+}) {
   const [text, setText] = useState<string | null>(null);
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -211,7 +218,7 @@ export function RoomPicker({ rooms, value, onChange, repairs }: { rooms: RoomWit
   const found = useMemo(() => {
     const words = (text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     return rooms.filter(r => r.active || repairs)
-      .filter(r => words.every(w => `${r.number} ${r.number.replace(/\W/g, '')} ${r.dormName} ${r.type}`.toLowerCase().includes(w)));
+      .filter(r => words.every(w => `${r.number} ${r.number.replace(/\W/g, '')} ${r.dormName} ${r.type} ${r.forGender && FOR[r.forGender]}`.toLowerCase().includes(w)));
   }, [rooms, text, repairs]);
 
   const pick = (r: RoomWithCounts) => { onChange(r.number); setText(null); };
@@ -222,7 +229,7 @@ export function RoomPicker({ rooms, value, onChange, repairs }: { rooms: RoomWit
   };
 
   return (
-    <Field label="Room" wide={!repairs} hint={picked && !open && !repairs && <RoomHint room={picked} />}>
+    <Field label={label} wide={!repairs} hint={picked && !open && !repairs && <RoomHint room={picked} />}>
       {id => (
         <div>
           <input ref={input} id={id} className="input" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
@@ -245,6 +252,7 @@ export function RoomPicker({ rooms, value, onChange, repairs }: { rooms: RoomWit
                   <div key={r.id} id={`${id}-${i}`} role="option" aria-selected={i === at} data-at={i === at || undefined} className="option !font-normal" onClick={() => pick(r)}>
                     <span className="font-semibold">{r.number}</span>
                     <span className="min-w-0 flex-1 truncate text-[14px] text-muted">{r.dormName}, {r.type}{r.price > 0 && `, ${rupees(r.price)}`}</span>
+                    <ForChip room={r} />
                     <Chip tone={beds.tone}>{beds.text}</Chip>
                   </div>
                 );
@@ -263,8 +271,9 @@ function RoomHint({ room }: { room: RoomWithCounts }) {
   const status = occupancyStatus(taken, room.capacity);
   return (
     <span className="flex items-center gap-1.5">
-      <BedDouble size={15} aria-hidden />
-      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}
+      <BedDouble size={15} className="flex-none" aria-hidden />
+      <span>      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}</span>
+      <ForChip room={room} />
     </span>
   );
 }
@@ -284,9 +293,11 @@ export function useForceable(send: (force: boolean) => Promise<void>) {
       else throw e;
     }
   });
+  const many = full.includes('; ');
   const question = full && (
-    <Confirm title="Overbook this room?" action="Add anyway" onClose={() => setFull('')} onConfirm={() => send(true)}>
-      {full}. The room will show as overbooked.
+    <Confirm title={many ? 'Overbook these rooms?' : 'Overbook this room?'} action="Add anyway" onClose={() => setFull('')} onConfirm={() => send(true)}>
+      {full.split('; ').map(line => <span key={line} className="block">{line}</span>)}
+      <span className="block">{many ? 'These rooms will show as overbooked.' : 'The room will show as overbooked.'}</span>
     </Confirm>
   );
   return { ...action, submit, question };

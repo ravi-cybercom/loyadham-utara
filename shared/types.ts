@@ -73,6 +73,8 @@ export interface Room {
   description: string;
   /** what each guest pays for their stay, in rupees; 0 = no charge */
   price: number;
+  /** only men or only women sleep here; empty = anyone. Children may stay with either. */
+  forGender: '' | 'Male' | 'Female';
 }
 
 export interface RoomWithCounts extends Room {
@@ -153,26 +155,29 @@ export interface BeddingState {
 }
 
 export interface Person { guestName: string; gender: Gender; ageCategory: AgeCategory }
+/** Someone on a request, with their own days. */
+export interface Asking extends Person { arrive: string; leave: string }
 
 /** What someone asked for on the public page. The first person is the one who wrote. */
 export interface GuestRequest {
   id: string;
   createdAt: string;
-  people: Person[];
+  people: Asking[];
   contact: string;
   city: string;
+  /** the first day someone comes and the last day someone leaves */
   arrive: string;
   leave: string;
   roomType: string;
   notes: string;
   status: 'New' | 'Approved' | 'Refused';
   handledBy: string;
-  /** where they got a bed */
+  /** where they got a bed, one or more rooms */
   roomNo: string;
 }
 export interface Requests { open: boolean; token: string; requests: GuestRequest[] }
 /** What the public page shows. */
-export interface RequestPage { name: string; place: string; startDate: string; endDate: string; types: { type: string; price: number }[] }
+export interface RequestPage { name: string; place: string; startDate: string; endDate: string }
 
 export interface ImportResult { saved: number; updated: number; skipped: number; errors: { row: number; message: string }[] }
 
