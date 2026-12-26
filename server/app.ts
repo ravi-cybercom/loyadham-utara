@@ -87,16 +87,17 @@ route('GET /api/rooms', async ({ event }) => sortRooms(await bookings.roomsWithC
 type RoomFields = ReturnType<typeof checkRoom>;
 async function addRoom(db: Db, user: User, event: string, r: RoomFields) {
   const { rows } = await db.query(
-    `INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event, r.price]);
+    `INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price, for_gender) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [r.number, r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, event, r.price, r.forGender]);
   const room = toRoom(rows[0]);
   await audit(db, event, user.email, 'create_room', 'rooms', room.id, null, room);
   return room;
 }
 async function changeRoom(db: Db, user: User, event: string, before: Room, r: RoomFields) {
+  if (r.forGender !== before.forGender) await bookings.checkRule(db, event, { ...before, ...r });
   const { rows } = await db.query(
-    `UPDATE rooms SET dorm_name=$1, type=$2, floor=$3, capacity=$4, status=$5, description=$6, price=$8, updated_at=NOW() WHERE id=$7 RETURNING *`,
-    [r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, before.id, r.price]);
+    `UPDATE rooms SET dorm_name=$1, type=$2, floor=$3, capacity=$4, status=$5, description=$6, price=$8, for_gender=$9, updated_at=NOW() WHERE id=$7 RETURNING *`,
+    [r.dormName, r.type, r.floor, r.capacity, r.active ? 'Available' : 'Maintenance', r.description, before.id, r.price, r.forGender]);
   const after = toRoom(rows[0]);
   if (after.price !== before.price) await bookings.repriceRoom(db, event, after);
   await audit(db, event, user.email, 'update_room', 'rooms', before.id, before, after);
@@ -108,7 +109,7 @@ route('POST /api/rooms', ({ user, event, body }) => addRoom(getPool(), user, eve
 route('POST /api/rooms/import', ({ user, event, body }): Promise<ImportResult> => tx(async db => {
   const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 ORDER BY id FOR UPDATE', [event]);
   const before = new Map(rows.map(r => [r.id as string, toRoom(r)]));
-  const plan = planRooms(body.rows, [...before.values()], body.update === true);
+  const plan = planRooms(body.rows, [...before.values()], body.update === true, await bookings.sleepers(db, event));
   if (plan.errors.length) return nothingSaved(plan.errors);
   for (const r of plan.add) await addRoom(db, user, event, r);
   for (const r of plan.change) await changeRoom(db, user, event, before.get(r.id)!, r);

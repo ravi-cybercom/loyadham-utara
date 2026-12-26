@@ -75,8 +75,8 @@ async function copyInto(db: Db, user: User, to: string, from: unknown, staff: bo
   if (!source || source === to) throw new HttpError(400, 'Please choose another event to copy from');
   const { name } = await find(db, source);
   const { rowCount: rooms } = await db.query(
-    `INSERT INTO rooms (event_id, number, dorm_name, type, floor, capacity, status, description, price)
-     SELECT $2, number, dorm_name, type, floor, capacity, status, description, price FROM rooms WHERE event_id = $1
+    `INSERT INTO rooms (event_id, number, dorm_name, type, floor, capacity, status, description, price, for_gender)
+     SELECT $2, number, dorm_name, type, floor, capacity, status, description, price, for_gender FROM rooms WHERE event_id = $1
      ON CONFLICT (event_id, number) DO NOTHING`, [source, to]);
   await db.query(
     'INSERT INTO settings (event_id, key, value) SELECT $2, key, value FROM settings WHERE event_id = $1 ON CONFLICT (event_id, key) DO NOTHING', [source, to]);

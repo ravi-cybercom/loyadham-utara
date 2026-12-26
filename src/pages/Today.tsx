@@ -56,6 +56,8 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
       inHouse, reserved, leaving: sorted(inHouse), arriving: sorted(reserved), buildings: [...buildings],
       beds: open.reduce((n, r) => n + r.capacity, 0),
       free: open.reduce((n, r) => n + Math.max(0, r.capacity - r.guests.length), 0),
+      freeFor: (['Male', 'Female'] as const).map(g => open.filter(r => r.forGender === g).reduce((n, r) => n + Math.max(0, r.capacity - r.guests.length), 0)),
+      split: open.some(r => r.forGender),
       owing: all.filter(b => amountDue(b) > 0).sort((a, b) => a.status.localeCompare(b.status) || a.roomNo.localeCompare(b.roomNo, 'en', { numeric: true })),
       charges: rooms.some(r => r.price > 0) || all.some(b => b.price > 0),
       repairs: rooms.filter(r => r.needsRepair),
@@ -68,7 +70,7 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Guests staying" value={s.inHouse.length} note={`${s.reserved.length} more reserved`} />
-        <Stat label="Beds free" value={s.free} note={`of ${s.beds} in open rooms`} />
+        <Stat label="Beds free" value={s.free} note={s.split ? `of ${s.beds}. Only men: ${s.freeFor[0]}, only women: ${s.freeFor[1]}` : `of ${s.beds} in open rooms`} />
         <Stat label="To arrive" value={s.arriving.length} note={lateArrivals ? `${lateArrivals} late` : 'today'} />
         <Stat label="To leave" value={s.leaving.length} note={overdue ? `${overdue} overdue` : 'today'} alert={overdue > 0} />
       </div>

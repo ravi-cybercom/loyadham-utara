@@ -18,16 +18,19 @@ export function receipt(all: Booking[], event: Pick<EventInfo, 'name' | 'place'>
   const due = all.reduce((n, x) => n + amountDue(x), 0);
   const got = paid.reduce((n, x) => n + x.amountPaid, 0);
   const via = [...new Set(paid.map(x => x.paidVia).filter(Boolean))].join(', ');
-  const from = b.checkIn || b.estCheckIn;
-  const to = b.checkOut || b.estCheckOut;
+  const from = (x: Booking) => x.checkIn || x.estCheckIn;
+  const to = (x: Booking) => x.checkOut || x.estCheckOut;
+  const shared = all.every(x => x.roomNo === b.roomNo && from(x) === from(b) && to(x) === to(b));
   return [
     `*${event.name}*, ${event.place}`,
     '',
     `Booking: ${b.bookingId}`,
-    `${all.length > 1 ? 'Guests' : 'Guest'}: ${all.map(x => x.guestName).join(', ')}`,
-    `Room: ${b.roomNo}`,
-    `${b.status === 'Reserved' ? 'Arrival' : 'Check-in'}: ${showDate(from)}`,
-    to && `${b.checkOut ? 'Check-out' : 'Leaving'}: ${showDate(to)}`,
+    ...(shared ? [
+      `${all.length > 1 ? 'Guests' : 'Guest'}: ${all.map(x => x.guestName).join(', ')}`,
+      `Room: ${b.roomNo}`,
+      `${b.status === 'Reserved' ? 'Arrival' : 'Check-in'}: ${showDate(from(b))}`,
+      to(b) && `${b.checkOut ? 'Check-out' : 'Leaving'}: ${showDate(to(b))}`,
+    ] : all.map(x => `${x.guestName}: room ${x.roomNo}, ${showDate(from(x))}${to(x) && ` to ${showDate(to(x))}`}`)),
     paid.length > 0 && `Paid: ${rupees(got)}${via ? ` (${via})` : ''}`,
     due > 0 && `Still to pay: ${rupees(due)}`,
   ].filter((line): line is string => typeof line === 'string').map((line, i) => (i ? t(line) : line)).join('\n');

@@ -7,7 +7,7 @@ import type { Booking, PaidVia, Settings } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
-import { FamilySwitch, useFamily } from './family';
+import { FamilyList, useFamily } from './family';
 import { toast } from './toast';
 import { Button, Chip, Dialog, Field, Notice, Segments, Switch, useAction } from './ui';
 
@@ -109,7 +109,7 @@ export function PayDialog({ booking, onClose }: { booking: Booking; onClose: () 
   return (
     <Dialog title={`Payment from ${booking.guestName}`} note={`Room ${booking.roomNo}, ${rupees(price)} to pay`} width={420} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/payment`, { amountPaid: Number(amount), paidVia: via, family: family.on });
+        await api('POST', `/api/bookings/${booking.id}/payment`, { amountPaid: Number(amount), paidVia: via, family: family.ids });
         refresh();
         toast(`${booking.guestName} paid ${rupees(Number(amount))}`);
         onClose();
@@ -117,7 +117,7 @@ export function PayDialog({ booking, onClose }: { booking: Booking; onClose: () 
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy} icon={Check}>Mark as paid</Button></>}>
       {error && <Notice tone="red">{error}</Notice>}
       <div className="space-y-4">
-        <FamilySwitch family={family} />
+        <FamilyList family={family} />
         <AmountField price={price} value={amount} onChange={setTyped} autoFocus />
         <PaidBy value={via} amount={amount} note={payNote(booking)} onChange={setVia} />
       </div>

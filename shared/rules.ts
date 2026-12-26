@@ -4,7 +4,7 @@ import { addDays, daysBetween, isDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import type {
   Bedding, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestPage, Role,
-  GuestRequest, ImportResult, Room, RoomWithCounts, RoomWithGuests, Settings, StaffMember, Ticket,
+  Asking, GuestRequest, ImportResult, Room, RoomWithCounts, RoomWithGuests, Settings, StaffMember, Ticket,
 } from './types.js';
 
 export class HttpError extends Error {
@@ -120,12 +120,16 @@ export function newBooking(body: Body, now = today()): BookingFields {
   }, now);
 }
 
-/** Everyone on one form: they share the room, city, phone and dates. The bedding and notes stay with the first. */
+/**
+ * Everyone on one form: they share the city and phone, and the room and days unless
+ * someone has their own. The bedding and notes stay with the first.
+ */
 export function familyBookings(body: Body, now = today()): BookingFields[] {
   const people = body.people ?? [];
   if (!Array.isArray(people) || people.length >= MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
   return [newBooking(body, now), ...people.map((p: Body) => newBooking({
     ...body, guestName: p?.guestName, gender: p?.gender, ageCategory: p?.ageCategory, ...NO_BEDDING, notes: '',
+    roomNo: p?.roomNo || body.roomNo, estCheckIn: p?.estCheckIn || body.estCheckIn, estCheckOut: p?.estCheckOut ?? body.estCheckOut,
   }, now))];
 }
 
@@ -273,6 +277,40 @@ export function checkRoomCanTake(room: Pick<Room, 'number' | 'capacity' | 'activ
   }
 }
 
+type Sleeper = Pick<Person, 'gender' | 'ageCategory'>;
+const ONLY = { Male: 'men', Female: 'women' } as const;
+
+/** Whether this person may sleep in the room. Children go with either parent, and for "Other" the desk decides. */
+export const fits = (room: Pick<Room, 'forGender'>, p: { gender: string; ageCategory: string }) =>
+  !room.forGender || p.ageCategory === 'Child' || p.gender === 'Other' || p.gender === room.forGender;
+
+export function checkFits(room: Pick<Room, 'number' | 'forGender'>, people: (Sleeper & { guestName: string })[]) {
+  const wrong = people.filter(p => !fits(room, p));
+  if (wrong.length && room.forGender) {
+    throw new HttpError(409, `Room ${room.number} is only for ${ONLY[room.forGender]}, so it can’t take ${wrong.map(p => p.guestName).join(', ')}`);
+  }
+}
+
+/** A room can't become a men's or women's room around the guests who don't belong in one. */
+export function checkRoomChange(room: Pick<Room, 'number' | 'forGender'>, guests: (Sleeper & { guestName: string })[]) {
+  const wrong = guests.filter(p => !fits(room, p));
+  if (wrong.length && room.forGender) {
+    const names = wrong.slice(0, 3).map(p => p.guestName).join(', ');
+    throw new HttpError(409, `Room ${room.number} can’t be only for ${ONLY[room.forGender]} yet. Move ${wrong.length > 3 ? `${names} and ${wrong.length - 3} more` : names} first.`);
+  }
+}
+
+/** Claims a room for everyone who goes to it. Rooms that are too full are all named in one question. */
+export function byRoom<T extends { roomNo: string }>(people: T[]): [string, T[]][] {
+  const rooms = new Map<string, T[]>();
+  for (const p of people) rooms.set(p.roomNo, [...(rooms.get(p.roomNo) ?? []), p]);
+  return [...rooms].sort(([a], [b]) => (a < b ? -1 : 1)); // always in one order, so two desks can't block each other
+}
+export function askOnce(full: string[]) {
+  if (full.length) throw new HttpError(409, full.join('; '), 'ROOM_FULL');
+}
+export const isFull = (e: unknown): e is HttpError => e instanceof HttpError && e.code === 'ROOM_FULL';
+
 export function checkEdit(sent: unknown, stored: string) {
   if (typeof sent === 'string' && sent && sent !== stored) {
     throw new HttpError(409, 'Someone else changed this booking while you had it open. Close it and open it again.', 'CHANGED');
@@ -306,6 +344,7 @@ export function checkRoom(body: Body, existing?: Room): Omit<Room, 'id'> {
     active: b.active !== false,
     description: longText(b.description, 500),
     price: rupeesIn(b.price, 'The price'),
+    forGender: (b.forGender as unknown) === 'Anyone' ? '' : oneOf(b.forGender, ['', 'Male', 'Female'] as const, 'For', ''),
   };
 }
 
@@ -488,45 +527,49 @@ export type RequestFields = Pick<GuestRequest, 'people' | 'contact' | 'city' | '
 export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, now = today()): RequestFields {
   const sent = Array.isArray(body.people) ? body.people : [];
   if (sent.length > MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
-  const people = sent.map((p: Body): Person => {
+  const people = sent.map((p: Body): Asking => {
     const guestName = cleanName(p?.guestName);
     if (!guestName) throw bad('Please enter everyone’s name');
-    return { guestName, gender: oneOf(p.gender, GENDERS, 'Gender', 'Male'), ageCategory: oneOf(p.ageCategory, AGES, 'Age group', 'Adult') };
+    // Rooms go by it, so nobody gets one by default
+    if (!p.gender) throw bad('Please choose a gender for everyone');
+    return {
+      guestName, gender: oneOf(p.gender, GENDERS, 'Gender', 'Male'), ageCategory: oneOf(p.ageCategory, AGES, 'Age group', 'Adult'),
+      arrive: date(p.arrive || body.arrive, 'The arrival date'), leave: date(p.leave ?? body.leave, 'The departure date'),
+    };
   });
   if (!people.length) throw bad('Please enter your name');
   const contact = cleanContact(body.contact);
   if (contact.replace(/\D/g, '').length < 10) throw bad('Please enter a phone number with at least 10 digits');
-  const arrive = date(body.arrive, 'The arrival date');
-  const leave = date(body.leave, 'The departure date');
-  if (!arrive) throw bad('Please choose the day you arrive');
-  if (arrive < now || arrive > event.endDate) throw bad('Please choose an arrival day before the event ends');
-  if (leave && leave < arrive) throw bad('The departure date is before the arrival date');
-  return { people, contact, city: text(body.city, 50), arrive, leave, roomType: text(body.roomType, 30), notes: longText(body.notes, 500) };
+  for (const p of people) {
+    const fault = !p.arrive ? 'Please choose the day you arrive'
+      : p.arrive < now || p.arrive > event.endDate ? 'Please choose an arrival day before the event ends'
+      : p.leave && p.leave < p.arrive ? 'The departure date is before the arrival date' : '';
+    if (fault) throw bad(people.length > 1 ? `${p.guestName}: ${fault}` : fault);
+  }
+  const days = people.map(p => p.arrive).sort();
+  const last = people.map(p => p.leave).sort();
+  return { people, contact, city: text(body.city, 50), arrive: days[0], leave: last[0] ? last[last.length - 1] : '', roomType: '', notes: longText(body.notes, 500) };
 }
 
-/** An approved request becomes a reservation for everyone on it. */
+/** An approved request becomes a reservation for everyone on it, in one room or in one for each of them. */
 export const requestBooking = (r: RequestFields, body: Body): Body => {
-  const [first, ...people] = r.people;
+  const rooms = Array.isArray(body.roomNos) ? body.roomNos : [];
+  const [first, ...people] = r.people.map((p, i) => ({
+    guestName: p.guestName, gender: p.gender, ageCategory: p.ageCategory, estCheckIn: p.arrive, estCheckOut: p.leave, roomNo: rooms[i] ?? body.roomNo,
+  }));
   return {
-    ...first, people, contact: r.contact, city: r.city, estCheckIn: r.arrive, estCheckOut: r.leave, notes: r.notes, bookingType: 'Reservation',
-    roomNo: body.roomNo, force: body.force, paid: body.paid, amountPaid: body.amountPaid, paidVia: body.paidVia,
+    ...first, people, contact: r.contact, city: r.city, notes: r.notes, bookingType: 'Reservation',
+    force: body.force, paid: body.paid, amountPaid: body.amountPaid, paidVia: body.paidVia,
   };
 };
 
-export function requestPage(event: EventInfo, rooms: Room[]): RequestPage {
-  const types = new Map<string, number>();
-  for (const r of rooms) if (r.active) types.set(r.type, Math.min(types.get(r.type) ?? Infinity, r.price));
-  return {
-    name: event.name, place: event.place, startDate: event.startDate, endDate: event.endDate,
-    types: [...types].map(([type, price]) => ({ type, price })).sort((a, b) => a.price - b.price || a.type.localeCompare(b.type)),
-  };
-}
+export const requestPage = ({ name, place, startDate, endDate }: EventInfo): RequestPage => ({ name, place, startDate, endDate });
 
 // ── Rows from an Excel file ───────────────────────────────────────────────────
 export const MAX_ROWS = 1000;
 export const nothingSaved = (errors: ImportResult['errors']): ImportResult => ({ saved: 0, updated: 0, skipped: 0, errors });
 
-function eachRow(rows: unknown, work: (row: Body) => void): ImportResult['errors'] {
+function eachRow(rows: unknown, work: (row: Body) => unknown): ImportResult['errors'] {
   if (!Array.isArray(rows) || !rows.length) throw bad('There are no rows in that file');
   if (rows.length > MAX_ROWS) throw bad(`Please send at most ${MAX_ROWS} rows at once`);
   const errors: ImportResult['errors'] = [];
@@ -542,7 +585,7 @@ function eachRow(rows: unknown, work: (row: Body) => void): ImportResult['errors
 }
 
 /** What to do with each room in the file: add it, change the one that is there, or leave that one alone. */
-export function planRooms(rows: unknown, existing: Room[], update: boolean) {
+export function planRooms(rows: unknown, existing: Room[], update: boolean, guests: (Sleeper & { guestName: string; roomNo: string })[]) {
   const known = new Map(existing.map(r => [r.number, r]));
   const seen = new Set<string>();
   const add: Omit<Room, 'id'>[] = [];
@@ -556,9 +599,10 @@ export function planRooms(rows: unknown, existing: Room[], update: boolean) {
     const room = checkRoom(sent, old);
     if (seen.has(room.number)) throw bad(`Room ${room.number} is in the file twice`);
     seen.add(room.number);
-    if (!old) add.push(room);
-    else if (update) change.push({ ...room, id: old.id });
-    else skipped++;
+    if (!old) return add.push(room);
+    if (!update) return skipped++;
+    checkRoomChange(room, guests.filter(g => g.roomNo === room.number));
+    change.push({ ...room, id: old.id });
   });
   return { add, change, skipped, errors };
 }
@@ -575,6 +619,7 @@ export function planGuests(rows: unknown, kind: unknown, rooms: RoomWithCounts[]
     const b = newBooking({ ...row, ...arriving, checkOut: '', estCheckOut: row.leave, bookingType });
     const place = beds.get(b.roomNo.toLowerCase());
     if (!place) throw bad(`There is no room ${b.roomNo}`);
+    checkFits(place.room, [b]);
     checkRoomCanTake(place.room, place.taken, false);
     const paid = row.amountPaid !== undefined && row.amountPaid !== null && row.amountPaid !== '';
     if (paid && !place.room.price) throw bad(`Room ${place.room.number} has no price, so it can’t have a payment`);

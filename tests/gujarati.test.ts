@@ -22,5 +22,7 @@ it('translates sentences, dates and lists, and leaves names alone', () => {
   expect(gujarati('Since 25 Dec,')).toBe('25 ડિસેમ્બરથી,');
   expect(gujarati('Room G-101 is full (2 of 2 beds taken)')).toBe('રૂમ G-101 ભરેલો છે (2માંથી 2 બેડ ભરેલા)');
   expect(gujarati('Check out Asha and 2 others?')).toBe('Asha અને બીજા 2નું ચેક આઉટ કરવું છે?');
+  expect(gujarati('Room M-1 is only for men, so it can’t take Asha, Nita')).toBe('રૂમ M-1 ફક્ત પુરુષો માટે છે, એટલે તેમાં Asha, Nita રહી ન શકે');
+  expect(gujarati('This frees 3 beds in rooms A-101, B-102.')).toBe('રૂમ A-101, B-102માં 3 બેડ ખાલી થશે.');
   expect(gujarati('Left to give: 1 mattress, 41 pillows')).toBe('આપવા માટે બાકી: 1 ગાદલું, 41 ઓશીકાં');
 });

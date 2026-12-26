@@ -43,7 +43,7 @@ export async function allPages<T>(path: (page: number) => string): Promise<T[]> 
 // ── What each list holds ──────────────────────────────────────────────────────
 export const ROOM_COLUMNS: Column<RoomWithCounts>[] = [
   ['Room number', 14, r => r.number], ['Building', 22, r => r.dormName], ['Type', 14, r => r.type], ['Floor', 8, r => r.floor], ['Beds', 8, r => r.capacity],
-  ['Price per guest', 15, r => r.price], ['Open', 8, r => t(r.active ? 'Yes' : 'No')], ['Notes', 30, r => r.description],
+  ['For', 10, r => t(r.forGender === 'Male' ? 'Men' : r.forGender === 'Female' ? 'Women' : 'Anyone')], ['Price per guest', 15, r => r.price], ['Open', 8, r => t(r.active ? 'Yes' : 'No')], ['Notes', 30, r => r.description],
 ];
 const ROOM_COUNTS: Column<RoomWithCounts>[] = [['Guests staying', 15, r => r.checkedIn], ['Reserved', 11, r => r.reserved]];
 
@@ -115,6 +115,9 @@ export const ROOM_INPUTS: Input[] = [
   { field: 'type', heads: ['Type', 'Room type'], example: 'General', width: 14 },
   { field: 'floor', heads: ['Floor'], example: 1, read: number },
   { field: 'capacity', heads: ['Beds', 'Capacity'], example: 4, read: number },
+  { field: 'forGender', heads: ['For', 'Men or women', 'Only for'], example: 'Anyone', read: word({
+    men: 'Male', man: 'Male', male: 'Male', gents: 'Male', women: 'Female', woman: 'Female', female: 'Female', ladies: 'Female', anyone: 'Anyone', all: 'Anyone', પુરુષો: 'Male', સ્ત્રીઓ: 'Female', મહિલાઓ: 'Female', બધા: 'Anyone',
+  }) },
   { field: 'price', heads: ['Price per guest', 'Price'], example: 500, width: 15, read: number },
   { field: 'active', heads: ['Open'], example: 'Yes', read: yesNo },
   { field: 'description', heads: ['Notes'], example: '', width: 26 },

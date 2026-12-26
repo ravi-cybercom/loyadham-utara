@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  addBedding, bookingFilters, buildDashboard, buildReport, checkEdit, checkPayment, checkRoomCanTake, editBooking, familyBookings,
-  HttpError, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
+  addBedding, askOnce, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkPayment, checkRoomChange, checkRoomCanTake, editBooking, familyBookings,
+  HttpError, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
 import type { BeddingState, Booking, GuestSummary, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
@@ -44,14 +44,27 @@ export async function dashboard(event: string) {
 }
 
 /** Locks the room row, so two desks can't both take the last bed. */
-async function claimBed(db: Db, event: string, roomNo: string, force: boolean, except?: string, adding = 1): Promise<Room> {
+type Sleeper = Pick<Booking, 'guestName' | 'gender' | 'ageCategory'>;
+
+async function claimBed(db: Db, event: string, roomNo: string, force: boolean, who: Sleeper[], except?: string): Promise<Room> {
   const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 AND number = $2 FOR UPDATE', [event, roomNo]);
   const room = rows[0] ? toRoom(rows[0]) : null;
+  if (room) checkFits(room, who);
   const { rows: taken } = await db.query(
     `SELECT COUNT(*)::int AS n FROM bookings WHERE event_id = $3 AND room_no = $1 AND ${ACTIVE} AND ($2::uuid IS NULL OR id <> $2)`,
     [roomNo, except ?? null, event]);
-  checkRoomCanTake(room, taken[0].n, force, adding);
+  checkRoomCanTake(room, taken[0].n, force, who.length);
   return room!;
+}
+
+/** The guests who have a bed now, to compare with a room's new rule. */
+export async function sleepers(db: Db, event: string, roomNo?: string) {
+  const { rows } = await db.query(
+    `SELECT * FROM bookings WHERE event_id = $1 AND ${ACTIVE} AND ($2::text IS NULL OR room_no = $2) ORDER BY booking_id`, [event, roomNo ?? null]);
+  return rows.map(toBooking);
+}
+export async function checkRule(db: Db, event: string, room: Room) {
+  if (room.forGender) checkRoomChange(room, await sleepers(db, event, room.number));
 }
 
 const values = (b: BookingFields) => [
@@ -73,17 +86,27 @@ async function insert(db: Db, event: string, user: User, b: BookingFields, pay: 
   return saved;
 }
 
-/** Books everyone on the form, and answers with the first of them. */
-export async function createIn(db: Db, user: User, event: string, body: Body): Promise<Booking> {
+/** Books everyone on the form, in the rooms they were given: all of them or no one. */
+export async function createIn(db: Db, user: User, event: string, body: Body): Promise<Booking[]> {
   const all = familyBookings(body);
-  const room = await claimBed(db, event, all[0].roomNo, body.force === true, undefined, all.length);
-  const payments = splitPayment(all.map(() => room.price), body, user.email);
+  const rooms = new Map<string, Room>();
+  const full: string[] = [];
+  for (const [roomNo, who] of byRoom(all)) {
+    try {
+      rooms.set(roomNo, await claimBed(db, event, roomNo, body.force === true, who));
+    } catch (e) {
+      if (!isFull(e)) throw e;
+      full.push(e.message);
+    }
+  }
+  askOnce(full);
+  const payments = splitPayment(all.map(b => rooms.get(b.roomNo)!.price), body, user.email);
   const family = all.length > 1 ? randomUUID() : null;
   const saved: Booking[] = [];
-  for (const [i, b] of all.entries()) saved.push(await insert(db, event, user, b, payments[i], room.id, family));
-  return saved[0];
+  for (const [i, b] of all.entries()) saved.push(await insert(db, event, user, b, payments[i], rooms.get(b.roomNo)!.id, family));
+  return saved;
 }
-export const create = (user: User, event: string, body: Body) => tx(db => createIn(db, user, event, body));
+export const create = (user: User, event: string, body: Body) => tx(async db => (await createIn(db, user, event, body))[0]);
 
 /** Saves every guest in an Excel file, or none of them when a row has a fault. */
 export const importGuests = (user: User, event: string, body: Body): Promise<ImportResult> => tx(async db => {
@@ -113,7 +136,11 @@ export async function update(user: User, event: string, id: string, body: Body):
     checkEdit(body.updatedAt, before.updatedAt);
     const b = editBooking(before, body);
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
-    const room = movesIn ? await claimBed(db, event, b.roomNo, body.force === true, id) : null;
+    const room = movesIn ? await claimBed(db, event, b.roomNo, body.force === true, [b], id) : null;
+    if (!movesIn && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) {
+      const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 AND number = $2', [event, b.roomNo]);
+      if (rows[0]) checkFits(toRoom(rows[0]), [b]);
+    }
     // Another room has another price, unless this one is paid already
     const pay = checkPayment(room && !before.paid ? unpaid(room.price) : before, body, user.email);
     const { rows } = await db.query(
@@ -130,14 +157,15 @@ export async function update(user: User, event: string, id: string, body: Body):
   });
 }
 
-/** Moves a booking along, and with `family` everyone who booked with them and stands at the same point. */
+/** Moves a booking along. `family` takes the people who booked with them along: the ids in a list, or true for all at the same point. */
 const move = (step: Step) => (user: User, event: string, id: string, body: Body): Promise<Booking> => tx(async db => {
   const lead = await lockBooking(db, event, id);
   const all = [lead];
-  if (body.family === true && lead.familyId) {
+  const ids = Array.isArray(body.family) ? body.family.filter(x => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)) : null;
+  if ((ids?.length || body.family === true) && lead.familyId) {
     const { rows } = await db.query(
-      `SELECT * FROM bookings WHERE family_id = $1 AND event_id = $2 AND id <> $3 AND status = $4 AND ${LIVE} ORDER BY booking_id FOR UPDATE`,
-      [lead.familyId, event, id, lead.status]);
+      `SELECT * FROM bookings WHERE family_id = $1 AND event_id = $2 AND id <> $3 AND status = $4 AND ${LIVE} AND ($5::uuid[] IS NULL OR id = ANY($5)) ORDER BY booking_id FOR UPDATE`,
+      [lead.familyId, event, id, lead.status, ids]);
     all.push(...rows.map(toBooking));
   }
   const changes = moveAll(step, all, body, user.email);
