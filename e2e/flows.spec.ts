@@ -133,7 +133,7 @@ test('handles tickets, staff and lists', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove Family' })).toBeVisible();
   await page.getByRole('button', { name: /^Activity/ }).click();
   await expect(page.getByText(/added staff: New Helper/)).toBeVisible();
-  await page.getByRole('button', { name: 'Dark' }).click();
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
@@ -322,6 +322,24 @@ test('opens a guest from any place on their row', async ({ page, isMobile }) => 
   await row.getByRole('button', { name: /^Delete / }).click();
   await expect(dialog(page)).toContainText('It leaves Guests and the reports');
   await expect(page.getByRole('dialog')).toHaveCount(1);
+});
+
+test('changes between light and dark with one press, on any page', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  const html = page.locator('html');
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(html).not.toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Change to dark' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: `screens/${test.info().project.name}/theme.jpg`, type: 'jpeg', scale: 'css' });
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  // Settings shows the same choice
+  await open(page, '/settings', 'Settings');
+  await expect(page.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Change to light' }).click();
+  await expect(html).not.toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('shows the date beside Today', async ({ page }) => {

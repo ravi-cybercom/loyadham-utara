@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, KeyRound, LogOut, Menu, RefreshCw, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, KeyRound, LogOut, Menu, Moon, RefreshCw, RotateCcw, Sun } from 'lucide-react';
 import { refreshMe, TEST_MODE } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent, useSession } from '../lib/session';
+import { useTheme } from '../lib/theme';
 import { pagesFor, type NavItem } from '../nav';
 import type { Requests, Ticket } from '../../shared/types';
 import { ROUTES } from '../../shared/access';
@@ -53,6 +54,7 @@ export default function Layout() {
   const { user, signOut } = useSession();
   const [menu, setMenu] = useState(false);
   const [small, fold] = useSmallMenu();
+  const { dark, setTheme } = useTheme();
   const [resetting, setResetting] = useState(false);
   const [spin, setSpin] = useState(false);
   const { pathname } = useLocation();
@@ -121,6 +123,7 @@ export default function Layout() {
             <div className="ml-auto flex flex-none items-center">
               {TEST_MODE && <span className="mr-3 hidden text-[14px] text-muted xl:block">Test data, kept in this browser only</span>}
               {TEST_MODE && <Button small icon={RotateCcw} onClick={() => setResetting(true)}><span className="max-sm:sr-only">Fresh data</span></Button>}
+              <IconButton icon={dark ? Sun : Moon} label={dark ? 'Change to light' : 'Change to dark'} onClick={() => setTheme(dark ? 'light' : 'dark')} />
               <IconButton icon={() => <RefreshCw size={19} aria-hidden className={spin ? 'animate-spin' : ''} />} label="Load again" onClick={() => {
                 refresh();
                 void refreshMe();
