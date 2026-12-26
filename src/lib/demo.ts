@@ -3,10 +3,10 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  addUp, amountDue, askOnce, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, isFull, moveAll, paymentOf,
+  addUp, amountDue, askOnce, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
+  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, moveAll, noUses, renameKind, roomQuestions, paymentOf,
   needsRepair, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
-  takesBed, tidyCities, unpaid, type BookingFields, type Place, type Step,
+  takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type ListKey, type Place, type Step, type UsedBy, type Uses,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v10';
+const KEY = 'utara-test-data-v11';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -67,7 +67,7 @@ function fresh(): Store {
     })),
     tickets: sample.tickets.map(t => ({ id: newId(), ...t })),
     staff: sample.staff.map(s => ({ id: newId(), ...s })),
-    settings: { ...structuredClone(DEFAULT_SETTINGS), beddingKinds: sample.beddingKinds },
+    settings: { ...structuredClone(DEFAULT_SETTINGS), beddingKinds: sample.beddingKinds, badges: sample.badges },
     lots: sample.lots.map(l => ({ id: newId(), createdBy: 'test data', ...l })),
   };
   const next: Data = {
@@ -164,17 +164,18 @@ const counted = (data: Data): RoomWithCounts[] => data.rooms.map(r => {
     ...r,
     checkedIn: here.filter(b => b.status === 'Checked In').length,
     reserved: here.filter(b => b.status === 'Reserved').length,
+    badges: badgesOf(here.filter(b => takesBed(b.status))),
     needsRepair: data.tickets.some(t => t.roomNo === r.number && needsRepair(t)),
   };
 });
 
 const active = (data: Data) => data.bookings.filter(b => takesBed(b.status));
 
-function claimBed(data: Data, roomNo: string, force: boolean, who: Pick<Booking, 'guestName' | 'gender' | 'ageCategory'>[], except?: string): Room {
+function claimBed(data: Data, roomNo: string, who: (InRoom & Pick<Booking, 'gender' | 'ageCategory'>)[], except?: string) {
   const room = data.rooms.find(r => r.number === roomNo) ?? null;
   if (room) checkFits(room, who);
-  checkRoomCanTake(room, active(data).filter(b => b.roomNo === roomNo && b.id !== except).length, force, who.length);
-  return room!;
+  const questions = roomQuestions(room, active(data).filter(b => b.roomNo === roomNo && b.id !== except), who);
+  return { room: room!, questions };
 }
 
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
@@ -221,31 +222,27 @@ function cities(data: Data): string[] {
 }
 
 function book(call: Call, body: Call['body']): Booking[] {
-  const all = tidyCities(familyBookings(body, call.data.settings.beddingKinds), cities(call.data));
+  const all = tidyCities(familyBookings(body, call.data.settings), cities(call.data));
   const rooms = new Map<string, Room>();
-  const full: string[] = [];
+  const questions = [];
   for (const [roomNo, who] of byRoom(all)) {
-    try {
-      rooms.set(roomNo, claimBed(call.data, roomNo, body.force === true, who));
-    } catch (e) {
-      if (!isFull(e)) throw e;
-      full.push(e.message);
-    }
+    const claim = claimBed(call.data, roomNo, who);
+    rooms.set(roomNo, claim.room);
+    questions.push(...claim.questions);
   }
-  askOnce(full);
+  if (body.force !== true) askOnce(questions);
   const payments = splitPayment(all.map(b => unpaid(rooms.get(b.roomNo)!.price)), body, call.user.email);
   const family = all.length > 1 ? newId() : '';
   return all.map((b, i) => add(call, b, payments[i], family));
 }
 
-function copyInto(store: Store, user: User, to: Data, from: unknown, staff: boolean) {
+function copyInto(store: Store, user: User, to: Data, from: unknown, staff: boolean, isNew = false) {
   const source = store.events.find(e => e.id === from && e !== to);
   if (!source) throw new HttpError(400, 'Please choose another event to copy from');
   const rooms = source.rooms.filter(r => !to.rooms.some(x => x.number === r.number)).map(r => ({ ...r, id: newId() }));
   to.rooms.push(...rooms);
-  // The demo always has settings, so only fresh events take them over
-  if (JSON.stringify(to.settings) === JSON.stringify(DEFAULT_SETTINGS)) to.settings = structuredClone(source.settings);
-  else if (!to.settings.beddingKinds.length) to.settings.beddingKinds = [...source.settings.beddingKinds];
+  if (isNew) to.settings = structuredClone(source.settings);
+  else Object.assign(to.settings, joinLists(to.settings, source.settings), { upi: to.settings.upi.id ? to.settings.upi : { ...source.settings.upi } });
   if (source.lots.length && !to.lots.length) to.lots = [{ id: newId(), date: today(), note: '', createdBy: user.email, items: stockOf(source.lots) }];
   const people = staff ? source.staff.filter(p => !to.staff.some(x => x.name.toLowerCase() === p.name.toLowerCase())).map(p => ({ ...p, id: newId() })) : [];
   to.staff.push(...people);
@@ -261,6 +258,33 @@ function newRequest(data: Data, id: string) {
   const r = find(data.requests, id, 'request');
   if (r.status !== 'New') throw new HttpError(409, `This request is already ${r.status.toLowerCase()}`);
   return r;
+}
+
+function usesOf(data: Data): Uses {
+  const found = noUses();
+  const count = (list: ListKey, name: string, by: UsedBy) => { const u = (found[list][name] ??= {}); u[by] = (u[by] ?? 0) + 1; };
+  for (const r of data.rooms) count('roomTypes', r.type, 'room');
+  for (const t of data.tickets) count('maintCategories', t.category, 'ticket');
+  for (const b of data.bookings) {
+    if (b.badge) count('badges', b.badge, 'booking');
+    for (const kind of new Set([...Object.keys(b.bedding), ...Object.keys(b.owes)])) count('beddingKinds', kind, 'booking');
+  }
+  for (const l of data.lots) for (const kind of Object.keys(l.items)) count('beddingKinds', kind, 'lot');
+  return found;
+}
+
+function rename(data: Data, { key, name, to }: { key: ListKey; name: string; to: string }) {
+  if (key === 'roomTypes') {
+    for (const r of data.rooms) if (r.type === name) r.type = to;
+    for (const r of data.requests) if (r.roomType === name) r.roomType = to;
+  } else if (key === 'maintCategories') {
+    for (const t of data.tickets) if (t.category === name) t.category = to;
+  } else if (key === 'badges') {
+    for (const b of data.bookings) if (b.badge === name) b.badge = to;
+  } else {
+    for (const b of data.bookings) [b.bedding, b.owes] = [renameKind(b.bedding, name, to), renameKind(b.owes, name, to)];
+    for (const l of data.lots) l.items = renameKind(l.items, name, to);
+  }
 }
 
 const handlers: Record<RouteKey, Handler> = {
@@ -286,7 +310,7 @@ const handlers: Record<RouteKey, Handler> = {
     const event = emptyEvent(newId(), checkEvent(body));
     store.events.push(event);
     log({ data: event, user }, 'create_event', 'events', event.id, event.name);
-    if (body.copyFrom) copyInto(store, user, event, body.copyFrom, body.copyStaff === true);
+    if (body.copyFrom) copyInto(store, user, event, body.copyFrom, body.copyStaff === true, true);
     return info(event);
   },
   'PUT /api/events/:id': ({ store, user, id, body }) => {
@@ -320,14 +344,14 @@ const handlers: Record<RouteKey, Handler> = {
       (!f.room || same(b.roomNo, f.room)) && (!f.roomType || data.rooms.some(r => r.number === b.roomNo && r.type === f.roomType)) && (!f.q || has(b.guestName, f.q) || has(b.contact, f.q) || has(b.city, f.q)) && (!f.city || same(b.city, f.city))
       && (!f.status || b.status === f.status)
       && (!f.payment || (f.payment === 'paid' ? b.paid : amountDue(b) > 0 && (f.payment === 'due' || b.amountPaid > 0)))
-      && (!f.gender || b.gender === f.gender) && (!f.bookingType || b.bookingType === f.bookingType)
+      && (!f.gender || b.gender === f.gender) && (!f.badge || b.badge === f.badge) && (!f.bookingType || b.bookingType === f.bookingType)
       && (!f.from || firstDay(b) >= f.from) && (!f.to || (firstDay(b) !== '' && firstDay(b) <= f.to)),
     ).sort((a, b) => firstDay(b).localeCompare(firstDay(a)) || b.bookingId - a.bookingId), query);
   },
   'GET /api/bookings/choices': ({ data }) => guestChoices(data.bookings.map(b => b.city), data.bookings.map(b => b.roomNo)),
   'POST /api/bookings': call => book(call, call.body)[0],
   'POST /api/bookings/import': (call): ImportResult => {
-    const { bookings, errors } = planGuests(call.body.rows, call.body.kind, counted(call.data), call.user.email, call.data.settings.beddingKinds);
+    const { bookings, errors } = planGuests(call.body.rows, call.body.kind, call.data.rooms, active(call.data), call.user.email, call.data.settings);
     if (errors.length) return nothingSaved(errors);
     const families = new Map<string, string>();
     for (const { family, ...b } of tidyCities(bookings, cities(call.data))) {
@@ -368,10 +392,12 @@ const handlers: Record<RouteKey, Handler> = {
     const { data, body, id } = call;
     const before = find(data.bookings, id, 'booking');
     checkEdit(body.updatedAt, before.updatedAt);
-    const edited = editBooking(before, body, data.settings.beddingKinds);
+    const edited = editBooking(before, body, data.settings);
     const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], cities(data))[0];
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
-    const room = movesIn ? claimBed(data, b.roomNo, body.force === true, [b], id) : null;
+    const claim = movesIn || (takesBed(b.status) && !b.badge !== !before.badge) ? claimBed(data, b.roomNo, [{ ...b, familyId: before.familyId }], id) : null;
+    if (claim && body.force !== true) askOnce(claim.questions.filter(q => movesIn || q.code === 'ROOM_KEPT'));
+    const room = movesIn ? claim!.room : null;
     const here = data.rooms.find(r => r.number === b.roomNo);
     if (!movesIn && here && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) checkFits(here, [b]);
     return change(call, before, 'update_booking', { ...b, ...checkPayment(room ? inRoomFor(paymentOf(before), room.price) : paymentOf(before), body, call.user.email) });
@@ -384,14 +410,14 @@ const handlers: Record<RouteKey, Handler> = {
 
   'GET /api/rooms': ({ data }) => sortRooms(counted(data)),
   'POST /api/rooms': call => {
-    const room = { id: newId(), ...checkRoom(call.body) };
+    const room = { id: newId(), ...checkRoom(call.body, call.data.settings.roomTypes) };
     if (call.data.rooms.some(r => r.number === room.number)) throw new HttpError(409, 'A room with that number already exists');
     call.data.rooms.push(room);
     log(call, 'create_room', 'rooms', room.id, room.number);
     return room;
   },
   'POST /api/rooms/import': (call): ImportResult => {
-    const plan = planRooms(call.body.rows, call.data.rooms, call.body.update === true, active(call.data));
+    const plan = planRooms(call.body.rows, call.data.rooms, call.body.update === true, active(call.data), call.data.settings.roomTypes);
     if (plan.errors.length) return nothingSaved(plan.errors);
     for (const r of plan.add) {
       const room = { id: newId(), ...r };
@@ -407,7 +433,7 @@ const handlers: Record<RouteKey, Handler> = {
   },
   'PUT /api/rooms/:id': call => {
     const room = find(call.data.rooms, call.id, 'room');
-    const next = checkRoom(call.body, room);
+    const next = checkRoom(call.body, call.data.settings.roomTypes, room);
     if (next.forGender !== room.forGender) checkRoomChange(next, active(call.data).filter(b => b.roomNo === room.number));
     Object.assign(room, next);
     reprice(call.data, room);
@@ -449,14 +475,14 @@ const handlers: Record<RouteKey, Handler> = {
 
   'GET /api/maintenance': ({ data }) => sortTickets(data.tickets),
   'POST /api/maintenance': call => {
-    const ticket = { id: newId(), ...checkTicket(call.body, call.user.name || call.user.email) };
+    const ticket = { id: newId(), ...checkTicket(call.body, call.user.name || call.user.email, call.data.settings.maintCategories) };
     call.data.tickets.push(ticket);
     log(call, 'create_ticket', 'maintenance', ticket.id, ticket.roomNo);
     return ticket;
   },
   'PUT /api/maintenance/:id': call => {
     const ticket = find(call.data.tickets, call.id, 'ticket');
-    Object.assign(ticket, checkTicket(call.body, call.user.name || call.user.email, ticket));
+    Object.assign(ticket, checkTicket(call.body, call.user.name || call.user.email, call.data.settings.maintCategories, ticket));
     log(call, 'update_ticket', 'maintenance', ticket.id, ticket.roomNo);
     return ticket;
   },
@@ -531,11 +557,21 @@ const handlers: Record<RouteKey, Handler> = {
   },
 
   'GET /api/settings': ({ data }) => data.settings,
+  'GET /api/settings/uses': ({ data }) => usesOf(data),
   'PUT /api/settings': call => {
-    const { key, value } = checkSetting(call.body, call.user.role);
-    Object.assign(call.data.settings, { [key]: value });
-    log(call, 'update_settings', 'settings', key);
-    return { key, value };
+    const { data, body } = call;
+    if (body.key === 'upi') {
+      const { key, value } = checkSetting(body, call.user.role);
+      data.settings.upi = value;
+      log(call, 'update_settings', 'settings', key);
+      return { key, value };
+    }
+    const change = changeList(body, data.settings);
+    checkUnused(change, usesOf(data));
+    if (change.step === 'rename') rename(data, change);
+    data.settings[change.key] = change.list;
+    log(call, `${change.step}_option`, 'settings', change.key, change.step === 'rename' ? `${change.name} → ${change.to}` : change.name);
+    return { key: change.key, value: change.list };
   },
   'GET /api/names': ({ store, data }) => Object.fromEntries(store.people.filter(p => p.name && memberIn(p, data)).map(p => [p.email, p.name])),
   'GET /api/audit-logs': ({ store, data }) => [...data.audit, ...store.audit].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 200),

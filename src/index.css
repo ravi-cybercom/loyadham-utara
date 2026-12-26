@@ -30,6 +30,8 @@
   --blue: #0a5aa8;    --blue-soft: #e6f0fb;
   --grey: #55555a;    --grey-soft: #ececef;
   --red-fill: #b3261e;
+  /* Important guests, and the rooms that they are in */
+  --gold: #d99a00;    --gold-chip: #ffd54a;
 
   --chart-in: #2a78d6;
   --chart-out: #d9701a;
@@ -55,6 +57,7 @@
   --purple: #c9adf0;  --purple-soft: #30263f;
   --blue: #8fc1f5;    --blue-soft: #1c2e42;
   --grey: #c4c4c9;    --grey-soft: #323235;
+  --gold: #e0ac1f;    --gold-chip: #ffd54a;
 
   --chart-in: #4d94e8;
   --chart-out: #d97a2b;
@@ -95,10 +98,12 @@
 
 @layer components {
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+  .card-gold { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); background: color-mix(in srgb, var(--gold) 7%, var(--card)); }
   /* A card to press: it rises under the pointer */
   .card-press { position: relative; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
   @media (hover: hover) {
     .card-press:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 10px 24px -8px rgb(0 0 0 / .28); }
+    .card-gold.card-press:hover { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 10px 24px -8px rgb(0 0 0 / .28); }
     /* Keeps the pointer on the card when its lower edge moves away, so it doesn't flicker */
     .card-press:hover::after { content: ''; position: absolute; inset: 100% 0 -6px; }
   }
@@ -178,6 +183,8 @@
     display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px;
     font-size: 13px; font-weight: 600; line-height: 1.5; white-space: nowrap;
   }
+
+  .chip-gold { background: var(--gold-chip); color: #2e2200; max-width: 100%; }
 
   .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--sunken); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg button {

@@ -4,14 +4,15 @@
 import 'dotenv/config';
 import { SAMPLE_EVENT, sampleData } from '../shared/sample.js';
 import { closePool, prepareDatabase, tx } from './db.js';
+import { storeAll } from './settings.js';
 
 await prepareDatabase();
-const { rooms, bookings, tickets, staff, lots, beddingKinds } = sampleData();
+const { rooms, bookings, tickets, staff, lots, beddingKinds, badges } = sampleData();
 await tx(async db => {
   const e = SAMPLE_EVENT();
   const { rows: [event] } = await db.query(
     'INSERT INTO events (name, place, start_date, end_date) VALUES ($1,$2,$3,$4) RETURNING id', [e.name, e.place, e.startDate, e.endDate]);
-  await db.query(`INSERT INTO settings (event_id, key, value) VALUES ($1, 'beddingKinds', $2)`, [event.id, JSON.stringify(beddingKinds)]);
+  await storeAll(db, event.id, { beddingKinds, badges });
   for (const l of lots) {
     await db.query(`INSERT INTO bedding_lots (event_id, date, items, note, created_by) VALUES ($1,$2,$3,$4,'test data')`, [event.id, l.date, JSON.stringify(l.items), l.note]);
   }
@@ -24,11 +25,11 @@ await tx(async db => {
     await db.query(
       `INSERT INTO bookings (room_no, room_id, guest_name, gender, age_category, contact, city, check_in, check_out, est_check_in,
          est_check_out, days_stay, status, booking_type, bedding, notes, created_by, event_id, price, paid, amount_paid, paid_at, paid_by, paid_via,
-         owes, receipts)
-       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$16 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'test data',$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+         owes, receipts, badge)
+       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$16 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'test data',$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
       [b.roomNo, b.guestName, b.gender, b.ageCategory, b.contact, b.city, b.checkIn || null, b.checkOut || null,
         b.estCheckIn || null, b.estCheckOut || null, b.daysStay, b.status, b.bookingType, JSON.stringify(b.bedding), b.notes, event.id,
-        b.price, b.paid, b.amountPaid, b.paidAt || null, b.paidBy, b.paidVia, JSON.stringify(b.owes ?? {}), JSON.stringify(b.receipts)]);
+        b.price, b.paid, b.amountPaid, b.paidAt || null, b.paidBy, b.paidVia, JSON.stringify(b.owes ?? {}), JSON.stringify(b.receipts), b.badge]);
   }
   for (const t of tickets) {
     await db.query(

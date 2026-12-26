@@ -131,6 +131,13 @@ test('handles tickets, staff and lists', async ({ page }) => {
   await page.getByRole('textbox', { name: 'New room type' }).fill('Family');
   await page.getByRole('textbox', { name: 'New room type' }).press('Enter');
   await expect(page.getByRole('button', { name: 'Remove Family' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rename General' }).click();
+  await page.getByRole('textbox', { name: 'New name for General' }).fill('family');
+  await page.getByRole('textbox', { name: 'New name for General' }).press('Enter');
+  await expect(page.getByText('family is already in the list')).toBeVisible();
+  await page.getByRole('textbox', { name: 'New name for General' }).fill('Standard');
+  await page.getByRole('textbox', { name: 'New name for General' }).press('Enter');
+  await expect(page.getByText('General is now called Standard')).toBeVisible();
   await page.getByRole('button', { name: /^Activity/ }).click();
   await expect(page.getByText(/added staff: New Helper/)).toBeVisible();
   await page.getByRole('button', { name: 'Dark', exact: true }).click();
@@ -273,37 +280,101 @@ test('each event has its own bedding, or none', async ({ page }) => {
   await dialog(page).getByRole('button', { name: 'Add stock' }).click();
   await expect(page.getByRole('region', { name: 'Mosquito net' })).toContainText('left of 20');
 
-  // Taking kinds out: those in use say so first
+  // What is in use can get another name, and what isn't can go
   await open(page, '/settings', 'Settings');
-  for (const kind of ['Mosquito net', 'Mattress', 'Pillow', 'Blanket']) {
-    await page.getByRole('button', { name: `Remove ${kind}` }).click();
-    await expect(dialog(page)).toContainText('in stock');
-    await dialog(page).getByRole('button', { name: 'Remove', exact: true }).click();
-    await expect(page.getByText(`${kind} is removed`)).toBeVisible();
-  }
-  await expect(page.getByText('No bedding for this event')).toBeVisible();
-  await page.screenshot({ path: `screens/${test.info().project.name}/bedding-setting.jpg`, type: 'jpeg', scale: 'css', fullPage: true });
+  await expect(page.getByRole('button', { name: 'Rename Pillow' })).toBeVisible();
+  await expect(page.getByText(/^Used by \d+ bookings and 3 lots of stock$/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove Pillow' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rename Mosquito net' }).click();
+  await page.getByRole('textbox', { name: 'New name for Mosquito net' }).fill('Net');
+  await page.getByRole('textbox', { name: 'New name for Mosquito net' }).press('Enter');
+  await expect(page.getByText('Mosquito net is now called Net')).toBeVisible();
+  await page.getByRole('textbox', { name: 'New kind of bedding' }).fill('Towel');
+  await page.getByRole('textbox', { name: 'New kind of bedding' }).press('Enter');
+  await page.getByRole('button', { name: 'Remove Towel' }).click();
+  await expect(page.getByText('Towel is removed')).toBeVisible();
+  await page.screenshot({ path: `screens/${test.info().project.name}/lists.jpg`, type: 'jpeg', scale: 'css', fullPage: true });
   await open(page, '/bookings', 'Bookings');
-  await expect(page.getByLabel('Guest’s name')).toBeVisible();
-  await expect(page.getByText('Bedding given')).toHaveCount(0);
-  // What guests have can still come back
   await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Net Guest');
   await page.getByRole('button', { name: 'Check out Net Guest' }).click();
-  await expect(dialog(page)).toContainText('They were given 1 × Mosquito net');
+  await expect(dialog(page)).toContainText('They were given 1 × Net');
   await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
   await expect(page.getByText(/Net Guest is checked out/)).toBeVisible();
   await open(page, '/services?tab=bedding', 'Services');
-  await expect(page.getByRole('region', { name: 'Pillow' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Mosquito net' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add stock' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Net', exact: true })).toContainText('left of 20');
 
   // An event that never had any
   await changeEvent(page, 'Youth shibir');
   await open(page, '/services?tab=bedding', 'Services');
   await expect(page.getByText('No bedding for this event')).toBeVisible();
+  await open(page, '/bookings', 'Bookings');
+  await expect(page.getByLabel('Guest’s name')).toBeVisible();
+  await expect(page.getByText('Bedding given')).toHaveCount(0);
+  await expect(page.getByLabel('Badge')).toHaveCount(0);
+  await open(page, '/services?tab=bedding', 'Services');
   await page.screenshot({ path: `screens/${test.info().project.name}/no-bedding.jpg`, type: 'jpeg', scale: 'css' });
   await page.getByRole('main').getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+});
+
+test('marks an important guest, highlights their room, and asks before anyone else is added', async ({ page }) => {
+  const shot = (name: string, fullPage = false) => page.screenshot({ path: `screens/${test.info().project.name}/${name}.jpg`, type: 'jpeg', scale: 'css', fullPage });
+  await signInAs(page, 'Test Owner');
+  await open(page, '/settings', 'Settings');
+  await page.getByRole('textbox', { name: 'New badge' }).fill('Mukhya mehman');
+  await page.getByRole('textbox', { name: 'New badge' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove Mukhya mehman' })).toBeVisible();
+
+  // Vacant, so nothing is asked, and the family shares the badge
+  await open(page, '/bookings', 'Bookings');
+  await pickRoom(page, 'g203', 'G-203');
+  await page.getByLabel('Guest’s name').fill('Star Guest');
+  await choose(page.getByRole('main'), 'Badge', 'Mukhya mehman');
+  await page.getByRole('button', { name: 'Add a family member' }).click();
+  await page.getByLabel('Name of guest 2').fill('Star Son');
+  await expect(page.getByRole('checkbox', { name: 'Same badge for everyone' })).toBeChecked();
+  await shot('badge-form', true);
+  await page.getByRole('button', { name: 'Check in 2 guests' }).click();
+  await expect(page.getByText(/Star Guest and 1 more are checked in to G-203/)).toBeVisible();
+
+  // The room says who is there before it is picked, and the question comes before anything is saved
+  await page.getByRole('combobox', { name: 'Room', exact: true }).fill('M-204');
+  await expect(page.getByRole('option', { name: /^M-204/ })).toContainText('VIP');
+  await page.getByRole('option', { name: /^M-204/ }).click();
+  await page.getByLabel('Guest’s name').fill('General Guest');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(dialog(page)).toContainText('Share the room with this guest?');
+  await expect(dialog(page)).toContainText(/Room M-204 is for .* \(VIP\).* Without a badge: General Guest/);
+  await shot('badge-question');
+  await dialog(page).getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByText(/General Guest is checked in/)).toHaveCount(0);
+  await pickRoom(page, 'A-203', 'A-203');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/General Guest is checked in to A-203/)).toBeVisible();
+
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(page.getByRole('button', { name: /^G-203/ })).toContainText('Mukhya mehman');
+  await expect(page.getByRole('button', { name: /^G-203/ })).toHaveClass(/card-gold/);
+  await expect(page.getByRole('button', { name: /^A-203/ })).not.toHaveClass(/card-gold/);
+  await shot('badge-rooms', true);
+  await page.getByRole('button', { name: /^G-203/ }).click();
+  await expect(dialog(page).getByRole('row', { name: /Star Son/ })).toContainText('Mukhya mehman');
+  await shot('badge-room');
+  await page.keyboard.press('Escape');
+
+  // Another name shows wherever the old one did
+  await open(page, '/settings', 'Settings');
+  await expect(page.getByRole('button', { name: 'Remove Mukhya mehman' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rename Mukhya mehman' }).click();
+  await page.getByRole('textbox', { name: 'New name for Mukhya mehman' }).fill('Chief guest');
+  await page.getByRole('button', { name: 'Save the new name of Mukhya mehman' }).click();
+  await expect(page.getByText('Mukhya mehman is now called Chief guest')).toBeVisible();
+  await open(page, '/guests', 'Guests');
+  await showFilters(page);
+  await choose(page.getByRole('main'), 'Badge', 'Chief guest');
+  await expect(page.getByText('2 bookings found')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Star Guest/ })).toContainText('Chief guest');
+  await shot('badge-guests');
 });
 
 test('opens the account menu from the top right, by mouse and by keyboard', async ({ page }) => {

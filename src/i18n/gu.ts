@@ -108,8 +108,24 @@ export const GU: Record<string, string> = {
   // ── The kinds of bedding of an event
   '{n} × {a}': '{1} × {2}', 'What guests have, and what is left to give': 'મહેમાનો પાસે શું છે, અને આપવા માટે શું બાકી છે', 'No bedding for this event': 'આ ઇવેન્ટ માટે પાથરણું નથી', 'Add what you give guests, like mattresses or pillows, in': 'મહેમાનોને જે આપો છો તે, જેમ કે ગાદલાં કે ઓશીકાં, અહીં ઉમેરો:', 'An Owner or Editor can add it in Settings.': 'ઓનર કે એડિટર તેને સેટિંગ્સમાં ઉમેરી શકે.',
   'What you give guests in this event. With nothing here, bookings and check-in don’t ask about bedding.': 'આ ઇવેન્ટમાં મહેમાનોને જે આપો છો તે. અહીં કંઈ ન હોય તો બુકિંગ અને ચેક ઇનમાં પાથરણું પૂછાશે નહીં.', 'New kind of bedding': 'નવું પાથરણું',
-  '{n} with guests or not returned, {n} in stock. These numbers are kept, and show again if you add {a} again.': '{1} મહેમાનો પાસે છે કે પાછાં નથી આવ્યાં, {2} સ્ટોકમાં. આ આંકડા સચવાશે, અને {3} ફરી ઉમેરશો ત્યારે ફરી દેખાશે.',
-  '{a} is no longer in this event’s bedding list. Please load the page again.': '{1} હવે આ ઇવેન્ટના પાથરણાની યાદીમાં નથી. પેજ ફરી લોડ કરો.', 'An event can have at most {n} kinds of bedding': 'એક ઇવેન્ટમાં વધુમાં વધુ {1} જાતનું પાથરણું હોઈ શકે', 'Please choose another name': 'બીજું નામ પસંદ કરો', 'Each kind of bedding needs a name of its own': 'દરેક પાથરણાનું નામ અલગ હોવું જોઈએ',
+  'Please choose another name': 'બીજું નામ પસંદ કરો',
+
+  // ── The lists in Settings
+  '{a} isn’t in this event’s bedding. Add it in Settings, or load the page again.': '{1} આ ઇવેન્ટના પાથરણામાં નથી. સેટિંગ્સમાં ઉમેરો, અથવા પેજ ફરી લોડ કરો.',
+  '{a} isn’t in this event’s badges. Add it in Settings, or load the page again.': '{1} આ ઇવેન્ટના બેજમાં નથી. સેટિંગ્સમાં ઉમેરો, અથવા પેજ ફરી લોડ કરો.',
+  '{a} isn’t in this event’s room types. Add it in Settings, or load the page again.': '{1} આ ઇવેન્ટના રૂમના પ્રકારમાં નથી. સેટિંગ્સમાં ઉમેરો, અથવા પેજ ફરી લોડ કરો.',
+  '{a} isn’t in this event’s service kinds. Add it in Settings, or load the page again.': '{1} આ ઇવેન્ટના સેવાના પ્રકારમાં નથી. સેટિંગ્સમાં ઉમેરો, અથવા પેજ ફરી લોડ કરો.',
+  'This list can have at most {n} entries': 'આ યાદીમાં વધુમાં વધુ {1} હોઈ શકે', 'This page is out of date. Please load it again.': 'આ પેજ જૂનું છે. ફરી લોડ કરો.', '{a} is no longer in the list. Please load the page again.': '{1} હવે યાદીમાં નથી. પેજ ફરી લોડ કરો.',
+  '{a} is used by {a}, so it can’t be removed. You can rename it.': '{1} વપરાય છે ({2}), એટલે કાઢી શકાશે નહીં. તમે નામ બદલી શકો છો.', '{n} lot(s) of stock': 'સ્ટોકના {1} લોટ', '{n} booking(s) and {n} lot(s) of stock': '{1} બુકિંગ અને સ્ટોકના {2} લોટ', '{n} ticket(s)': '{1} ટિકિટ',
+  'Used by {a}': 'વપરાય છે: {1}', 'Not used yet': 'હજી વપરાયું નથી', 'One must stay in the list': 'યાદીમાં એક રહેવું જોઈએ', 'Rename {a}': '{1}નું નામ બદલો', 'New name for {a}': '{1} માટે નવું નામ', 'Save the new name of {a}': '{1}નું નવું નામ સેવ કરો', 'Keep the old name': 'જૂનું નામ રાખો', '{a} is now called {a}': '{1}નું નામ હવે {2} છે',
+  'added to the lists in Settings': 'સેટિંગ્સની યાદીમાં ઉમેર્યું', 'renamed in Settings': 'સેટિંગ્સમાં નામ બદલ્યું', 'removed from the lists in Settings': 'સેટિંગ્સની યાદીમાંથી કાઢ્યું',
+
+  // ── Badges of important guests
+  Badge: 'બેજ', badge: 'બેજ', 'No badge': 'બેજ નથી', 'Any badge': 'કોઈ પણ બેજ', 'Guest badges': 'મહેમાનના બેજ', 'New badge': 'નવો બેજ', 'No badges for this event': 'આ ઇવેન્ટ માટે બેજ નથી',
+  'Marks for important guests in this event, such as VIP. Their room is highlighted, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere.': 'આ ઇવેન્ટના ખાસ મહેમાનો માટેની નિશાની, જેમ કે VIP. તેમનો રૂમ અલગ રંગમાં દેખાશે, અને બેજ વગરની વ્યક્તિને તેમાં ઉમેરતાં પહેલાં પૂછવામાં આવશે. અહીં કંઈ ન હોય તો બેજ ક્યાંય દેખાશે નહીં.',
+  'Same badge for everyone': 'બધા માટે એક જ બેજ', 'Untick it to choose one for each person': 'દરેક વ્યક્તિ માટે અલગ પસંદ કરવા ટિક કાઢો', 'Each person below has their own badge': 'નીચે દરેક વ્યક્તિનો પોતાનો બેજ છે',
+  'Add them anyway?': 'તોપણ ઉમેરવા છે?', 'Share the room with this guest?': 'આ મહેમાન સાથે રૂમમાં ઉમેરવા છે?',
+  'Room {a} is for {a}. Without a badge: {a}': 'રૂમ {1} આમના માટે છે: {2}. બેજ વગર: {3}', '{a} would share room {a} with guests without a badge: {a}': '{1} રૂમ {2}માં બેજ વગરના મહેમાનો સાથે રહેશે: {3}',
 
   // ── Bedding in lots
   'Add stock': 'સ્ટોક ઉમેરો', 'Edit stock': 'સ્ટોક સુધારો', Stock: 'સ્ટોક', 'Stock added': 'ઉમેરેલો સ્ટોક', 'What you had at first, and each time more came in': 'શરૂઆતમાં જે હતું તે, અને પછી દરેક વખતે આવેલું', 'No stock added yet': 'હજી સ્ટોક ઉમેર્યો નથી', 'Add what you have now. When more comes, add it as the next lot.': 'હાલ જે છે તે ઉમેરો. વધુ આવે ત્યારે તેને નવા લોટ તરીકે ઉમેરો.',

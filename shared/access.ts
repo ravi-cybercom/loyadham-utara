@@ -89,6 +89,7 @@ export const ROUTES = {
   'DELETE /api/maintenance/:id': { any: ['services'], roles: EDITORS },
 
   'GET /api/settings': {},
+  'GET /api/settings/uses': { roles: EDITORS },
   'PUT /api/settings': { roles: EDITORS },
 
   'GET /api/staff': { roles: EDITORS },

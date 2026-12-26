@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useWho } from '../lib/who';
 import { Facts, RoomPicker, useBeddingKinds, useForceable } from './bookings';
+import { BadgeField, useBadges } from './badge';
 import { CityField } from './city';
 import { DateField, SelectField } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payLines, payNote } from './payments';
@@ -16,6 +17,7 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
   const who = useWho();
   const kinds = useBeddingKinds();
+  const badges = useBadges();
   const [form, setForm] = useState(booking);
   const [pay, setPay] = useState<Pay>(booking.paid || booking.amountPaid
     ? { paid: true, amount: String(booking.amountPaid), via: booking.paidVia, rest: booking.paid ? 'discount' : 'later' } : NOT_PAID);
@@ -43,6 +45,7 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
         <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
         <CityField value={form.city} onChange={city => set({ city })} />
         <PhoneField value={form.contact} onChange={contact => set({ contact })} />
+        <BadgeField badges={badges} own={booking.badge} value={form.badge} onChange={badge => set({ badge })} />
         <SelectField label="Status" wide options={BOOKING_STATUSES} value={form.status} onChange={v => set({ status: v })} />
         {/* Each status has its own pair of dates */}
         {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}

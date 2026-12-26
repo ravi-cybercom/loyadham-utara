@@ -8,6 +8,7 @@ import { GuestRow, MoveDialog, useBeddingKinds, useBeddingLeft, useForceable, Wh
 import { ImportDialog } from '../components/excel';
 import { DateField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, payBody, PaymentFields, payNote } from '../components/payments';
+import { BadgeField, useBadges } from '../components/badge';
 import { CityField } from '../components/city';
 import { roomsOf } from '../components/family';
 import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
@@ -57,7 +58,7 @@ export default function Bookings() {
 
 const blank = (kind: Kind) => ({
   guestName: '', gender: 'Male', ageCategory: 'Adult', city: '', contact: '',
-  checkIn: kind === 'Walk-In' ? today() : '', estCheckIn: kind === 'Reservation' ? today() : '', estCheckOut: '', notes: '', bedding: {} as Counts,
+  checkIn: kind === 'Walk-In' ? today() : '', estCheckIn: kind === 'Reservation' ? today() : '', estCheckOut: '', notes: '', badge: '', bedding: {} as Counts,
 });
 
 function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[]; room: string }) {
@@ -81,12 +82,14 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
   const arrival = walkIn ? form.checkIn : form.estCheckIn;
   const [saved, setSaved] = useState<Booking[]>([]);
   const kinds = useBeddingKinds();
+  const badges = useBadges();
   const left = useBeddingLeft(kinds);
 
   const save = useForceable(async force => {
     const [roomNo, ...theirs] = plan.roomNos;
     const members = people.map((p, i) => ({
       guestName: p.guestName, gender: p.gender, ageCategory: p.ageCategory, ...ownPhone(p, same), roomNo: theirs[i],
+      ...(same.badge ? {} : { badge: p.badge }),
       ...(same.dates ? {} : { ...(walkIn ? {} : { estCheckIn: p.arrive }), estCheckOut: p.leave }),
     }));
     const b = await api<Booking>('POST', '/api/bookings', { ...form, roomNo, people: members, ...(total ? payBody(pay) : {}), bookingType: kind, force });
@@ -131,7 +134,8 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
           ? <DateField label="Check-in date" required max={today()} value={form.checkIn} onChange={v => set({ checkIn: v })} />
           : <DateField label="Arrives on" required min={today()} value={form.estCheckIn} onChange={v => set({ estCheckIn: v })} />}
         <DateField label="Leaves on" min={arrival || today()} value={form.estCheckOut} onChange={v => set({ estCheckOut: v })} />
-        <People people={people} days={{ arrive: arrival, leave: form.estCheckOut }} same={same} onChange={setPeople} onSame={setSame} arrives={!walkIn} />
+        <BadgeField badges={badges} value={form.badge} onChange={badge => set({ badge })} />
+        <People badges={badges} badge={form.badge} people={people} days={{ arrive: arrival, leave: form.estCheckOut }} same={same} onChange={setPeople} onSame={setSame} arrives={!walkIn} />
         {plan.mixed && roomFields}
         {walkIn && <Bedding kinds={kinds} value={form.bedding} onChange={bedding => set({ bedding })} hint={left} />}
         {total > 0 && <PaymentFields price={total} people={people.length + 1} note={payNote({ guestName: form.guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}
@@ -173,7 +177,7 @@ function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
     return bookings
       .filter(b => b.status === (walkIn ? 'Checked In' : 'Reserved'))
       .filter(b => !onlyOwing || amountDue(b) > 0)
-      .filter(b => words.every(w => `${b.guestName} ${b.roomNo} ${b.city} ${b.contact}`.toLowerCase().includes(w)))
+      .filter(b => words.every(w => `${b.guestName} ${b.roomNo} ${b.city} ${b.contact} ${b.badge}`.toLowerCase().includes(w)))
       .sort((a, b) => rank(a) - rank(b) || (walkIn ? 0 : a.estCheckIn.localeCompare(b.estCheckIn)));
   }, [bookings, q, walkIn, onlyOwing]);
 

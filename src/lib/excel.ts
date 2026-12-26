@@ -49,8 +49,10 @@ export const ROOM_COLUMNS: Column<RoomWithCounts>[] = [
 ];
 const ROOM_COUNTS: Column<RoomWithCounts>[] = [['Guests staying', 15, r => r.checkedIn], ['Reserved', 11, r => r.reserved]];
 
-const bookingColumns = (who: Who, kinds: string[]): Column<Booking>[] => [
-  ['Booking', 10, b => b.bookingId], ['Guest name', 26, b => b.guestName], ['Gender', 10, b => t(b.gender)], ['Age group', 11, b => t(b.ageCategory)], ['City', 16, b => b.city], ['Phone', 16, b => b.contact],
+/** Only where someone has one */
+const badgeColumn = <T,>(list: T[], of: (x: T) => string): Column<T>[] => (list.some(of) ? [['Badge', 14, of]] : []);
+const bookingColumns = (who: Who, kinds: string[], list: Booking[]): Column<Booking>[] => [
+  ['Booking', 10, b => b.bookingId], ['Guest name', 26, b => b.guestName], ...badgeColumn(list, b => b.badge), ['Gender', 10, b => t(b.gender)], ['Age group', 11, b => t(b.ageCategory)], ['City', 16, b => b.city], ['Phone', 16, b => b.contact],
   ['Room number', 14, b => b.roomNo], ['Status', 13, b => t(b.status)], ['Kind', 13, b => t(b.bookingType === 'Walk-In' ? 'Walk-in' : b.bookingType)],
   ['Arrives on', 13, b => day(b.estCheckIn)], ['Checked in', 13, b => day(b.checkIn)], ['Leaves on', 13, b => day(b.estCheckOut)], ['Checked out', 13, b => day(b.checkOut)], ['Days', 8, b => stayDays(b) ?? undefined],
   ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.receipts.length ? b.amountPaid : undefined)], ['Still to pay', 13, b => amountDue(b)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy && who(b.paidBy)],
@@ -58,16 +60,19 @@ const bookingColumns = (who: Who, kinds: string[]): Column<Booking>[] => [
 ];
 
 export const roomSheet = (rooms: RoomWithCounts[]) => sheet('Rooms', [...ROOM_COLUMNS, ...ROOM_COUNTS], rooms);
-export const bookingSheet = (list: Booking[], who: Who, kinds: string[]) => sheet('Bookings', bookingColumns(who, withOwn(kinds, ...list.map(b => b.bedding))), list);
+export const bookingSheet = (list: Booking[], who: Who, kinds: string[]) => sheet('Bookings', bookingColumns(who, withOwn(kinds, ...list.map(b => b.bedding)), list), list);
 export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
   ['Name', 26, s => s.name], ['Job', 20, s => s.role], ['Department', 18, s => s.department], ['Phone', 16, s => s.phone], ['Email', 28, s => s.email],
   ['Shift', 10, s => t(s.shift)], ['Status', 11, s => t(s.status)], ['Joined on', 13, s => day(s.joinDate)],
 ], list);
-export const roomGuestSheet = (rooms: RoomWithGuests[]) => sheet<{ r: RoomWithGuests; g: Booking }>('Guests by room', [
-  ['Building', 22, x => x.r.dormName], ['Room number', 14, x => x.r.number], ['Type', 14, x => x.r.type], ['Guest name', 26, x => x.g.guestName], ['Gender', 10, x => t(x.g.gender)], ['City', 16, x => x.g.city],
+export const roomGuestSheet = (rooms: RoomWithGuests[]) => {
+  const list = rooms.flatMap(r => r.guests.map(g => ({ r, g })));
+  return sheet<{ r: RoomWithGuests; g: Booking }>('Guests by room', [
+  ['Building', 22, x => x.r.dormName], ['Room number', 14, x => x.r.number], ['Type', 14, x => x.r.type], ['Guest name', 26, x => x.g.guestName], ...badgeColumn(list, x => x.g.badge), ['Gender', 10, x => t(x.g.gender)], ['City', 16, x => x.g.city],
   ['Phone', 16, x => x.g.contact], ['Status', 13, x => t(x.g.status)], ['Arrival', 13, x => day(x.g.checkIn || x.g.estCheckIn)], ['Leaves on', 13, x => day(x.g.estCheckOut)],
   ['Price', 10, x => x.g.price], ['Amount paid', 13, x => (x.g.receipts.length ? x.g.amountPaid : undefined)], ['Still to pay', 13, x => amountDue(x.g)],
-], rooms.flatMap(r => r.guests.map(g => ({ r, g }))));
+], list);
+};
 
 export function reportSheets(r: Report): Sheet[] {
   type City = Report['cities'][number];
@@ -126,7 +131,7 @@ export const ROOM_INPUTS: Input[] = [
 
 /** Bedding has a column for each kind that the event has: `bedding.Pillow` */
 const BEDDING = 'bedding.';
-export const guestInputs = (kinds: string[]): Input[] => [
+export const guestInputs = (kinds: string[], badges: string[]): Input[] => [
   { field: 'roomNo', heads: ['Room number', 'Room', 'Room no'], example: 'A-101', width: 14 },
   { field: 'guestName', heads: ['Guest name', 'Name', 'Guest'], example: 'Asha Patel', width: 24 },
   { field: 'gender', heads: ['Gender'], example: 'Female', read: word({ m: 'Male', male: 'Male', f: 'Female', female: 'Female', o: 'Other', other: 'Other', પુરુષ: 'Male', સ્ત્રી: 'Female', અન્ય: 'Other' }) },
@@ -136,6 +141,7 @@ export const guestInputs = (kinds: string[]): Input[] => [
   { field: 'arrive', heads: ['Arrives on', 'Arrival', 'Check in', 'Checked in'], example: 'today', width: 13, read: readDay },
   { field: 'leave', heads: ['Leaves on', 'Departure', 'Check out'], example: '', width: 13, read: readDay },
   { field: 'family', heads: ['Family'], example: 'Patel 1', width: 12 },
+  ...(badges.length ? [{ field: 'badge', heads: ['Badge'], example: badges[0], width: 14 }] : []),
   ...kinds.map((k): Input => ({ field: BEDDING + k, heads: [k, `${k}s`, `${k}es`], example: 1, width: 10, read: number })),
   { field: 'amountPaid', heads: ['Amount paid', 'Paid'], example: '', width: 13, read: number },
   { field: 'paidVia', heads: ['Paid by'], example: '', read: word({ cash: 'Cash', upi: 'UPI', રોકડ: 'Cash' }) },

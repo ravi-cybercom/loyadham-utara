@@ -14,7 +14,7 @@ import { comesToo, FamilyList, leavesToo, roomsOf, useFamily } from './family';
 import { Drop } from './fields';
 import { NOT_PAID, PayChip, PayDialog, payBody, PaymentFields, payNote } from './payments';
 import { toast } from './toast';
-import { Bedding, Button, Chip, Confirm, Dialog, Field, Notice, Switch, useAction } from './ui';
+import { Badge, Bedding, Button, Chip, Confirm, Dialog, Field, Notice, Switch, useAction } from './ui';
 
 
 /** A line may break between these facts, never inside one. */
@@ -190,6 +190,7 @@ export function RoomGuests({ bookings, act }: { bookings: Booking[]; act?: (m: M
             <td className="lead"><div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <GuestName booking={b} act={act} />
+                <Badge name={b.badge} />
                 {b.status === 'Reserved' && <Chip tone="blue">Reserved</Chip>}
                 <DueChip booking={b} />
                 <PayChip booking={b} onPay={act && (() => act({ kind: 'pay', booking: b }))} />
@@ -219,6 +220,7 @@ export function GuestRow({ booking: b, act, all }: { booking: Booking; act?: (m:
       <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <GuestName booking={b} act={act} />
+          <Badge name={b.badge} />
           <DueChip booking={b} />
           <PayChip booking={b} />
         </div>
@@ -294,6 +296,7 @@ export function RoomPicker({ rooms, value, onChange, repairs, label = 'Room' }: 
                   <div key={r.id} id={`${id}-${i}`} role="option" aria-selected={i === at} data-at={i === at || undefined} className="option !font-normal" onClick={() => pick(r)}>
                     <span className="font-semibold">{r.number}</span>
                     <span className="min-w-0 flex-1 truncate text-[14px] text-muted">{r.dormName}, {r.type}{r.price > 0 && `, ${rupees(r.price)}`}</span>
+                    {r.badges.map(b => <Badge key={b} name={b} />)}
                     <ForChip room={r} />
                     <Chip tone={beds.tone}>{beds.text}</Chip>
                   </div>
@@ -312,34 +315,38 @@ function RoomHint({ room }: { room: RoomWithCounts }) {
   const taken = room.checkedIn + room.reserved;
   const status = occupancyStatus(taken, room.capacity);
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex flex-wrap items-center gap-1.5">
       <BedDouble size={15} className="flex-none" aria-hidden />
       <span>      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}</span>
+      {room.badges.map(b => <Badge key={b} name={b} />)}
       <ForChip room={room} />
     </span>
   );
 }
 
 /**
- * Saves a booking, and asks first when the room is already full.
+ * Saves a booking, and asks first when the room is already full or has an important guest.
  * Returns what to show for that question, if anything.
  */
 export function useForceable(send: (force: boolean) => Promise<void>) {
   const action = useAction();
-  const [full, setFull] = useState('');
+  const [asked, setAsked] = useState<{ lines: string[]; full: boolean; kept: boolean } | null>(null);
   const submit = () => action.run(async () => {
     try {
       await send(false);
     } catch (e) {
-      if (e instanceof HttpError && e.code === 'ROOM_FULL') setFull(e.message);
-      else throw e;
+      const code = e instanceof HttpError ? e.code ?? '' : '';
+      const [full, kept] = [code.includes('ROOM_FULL'), code.includes('ROOM_KEPT')];
+      if (!full && !kept) throw e;
+      setAsked({ lines: (e as HttpError).message.split('; '), full, kept });
     }
   });
-  const many = full.includes('; ');
-  const question = full && (
-    <Confirm title={many ? 'Overbook these rooms?' : 'Overbook this room?'} action="Add anyway" onClose={() => setFull('')} onConfirm={() => send(true)}>
-      {full.split('; ').map(line => <span key={line} className="block">{line}</span>)}
-      <span className="block">{many ? 'These rooms will show as overbooked.' : 'The room will show as overbooked.'}</span>
+  const many = (asked?.lines.length ?? 0) > 1;
+  const question = asked && (
+    <Confirm title={asked.full && asked.kept ? 'Add them anyway?' : asked.kept ? 'Share the room with this guest?' : many ? 'Overbook these rooms?' : 'Overbook this room?'}
+      action="Add anyway" onClose={() => setAsked(null)} onConfirm={() => send(true)}>
+      {asked.lines.map(line => <span key={line} className="mb-1 block [overflow-wrap:anywhere]">{line}</span>)}
+      {asked.full && <span className="block">{many ? 'These rooms will show as overbooked.' : 'The room will show as overbooked.'}</span>}
     </Confirm>
   );
   return { ...action, submit, question };

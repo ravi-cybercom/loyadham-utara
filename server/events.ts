@@ -1,12 +1,13 @@
 // Events, and who belongs to them.
 import { permissionSet } from '../shared/access.js';
 import {
-  checkEmail, checkEvent, checkPassword, checkPlaces, checkUser, DEFAULT_SETTINGS, HttpError, sortEvents, type Place,
+  checkEmail, checkEvent, checkPassword, checkPlaces, checkUser, HttpError, joinLists, sortEvents, type Place,
 } from '../shared/rules.js';
 import type { Account, EventDetails, EventInfo, Me, MyEvent, User } from '../shared/types.js';
 import { audit, getPool, tx, type Db, type Row } from './db.js';
 import { hashPassword } from './auth.js';
 import { OWES } from './bookings.js';
+import { heldSettings, settings, storeAll } from './settings.js';
 
 type Body = Record<string, unknown>;
 
@@ -65,24 +66,25 @@ export const create = (user: User, body: Body): Promise<EventInfo> => tx(async d
     [e.name, e.place, e.startDate, e.endDate, e.notes]);
   const event = toEvent(rows[0]);
   await audit(db, event.id, user.email, 'create_event', 'events', event.id, null, event);
-  if (body.copyFrom) await copyInto(db, user, event.id, body.copyFrom, body.copyStaff === true);
+  if (body.copyFrom) await copyInto(db, user, event.id, body.copyFrom, body.copyStaff === true, true);
   // A new event starts with no bedding, unless it took some over
   await db.query(`INSERT INTO settings (event_id, key, value) VALUES ($1, 'beddingKinds', '[]') ON CONFLICT (event_id, key) DO NOTHING`, [event.id]);
   return event;
 });
 
 /** Rooms with their prices, the lists in Settings and, if asked, the staff. What is there already stays as it is. */
-async function copyInto(db: Db, user: User, to: string, from: unknown, staff: boolean) {
+async function copyInto(db: Db, user: User, to: string, from: unknown, staff: boolean, isNew = false) {
   const source = typeof from === 'string' && /^[0-9a-f-]{36}$/i.test(from) ? from : '';
   if (!source || source === to) throw new HttpError(400, 'Please choose another event to copy from');
   const { name } = await find(db, source);
+  const theirs = await settings(source, db);
+  const ours = await heldSettings(db, to);
   const { rowCount: rooms } = await db.query(
     `INSERT INTO rooms (event_id, number, dorm_name, type, floor, capacity, status, description, price, for_gender)
      SELECT $2, number, dorm_name, type, floor, capacity, status, description, price, for_gender FROM rooms WHERE event_id = $1
      ON CONFLICT (event_id, number) DO NOTHING`, [source, to]);
-  await db.query(
-    `INSERT INTO settings (event_id, key, value) SELECT $2, key, value FROM settings WHERE event_id = $1
-     ON CONFLICT (event_id, key) DO UPDATE SET value = EXCLUDED.value WHERE settings.key = 'beddingKinds' AND settings.value = '[]'`, [source, to]);
+  // An event that is under way keeps its lists, and gets what the rooms and bedding from the other one need
+  await storeAll(db, to, isNew ? theirs : { ...joinLists(ours, theirs), upi: ours.upi.id ? ours.upi : theirs.upi });
   // All of its bedding goes along as the first lot
   await db.query(
     `INSERT INTO bedding_lots (event_id, items, created_by)
@@ -232,18 +234,3 @@ export const deleteAccount = (user: User, id: string) => tx(async db => {
   await audit(db, null, user.email, 'delete_user', 'users', id, who, null);
   return { success: true };
 });
-
-// ── Settings ──────────────────────────────────────────────────────────────────
-export async function settings(event: string) {
-  const { rows } = await getPool().query('SELECT key, value FROM settings WHERE event_id = $1', [event]);
-  return { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map(r => [r.key, r.value])) };
-}
-
-export async function saveSetting(user: User, event: string, key: string, value: unknown) {
-  await getPool().query(
-    `INSERT INTO settings (event_id, key, value) VALUES ($1, $2, $3)
-     ON CONFLICT (event_id, key) DO UPDATE SET value = $3, updated_at = NOW()`,
-    [event, key, JSON.stringify(value)]);
-  await audit(getPool(), event, user.email, 'update_settings', 'settings', key, null, value);
-  return { key, value };
-}

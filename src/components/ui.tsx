@@ -2,7 +2,7 @@ import {
   useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent,
   type InputHTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode, type Ref, type TextareaHTMLAttributes,
 } from 'react';
-import { AlertTriangle, LoaderCircle, Minus, Plus, X } from 'lucide-react';
+import { AlertTriangle, LoaderCircle, Minus, Plus, X, Star } from 'lucide-react';
 import { t } from '../i18n';
 import { PHONE_FAULT, phoneDigits } from '../../shared/rules';
 import type { Bedding as Counts, BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
@@ -129,6 +129,10 @@ export const Chip = ({ tone, icon: Icon, children }: { tone: Tone; icon?: Icon; 
     {Icon && <Icon size={13} aria-hidden />}{children}
   </span>
 );
+
+/** The badge of an important guest; nothing for everyone else. Its name comes from Settings, so it isn't translated. */
+export const Badge = ({ name }: { name: string }) => (name
+  ? <span className="chip chip-gold"><Star size={13} className="flex-none fill-current" aria-hidden /><span className="truncate" translate="no">{name}</span></span> : null);
 
 export const BOOKING_TONE: Record<BookingStatus, Tone> = { 'Checked In': 'green', Reserved: 'blue', 'Checked Out': 'grey', Cancelled: 'red' };
 export const OCCUPANCY_TONE: Record<OccupancyStatus, Tone> = { Vacant: 'green', Partial: 'amber', Full: 'red', Overbooked: 'purple' };

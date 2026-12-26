@@ -82,6 +82,8 @@ export interface RoomWithCounts extends Room {
   reserved: number;
   /** an open High or Critical ticket exists for this room */
   needsRepair: boolean;
+  /** the badges of the guests who have a bed here now */
+  badges: string[];
 }
 
 /** What one guest owes for their stay, and what was received. In whole rupees. */
@@ -122,6 +124,8 @@ export interface Booking extends Payment {
   daysStay: number;
   status: BookingStatus;
   bookingType: BookingType;
+  /** marks an important guest, by a name from Settings; empty for everyone else */
+  badge: string;
   /** what they were given */
   bedding: Bedding;
   notes: string;
@@ -231,6 +235,8 @@ export interface Settings {
   maintCategories: string[];
   /** the kinds of bedding that guests can get; none hides bedding in this event */
   beddingKinds: string[];
+  /** marks for important guests; none hides badges in this event */
+  badges: string[];
   /** where guests pay by UPI; an empty id shows no QR code */
   upi: { id: string; name: string };
 }
