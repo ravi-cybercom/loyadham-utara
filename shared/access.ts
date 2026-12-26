@@ -57,7 +57,7 @@ export const ROUTES = {
 
   'GET /api/bookings/active': { any: ['bookings'] },
   'GET /api/bookings': { any: ['history'] },
-  'GET /api/bookings/choices': { any: ['history'] },
+  'GET /api/bookings/choices': { any: ['bookings', 'history'] },
   'POST /api/bookings': { any: ['bookings'] },
   'POST /api/bookings/import': { any: ['bookings'] },
   'POST /api/bookings/:id/check-in': { any: ['bookings'] },
@@ -66,6 +66,9 @@ export const ROUTES = {
   'POST /api/bookings/:id/payment': { any: ['bookings'] },
   'POST /api/bookings/:id/bedding-back': { any: ['bookings', 'services'] },
   'GET /api/bedding': { any: ['bookings', 'services'] },
+  'POST /api/bedding': { any: ['bookings', 'services'], roles: EDITORS },
+  'PUT /api/bedding/:id': { any: ['bookings', 'services'], roles: EDITORS },
+  'DELETE /api/bedding/:id': { any: ['bookings', 'services'], roles: EDITORS },
   'PUT /api/bookings/:id': { any: ['history'], roles: EDITORS },
   'DELETE /api/bookings/:id': { any: ['history'], roles: EDITORS },
 

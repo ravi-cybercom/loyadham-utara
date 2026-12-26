@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BedDouble, Clock, DoorClosed, IndianRupee, Plus, TriangleAlert, Wrench } from 'lucide-react';
+import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { amountDue, dueState, occupancyStatus, rupees } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
@@ -149,7 +149,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
   const taken = r.guests.length;
   const status = occupancyStatus(taken, r.capacity);
   const due = r.guests.map(g => dueState(g, today));
-  const owing = r.guests.filter(g => amountDue(g) > 0).length;
+  const owing = r.guests.reduce((sum, g) => sum + amountDue(g), 0);
   const n = (f: (g: RoomWithGuests['guests'][number]) => boolean) => r.guests.filter(f).length;
   const children = n(g => g.ageCategory === 'Child');
   const people = [
@@ -160,7 +160,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
   const bedding = beddingText({ mattress: sum('mattress'), pillow: sum('pillow'), blanket: sum('blanket') });
 
   return (
-    <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left transition-transform active:scale-[.98] ${r.active ? '' : 'opacity-65'}`}>
+    <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left card-press ${r.active ? '' : 'opacity-65'}`}>
       <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-[19px] font-semibold tracking-tight">{r.number}</span>
         {r.active ? <Chip tone={OCCUPANCY_TONE[status]}>{status}</Chip> : <Chip tone="grey" icon={DoorClosed}>Closed</Chip>}
@@ -173,7 +173,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
       {(due.some(Boolean) || r.needsRepair || owing > 0) && (
         <span className="mt-auto flex flex-wrap gap-1.5 pt-1">
           {due.includes('overdue') ? <Chip tone="red" icon={TriangleAlert}>Late</Chip> : due.includes('today') && <Chip tone="amber" icon={Clock}>Due today</Chip>}
-          {owing > 0 && <Chip tone="amber" icon={IndianRupee}>{owing} not paid</Chip>}
+          {owing > 0 && <Chip tone="amber">{rupees(owing)} not paid</Chip>}
           {r.needsRepair && <Chip tone="grey" icon={Wrench}>Repair</Chip>}
         </span>
       )}

@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { History as HistoryIcon, IndianRupee, Pencil, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
-import { AGES, amountDue, BOOKING_STATUSES, GENDERS, rupees } from '../../shared/rules';
+import { amountDue, BOOKING_STATUSES, GENDERS, rupees } from '../../shared/rules';
 import type { Booking, HistoryChoices, Page, RoomWithCounts } from '../../shared/types';
-import { RoomPicker, useForceable, WhatsAppLink } from '../components/bookings';
+import { WhatsAppLink } from '../components/bookings';
+import EditDialog from '../components/editbooking';
 import { ExportButton } from '../components/excel';
-import { DateField, Filter, Filters, PickField, SearchBox, SelectField } from '../components/fields';
-import { NOT_PAID, type Pay, payBody, PayChip, PayDialog, PaymentFields, payLine, payNote } from '../components/payments';
+import { DateField, Filter, Filters, PickField, SearchBox } from '../components/fields';
+import { PayChip, PayDialog } from '../components/payments';
 import { toast } from '../components/toast';
-import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, PhoneField, Scroll, TextArea, TextField } from '../components/ui';
+import { BookingChip, Confirm, Empty, IconButton, Loaded, PageHead, Pager, Scroll } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { allPages, bookingSheet } from '../lib/excel';
@@ -104,50 +105,5 @@ export default function History() {
         }}>Booking {deleting.bookingId}, room {deleting.roomNo}. It leaves History and the reports{deleting.amountPaid > 0 ? `, with the ${rupees(deleting.amountPaid)} that was paid` : ''}.</Confirm>
       )}
     </>
-  );
-}
-
-function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
-  const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
-  const [form, setForm] = useState(booking);
-  const [pay, setPay] = useState<Pay>(booking.paid || booking.amountPaid
-    ? { paid: true, amount: String(booking.amountPaid), via: booking.paidVia, rest: booking.paid ? 'discount' : 'later' } : NOT_PAID);
-  // Another room has another price, unless this one is paid already
-  const price = booking.paid || form.roomNo === booking.roomNo ? booking.price : rooms.find(r => r.number === form.roomNo)?.price ?? 0;
-  const pays = price > 0 || booking.paid;
-  const set = (patch: Partial<Booking>) => setForm(f => ({ ...f, ...patch }));
-  const save = useForceable(async force => {
-    await api('PUT', `/api/bookings/${booking.id}`, { ...form, ...(pays ? payBody(pay) : {}), updatedAt: booking.updatedAt, force });
-    refresh();
-    toast('The booking is updated');
-    onClose();
-  });
-  const day = (label: string, key: 'checkIn' | 'checkOut' | 'estCheckIn' | 'estCheckOut', min?: string) =>
-    <DateField label={label} min={min} value={form[key]} onChange={v => set({ [key]: v })} />;
-
-  return (
-    <Dialog title={`Booking ${booking.bookingId}`} width={640} onClose={onClose} onSubmit={save.submit}
-      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={save.busy}>Save changes</Button></>}>
-      {save.error && <Notice tone="red">{save.error}</Notice>}
-      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-        <TextField label="Guest’s name" wide required maxLength={100} value={form.guestName} onChange={e => set({ guestName: e.target.value })} />
-        <RoomPicker rooms={rooms} value={form.roomNo} onChange={roomNo => set({ roomNo })} />
-        <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => set({ gender: v })} />
-        <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
-        <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
-        <PhoneField value={form.contact} onChange={contact => set({ contact })} />
-        <SelectField label="Status" wide options={BOOKING_STATUSES} value={form.status} onChange={v => set({ status: v })} />
-        {/* Each status has its own pair of dates */}
-        {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}
-        {form.status === 'Checked Out' && <>{day('Checked in', 'checkIn')}{day('Checked out', 'checkOut', form.checkIn)}</>}
-        {(form.status === 'Reserved' || form.status === 'Cancelled') && <>{day('Arrives on', 'estCheckIn')}{day('Leaves on', 'estCheckOut', form.estCheckIn)}</>}
-        {pays && <PaymentFields price={price} note={payNote(form)} value={pay} onChange={setPay} />}
-        <Bedding value={form} onChange={extras => set(extras)} />
-        <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
-      </div>
-      {payLine(booking) && <p className="mt-4 text-[14px] text-muted">Paid {payLine(booking)}</p>}
-      <p className="mt-4 text-[14px] text-muted">Added by {booking.createdBy || 'unknown'}{booking.updatedBy && booking.updatedBy !== booking.createdBy ? `, last changed by ${booking.updatedBy}` : ''}</p>
-      {save.question}
-    </Dialog>
   );
 }

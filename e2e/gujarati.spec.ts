@@ -97,8 +97,10 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('button', { name: 'નવી ટિકિટ' }).click();
   await shot('ticket');
   await go('/services?tab=bedding');
-  await page.getByRole('button', { name: 'કેટલાં છે તે લખો' }).click();
+  await page.getByRole('button', { name: 'સ્ટોક ઉમેરો' }).click();
   await shot('bedding');
+  await page.getByRole('button', { name: 'લોટ 2 કાઢી નાખો' }).click();
+  await shot('delete-lot');
   await go('/history');
   await page.getByRole('button', { name: /નું બુકિંગ સુધારો$/ }).first().click();
   await shot('edit-booking');
@@ -135,6 +137,10 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('combobox', { name: 'રૂમ', exact: true }).fill('g101');
   await page.getByRole('option', { name: /^G-101/ }).click();
   await page.getByLabel('મહેમાનનું નામ').fill('આશા પટેલ');
+  await page.getByRole('combobox', { name: 'શહેર' }).fill('Ahmdabad');
+  await page.getByLabel('મહેમાનનું નામ').click();
+  await collect(page);
+  await page.getByRole('button', { name: 'Ahmedabad' }).click();
   await page.getByText('પેમેન્ટ મળ્યું').click();
   await page.getByLabel('મળેલી રકમ').fill('100');
   await page.getByRole('button', { name: 'ચેક ઇન', exact: true }).click();
@@ -151,7 +157,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await go('/reports');
   await check('reports-part');
   await go('/history');
-  await page.getByRole('button', { name: 'આશા પટેલનું બુકિંગ સુધારો' }).click();
+  await page.getByRole('button', { name: 'આશા પટેલ નું બુકિંગ સુધારો' }).click();
   await shot('edit-part');
   await go('/bookings?tab=requests');
   await page.getByText('મહેમાનો ઓનલાઇન રૂમ માગી શકે').click();

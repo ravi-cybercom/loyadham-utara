@@ -6,12 +6,14 @@ import { SAMPLE_EVENT, sampleData } from '../shared/sample.js';
 import { closePool, prepareDatabase, tx } from './db.js';
 
 await prepareDatabase();
-const { rooms, bookings, tickets, staff, bedding } = sampleData();
+const { rooms, bookings, tickets, staff, lots } = sampleData();
 await tx(async db => {
   const e = SAMPLE_EVENT();
   const { rows: [event] } = await db.query(
     'INSERT INTO events (name, place, start_date, end_date) VALUES ($1,$2,$3,$4) RETURNING id', [e.name, e.place, e.startDate, e.endDate]);
-  await db.query(`INSERT INTO settings (event_id, key, value) VALUES ($1, 'bedding', $2)`, [event.id, JSON.stringify(bedding)]);
+  for (const l of lots) {
+    await db.query(`INSERT INTO bedding_lots (event_id, date, mattress, pillow, blanket, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,'test data')`, [event.id, l.date, l.mattress, l.pillow, l.blanket, l.note]);
+  }
   for (const r of rooms) {
     await db.query(
       'INSERT INTO rooms (number, dorm_name, type, floor, capacity, status, description, event_id, price, for_gender) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',

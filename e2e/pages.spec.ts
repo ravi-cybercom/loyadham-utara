@@ -114,7 +114,7 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await shot('approve');
   await close();
   await open(page, '/services?tab=bedding', 'Services');
-  await page.getByRole('button', { name: 'Set how many you have' }).click();
+  await page.getByRole('button', { name: 'Add stock' }).click();
   await shot('bedding-count');
   await close();
 

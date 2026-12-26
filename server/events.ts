@@ -80,6 +80,11 @@ async function copyInto(db: Db, user: User, to: string, from: unknown, staff: bo
      ON CONFLICT (event_id, number) DO NOTHING`, [source, to]);
   await db.query(
     'INSERT INTO settings (event_id, key, value) SELECT $2, key, value FROM settings WHERE event_id = $1 ON CONFLICT (event_id, key) DO NOTHING', [source, to]);
+  // All of its bedding goes along as the first lot
+  await db.query(
+    `INSERT INTO bedding_lots (event_id, mattress, pillow, blanket, created_by)
+     SELECT $2, SUM(mattress), SUM(pillow), SUM(blanket), $3 FROM bedding_lots WHERE event_id = $1
+       AND NOT EXISTS (SELECT 1 FROM bedding_lots WHERE event_id = $2) HAVING COUNT(*) > 0`, [source, to, user.email]);
   const people = staff ? await db.query(
     `INSERT INTO staff (event_id, name, role, department, email, phone, shift, status, join_date)
      SELECT $2, name, role, department, email, phone, shift, status, join_date FROM staff s WHERE event_id = $1

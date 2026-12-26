@@ -3,12 +3,13 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { BedDouble, Check, Clock, MessageCircle, TriangleAlert } from 'lucide-react';
 import { showNear } from '../../shared/dates';
 import { ROUTES } from '../../shared/access';
-import { addBedding, amountDue, beddingCount, dueOut, dueState, NO_BEDDING, occupancyStatus, rupees } from '../../shared/rules';
+import { addBedding, amountDue, beddingCount, beddingText, dueOut, dueState, NO_BEDDING, occupancyStatus, rupees } from '../../shared/rules';
 import type { BeddingState, Booking, RoomWithCounts } from '../../shared/types';
 import { api, HttpError } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { familyOf, receipt, whatsApp } from '../lib/whatsapp';
+import EditDialog from './editbooking';
 import { comesToo, FamilyList, leavesToo, roomsOf, useFamily } from './family';
 import { Drop } from './fields';
 import { NOT_PAID, PayChip, PayDialog, payBody, PaymentFields, payNote } from './payments';
@@ -16,9 +17,7 @@ import { toast } from './toast';
 import { Bedding, Button, Chip, Confirm, Dialog, Field, NO_EXTRAS, Notice, Switch, useAction } from './ui';
 
 const THINGS = [['mattress', 'mattresses'], ['pillow', 'pillows'], ['blanket', 'blankets']] as const;
-/** "2 mattresses, 1 pillow", or nothing when none was given */
-export const beddingText = (b: Pick<Booking, 'mattress' | 'pillow' | 'blanket'>) =>
-  THINGS.filter(([one]) => b[one]).map(([one, many]) => `${b[one]} ${b[one] === 1 ? one : many}`).join(', ');
+export { beddingText };
 
 /** A line may break between these facts, never inside one. */
 const Facts = ({ of }: { of: string[] }) => {
@@ -144,12 +143,13 @@ export function CancelDialog({ booking, onClose }: { booking: Booking; onClose: 
   );
 }
 
-export type Move = { kind: 'in' | 'out' | 'cancel' | 'pay'; booking: Booking } | null;
+export type Move = { kind: 'in' | 'out' | 'cancel' | 'pay' | 'edit'; booking: Booking } | null;
 
 export function MoveDialog({ move, onClose }: { move: Move; onClose: () => void }) {
   if (!move) return null;
   if (move.kind === 'in') return <CheckInDialog booking={move.booking} onClose={onClose} />;
   if (move.kind === 'out') return <CheckOutDialog booking={move.booking} onClose={onClose} />;
+  if (move.kind === 'edit') return <EditDialog booking={move.booking} onClose={onClose} />;
   if (move.kind === 'pay') return <PayDialog booking={move.booking} onClose={onClose} />;
   return <CancelDialog booking={move.booking} onClose={onClose} />;
 }
@@ -167,12 +167,15 @@ export function WhatsAppLink({ guests, label }: { guests: Booking[]; label?: str
 /** One guest with the button for what comes next. `all` is the list to find their family in. */
 export function GuestRow({ booking: b, room, act, all, children }: { booking: Booking; room?: boolean; act?: (m: Move) => void; all?: Booking[]; children?: ReactNode }) {
   const family = familyOf(b, all ?? []);
+  const canEdit = useCan(ROUTES['PUT /api/bookings/:id']);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3 last:border-0">
       {room && <span className="grid min-h-11 w-16 flex-none place-items-center rounded-[11px] bg-sunken px-1 text-center text-[14px] leading-tight font-semibold [overflow-wrap:anywhere]"><span className="sr-only">Room</span>{b.roomNo}</span>}
       <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-semibold [overflow-wrap:anywhere]">{b.guestName}</span>
+          {act && canEdit
+            ? <button className="link py-0.5 text-left font-semibold [overflow-wrap:anywhere]" aria-label={`Edit ${b.guestName}’s booking`} title="See and change the details" onClick={() => act({ kind: 'edit', booking: b })}>{b.guestName}</button>
+            : <span className="font-semibold [overflow-wrap:anywhere]">{b.guestName}</span>}
           {b.status === 'Reserved' && !room && <Chip tone="blue">Reserved</Chip>}
           <DueChip booking={b} />
           <PayChip booking={b} />

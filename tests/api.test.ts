@@ -230,6 +230,20 @@ describe.each(backends)('%s', (name, make) => {
     expect((await api.call('owner', 'PUT', `/api/bookings/${crypto.randomUUID()}`, {})).status).toBe(404);
   });
 
+  it('keeps one spelling for each city', async () => {
+    const at = async (city: string) => (await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'CT-1', guestName: 'Speller', city }))).city;
+    await ok('editor', 'POST', '/api/rooms', { number: 'CT-1', capacity: 9 });
+    expect(await at('Newgaam')).toBe('Newgaam');
+    expect(await at(' NEWGAAM ')).toBe('Newgaam');
+    expect(await at('ahmedabad')).toBe('Ahmedabad'); // one of the usual cities, though nobody came from it yet
+    await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'CT-1', guestName: 'Speller', city: 'newgaam', arrive: now }] });
+    const list = (await ok('editor', 'GET', '/api/bookings?name=Speller')).data as { id: string; city: string }[];
+    expect(list.filter(b => b.city === 'Newgaam')).toHaveLength(3);
+    const id = list.find(b => b.city === 'Newgaam')!.id;
+    expect((await ok('editor', 'PUT', `/api/bookings/${id}`, { city: 'NewGaam' })).city).toBe('NewGaam');
+    expect((await ok('editor', 'PUT', `/api/bookings/${id}`, { city: 'AHMEDABAD' })).city).toBe('Ahmedabad');
+  });
+
   it('takes phone numbers of ten digits, one for each of a family', async () => {
     await ok('editor', 'POST', '/api/rooms', { number: 'PH-1', capacity: 5 });
     for (const contact of ['98765', '987654321012', 'call me']) {
@@ -252,7 +266,7 @@ describe.each(backends)('%s', (name, make) => {
     expect(cities.filter((c: string) => c.toLowerCase() === 'navsari')).toHaveLength(1);
     expect(cities).not.toContain('');
     expect(rooms).toContain('T-10');
-    expect((await api.call('desk', 'GET', '/api/bookings/choices')).status).toBe(403);
+    expect((await api.call('viewer', 'GET', '/api/bookings/choices')).status).toBe(403);
     const total = async (q: string) => (await ok('editor', 'GET', `/api/bookings?${q}`)).total;
     expect(await total('city=NAVSARI')).toBe(2);
     expect(await total('city=Nav')).toBe(0);
@@ -661,8 +675,7 @@ describe.each(backends)('%s', (name, make) => {
   it('follows bedding out, back and missing', async () => {
     const before = await ok('desk', 'GET', '/api/bedding');
     expect(before.stock).toEqual({ mattress: 0, pillow: 0, blanket: 0 });
-    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'bedding', value: { mattress: -1 } })).status).toBe(400);
-    await ok('editor', 'PUT', '/api/settings', { key: 'bedding', value: { mattress: 50, pillow: 40, blanket: 30 } });
+    await ok('editor', 'POST', '/api/bedding', { mattress: 50, pillow: 40, blanket: 30 });
     await ok('editor', 'POST', '/api/rooms', { number: 'B-1', capacity: 9 });
     const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'B-1', guestName: 'Bedding Guest', mattress: 2, pillow: 2 }));
     const out = await ok('desk', 'GET', '/api/bedding');
@@ -679,6 +692,27 @@ describe.each(backends)('%s', (name, make) => {
     expect((await ok('desk', 'GET', '/api/bedding')).missing).toEqual(before.missing);
   });
 
+  it('adds bedding in lots', async () => {
+    const { stock, lots } = await ok('desk', 'GET', '/api/bedding');
+    const add = (body: object, who: Who = 'editor') => api.call(who, 'POST', '/api/bedding', body);
+    for (const wrong of [{}, { mattress: 0 }, { pillow: -1 }, { pillow: 1.5 }, { pillow: 5, date: addDays(now, 1) }]) expect((await add(wrong)).status, JSON.stringify(wrong)).toBe(400);
+    expect((await add({ pillow: 5 }, 'desk')).status).toBe(403);
+    const later = (await add({ mattress: 70, note: 'Third' })).body;
+    const early = (await add({ mattress: 100, pillow: 10, date: addDays(now, -9), note: 'First' })).body;
+    const second = (await add({ mattress: 50, date: addDays(now, -5) })).body;
+    expect(second).toMatchObject({ mattress: 50, pillow: 0, blanket: 0, note: '', createdBy: 'editor@example.org' });
+    const after = await ok('desk', 'GET', '/api/bedding');
+    expect(after.stock).toEqual({ mattress: stock.mattress + 220, pillow: stock.pillow + 10, blanket: stock.blanket });
+    expect(after.lots.map((l: { id: string }) => l.id)).toEqual([early.id, second.id, ...lots.map((l: { id: string }) => l.id), later.id]);
+    expect(await ok('editor', 'PUT', `/api/bedding/${second.id}`, { mattress: 55 })).toMatchObject({ mattress: 55, date: addDays(now, -5) });
+    expect((await api.call('editor', 'PUT', `/api/bedding/${second.id}`, { mattress: 0 })).status).toBe(400);
+    expect((await api.call('desk', 'DELETE', `/api/bedding/${second.id}`)).status).toBe(403);
+    for (const l of [later, early, second]) await ok('editor', 'DELETE', `/api/bedding/${l.id}`);
+    expect((await api.call('editor', 'DELETE', `/api/bedding/${second.id}`)).status).toBe(404);
+    expect((await ok('desk', 'GET', '/api/bedding')).stock).toEqual(stock);
+    expect((await ok('owner', 'GET', '/api/audit-logs')).find((l: { action: string }) => l.action === 'add_bedding')).toMatchObject({ entity: 'bedding' });
+  });
+
   it('copies rooms, lists and staff to another event, and no guests', async () => {
     const NEW = { name: 'Next year', place: 'Loyadham', startDate: addDays(now, 300), endDate: addDays(now, 305) };
     const rooms = await ok('owner', 'GET', '/api/rooms');
@@ -689,7 +723,9 @@ describe.each(backends)('%s', (name, make) => {
     expect(plain(copied)).toEqual(plain(rooms));
     expect(copied.every((r: { checkedIn: number; reserved: number }) => r.checkedIn + r.reserved === 0)).toBe(true);
     expect(await ok('owner', 'GET', '/api/staff', undefined, first.id)).toHaveLength(staff.length);
-    expect((await ok('owner', 'GET', '/api/settings', undefined, first.id)).bedding).toEqual((await ok('owner', 'GET', '/api/settings')).bedding);
+    const [here, there] = [await ok('owner', 'GET', '/api/bedding'), await ok('owner', 'GET', '/api/bedding', undefined, first.id)];
+    expect(there.stock).toEqual(here.stock);
+    expect(there.lots).toHaveLength(1);
     expect((await ok('owner', 'GET', '/api/bookings', undefined, first.id)).total).toBe(0);
 
     // An event that is there already keeps its own rooms

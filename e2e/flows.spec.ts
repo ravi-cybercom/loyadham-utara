@@ -195,7 +195,7 @@ test('charges for a room, with a discount, from check-in to the report', async (
   await expect(page.getByText(/Owing Guest is checked in/)).toBeVisible();
 
   await open(page, '/occupancy', 'Occupancy');
-  await expect(page.getByRole('button', { name: /^Q-1/ })).toContainText('1 not paid');
+  await expect(page.getByRole('button', { name: /^Q-1/ })).toContainText('₹1,500 not paid');
   await open(page, '/', 'Today');
   await page.getByRole('button', { name: 'Take payment from Owing Guest' }).click();
   await dialog(page).getByRole('button', { name: 'Mark as paid' }).click();
@@ -210,6 +210,74 @@ test('charges for a room, with a discount, from check-in to the report', async (
   const row = page.getByRole('region', { name: 'Payments by building' }).getByRole('row', { name: /^Other rooms/ });
   await expect(row).toContainText('₹2,700');
   await expect(row).toContainText('₹300');
+});
+
+test('opens a guest from Occupancy, Today and Bookings to change their details', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/occupancy', 'Occupancy');
+  await page.getByRole('button', { name: /^A-101/ }).click();
+  await dialog(page).getByRole('button', { name: 'Edit Asha Solanki’s booking' }).click();
+  await expect(dialog(page).getByLabel('Guest’s name')).toHaveValue('Asha Solanki');
+  await dialog(page).getByLabel('Phone').fill('9876501234');
+  // The first letters are enough
+  await dialog(page).getByRole('combobox', { name: 'City' }).fill('nav');
+  await expect(page.getByRole('option').first()).toHaveText('Navsari');
+  await dialog(page).getByRole('combobox', { name: 'City' }).press('Enter');
+  await expect(dialog(page).getByRole('combobox', { name: 'City' })).toHaveValue('Navsari');
+  await dialog(page).getByRole('button', { name: 'Save changes' }).click();
+  // Back in the room, with the new details
+  await expect(dialog(page)).toContainText('Room A-101');
+  await expect(dialog(page).getByRole('listitem').filter({ hasText: 'Asha Solanki' })).toContainText('Navsari, 9876501234');
+  await page.keyboard.press('Escape');
+  for (const [path, heading] of [['/', 'Today'], ['/bookings', 'Bookings']] as const) {
+    await open(page, path, heading);
+    await page.getByRole('button', { name: /^Edit .*’s booking$/ }).first().click();
+    await expect(dialog(page).getByRole('button', { name: 'Save changes' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+});
+
+test('lifts a room under the pointer', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'a phone has no pointer');
+  await signInAs(page, 'Test Owner');
+  await open(page, '/occupancy', 'Occupancy');
+  const room = page.getByRole('button', { name: /^A-102/ });
+  await room.scrollIntoViewIfNeeded();
+  await expect(room).toBeInViewport({ ratio: 1 });
+  const { x, y, width, height } = (await room.boundingBox())!;
+  expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).toBe('none');
+  // Also at the lower edge, where the card moves away from the pointer
+  for (const at of [height / 2, height - 1]) {
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await room.boundingBox())!.y).toBe(y);
+    await page.mouse.move(x + width / 2, y + at);
+    await expect.poll(async () => (await room.boundingBox())!.y).toBe(y - 4);
+    await page.waitForTimeout(400);
+    expect((await room.boundingBox())!.y).toBe(y - 4);
+    expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).not.toBe('none');
+  }
+  await page.screenshot({ path: `screens/${info.project.name}/tile.jpg`, type: 'jpeg', scale: 'css' });
+});
+
+test('suggests cities, and asks about a wrong spelling', async ({ page }) => {
+  await signInAs(page, 'Test Front Desk');
+  await open(page, '/bookings', 'Bookings');
+  const city = page.getByRole('combobox', { name: 'City' });
+  await city.fill('ra');
+  await page.getByRole('option', { name: 'Rajkot' }).click();
+  await expect(city).toHaveValue('Rajkot');
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await city.fill('Ahmdabad');
+  await expect(page.getByRole('option', { name: 'Ahmedabad' })).toBeVisible();
+  await page.getByLabel('Guest’s name').fill('City Guest');
+  await page.getByRole('button', { name: 'Ahmedabad' }).click();
+  await expect(city).toHaveValue('Ahmedabad');
+  await expect(page.getByText('Did you mean')).toHaveCount(0);
+  // A city that nobody came from yet is fine too
+  await city.fill('Newgaam');
+  await page.getByLabel('Guest’s name').click();
+  await expect(city).toHaveValue('Newgaam');
 });
 
 test('takes a part of the price now and the rest at check-out', async ({ page }) => {
@@ -394,10 +462,25 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
   await expect(owes).toContainText('1 pillow');
   await owes.getByRole('button', { name: /^Mark as returned/ }).click();
   await expect(owes).toHaveCount(0);
-  await page.getByRole('button', { name: 'Set how many you have' }).click();
-  await dialog(page).getByLabel('Blankets').fill('500');
-  await dialog(page).getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('region', { name: 'Blankets' })).toContainText('left of 500');
+  // More stock comes in: it is a lot of its own, added to what was there
+  const blankets = page.getByRole('region', { name: 'Blankets' });
+  await expect(blankets).toContainText('left of 80');
+  await page.getByRole('button', { name: 'Add stock' }).click();
+  await dialog(page).getByLabel('Blankets').fill('50');
+  await expect(dialog(page)).toContainText('130 in all');
+  await dialog(page).getByLabel('Note (optional)').fill('From Anand');
+  await dialog(page).getByRole('button', { name: 'Add stock' }).click();
+  await expect(blankets).toContainText('left of 130');
+  const lot = page.getByRole('row', { name: /^Lot 4/ });
+  await expect(lot).toContainText('+50');
+  await expect(lot).toContainText('From Anand');
+  await lot.getByRole('button', { name: 'Edit Lot 4' }).click();
+  await dialog(page).getByLabel('Blankets').fill('70');
+  await dialog(page).getByRole('button', { name: 'Save changes' }).click();
+  await expect(blankets).toContainText('left of 150');
+  await page.getByRole('button', { name: 'Delete Lot 4' }).click();
+  await dialog(page).getByRole('button', { name: 'Delete stock' }).click();
+  await expect(blankets).toContainText('left of 80');
 });
 
 test('copies the rooms into a new event', async ({ page }) => {

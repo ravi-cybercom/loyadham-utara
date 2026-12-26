@@ -38,6 +38,8 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   await db.prepareDatabase();
   // A payment from before every receipt was kept
   await db.getPool().query(`UPDATE bookings SET price = 500, paid = true, amount_paid = 400, paid_at = '2026-01-10', paid_via = 'UPI', paid_by = 'o@example.org'`);
+  // Bedding from before it came in lots
+  await db.getPool().query(`INSERT INTO settings (event_id, key, value, updated_at) SELECT id, 'bedding', '{"mattress": 100, "pillow": 0, "blanket": 7}', '2026-01-09T20:00:00Z' FROM events`);
   await db.closePool();
   await db.prepareDatabase(); // the next start of the server changes nothing
 
@@ -47,6 +49,10 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   expect((await events.settings(id)).roomTypes).toEqual(['Tent']);
   expect((await bookings.active(id))[0]).toMatchObject({ guestName: 'Asha', contact: '9876543210', paid: true, amountPaid: 400, receipts: [{ date: '2026-01-10', amount: 400, via: 'UPI', by: 'o@example.org' }] });
   expect((await db.getPool().query('SELECT phone FROM staff')).rows).toEqual([{ phone: '12 34' }]); // too short to put right
+  const { lots, stock } = await bookings.bedding(id);
+  expect(stock).toEqual({ mattress: 100, pillow: 0, blanket: 7 });
+  expect(lots).toEqual([expect.objectContaining({ date: '2026-01-10', mattress: 100 })]);
+  expect(await events.settings(id)).not.toHaveProperty('bedding');
   const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
   expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);
   for (const table of ['staff', 'maintenance_tickets', 'audit_logs']) {

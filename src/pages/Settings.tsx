@@ -124,7 +124,7 @@ const WORDS: Record<string, string> = {
   create_ticket: 'added a ticket for', update_ticket: 'edited a ticket for', delete_ticket: 'deleted a ticket for',
   create_staff: 'added staff', update_staff: 'edited staff', delete_staff: 'removed staff',
   create_user: 'added user', update_user: 'edited user', add_user: 'added to the event', remove_user: 'removed from the event', delete_user: 'deleted the sign-in of',
-  bedding_back: 'took bedding back from', copy_event: 'copied rooms from',
+  bedding_back: 'took bedding back from', add_bedding: 'added bedding', update_bedding: 'corrected bedding', delete_bedding: 'took bedding off the list', copy_event: 'copied rooms from',
   open_requests: 'opened the request link', close_requests: 'closed the request link', approve_request: 'approved the request of', refuse_request: 'refused the request of',
   create_event: 'added event', update_event: 'edited event', delete_event: 'deleted event',
   change_password: 'changed their password', update_settings: 'changed the settings',
