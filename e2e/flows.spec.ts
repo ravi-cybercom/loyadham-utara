@@ -486,6 +486,70 @@ test('leaves badges and payments out of Room details, its Excel file and its pri
   await expect(list.getByText(/not paid$/).first()).toBeAttached();
 });
 
+test('shows closed rooms by themselves', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/occupancy', 'Occupancy');
+  const tiles = page.getByRole('main').getByRole('button', { name: /^[A-Z]-\d{3}/ });
+  await expect(tiles).toHaveCount(27);
+  await showFilters(page);
+  await page.getByRole('button', { name: 'Show closed rooms' }).click();
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles).toContainText(/A-205.*Closed/);
+  await page.getByRole('button', { name: 'Show closed rooms' }).click();
+  await expect(tiles).toHaveCount(27);
+  await expect(page.getByRole('button', { name: /^A-205/ })).toHaveCount(0);
+});
+
+test('an event can only be looked at after its last day', async ({ page }) => {
+  const shot = (name: string) => page.screenshot({ path: `screens/${test.info().project.name}/${name}.jpg`, type: 'jpeg', scale: 'css' });
+  await signInAs(page, 'Test Owner');
+  await open(page, '/events', 'Events');
+  await page.getByRole('button', { name: 'Edit Test event' }).click();
+  const day = new Date(Date.now() + 5.5 * 3_600_000 - 86_400_000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  await dialog(page).getByLabel('Last day', { exact: true }).fill(day);
+  await dialog(page).getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText(/^This event ended on/)).toBeVisible();
+
+  // Every button that changes something is off; looking, saving and printing go on
+  const main = page.getByRole('main');
+  const off = async (path: string, heading: string, names: (string | RegExp)[]) => {
+    await open(page, path, heading);
+    for (const name of names) await expect(main.getByRole('button', { name }).first(), `${path} ${name}`).toBeDisabled();
+  };
+  await off('/', 'Today', ['New booking', /^Check out /]);
+  await off('/bookings', 'Bookings', ['Import', /^Check in$/, /^Check out /, 'Add a family member']);
+  await expect(page.getByLabel('Guest’s name')).toBeDisabled();
+  await shot('over-bookings');
+  await off('/services', 'Services', ['New ticket', /^Edit the ticket/, /^Delete the ticket/]);
+  await off('/services?tab=bedding', 'Services', ['Add stock', 'Edit First stock', /^Mark as returned/]);
+  await off('/guests', 'Guests', ['Mass action', /^Edit /, /^Delete /]);
+  await expect(main.getByRole('button', { name: 'Excel' })).toBeEnabled();
+  await main.getByText(/^No\. \d+/).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await shot('over-guests');
+  await off('/rooms', 'Rooms', ['Import', 'Add room', /^Edit room/, /^Delete room/]);
+  await off('/staff', 'Staff', ['Add person', /^Edit /, /^Remove /]);
+  await off('/settings', 'Settings', ['Rename General', 'Save UPI ID']);
+  await expect(main.getByRole('textbox', { name: 'New badge' })).toBeDisabled();
+  await expect(main.getByRole('button', { name: 'Dark', exact: true })).toBeEnabled();
+  await open(page, '/occupancy', 'Occupancy');
+  await main.getByRole('button', { name: /^G-103/ }).click();
+  await expect(dialog(page).getByRole('button', { name: 'Add a guest' })).toBeDisabled();
+  await expect(dialog(page).getByRole('button', { name: /^Check out/ })).toBeDisabled();
+  await shot('over-room');
+  await page.keyboard.press('Escape');
+
+  // A later last day opens it again
+  await page.getByRole('main').getByRole('link', { name: 'Events' }).click();
+  await page.getByRole('button', { name: 'Edit Test event' }).click();
+  await dialog(page).getByLabel('Last day', { exact: true }).fill('31/12/2099');
+  await dialog(page).getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText(/^This event ended on/)).toHaveCount(0);
+  await open(page, '/staff', 'Staff');
+  await expect(main.getByRole('button', { name: 'Add person' })).toBeEnabled();
+});
+
 test('opens the account menu from the top right, by mouse and by keyboard', async ({ page }) => {
   await signInAs(page, 'Test Editor');
   await open(page, '/guests', 'Guests');

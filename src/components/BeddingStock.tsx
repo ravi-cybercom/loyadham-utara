@@ -30,7 +30,7 @@ export default function BeddingStock({ tabs }: { tabs: ReactNode }) {
     <>
       <PageHead title="Services" note={shown.length ? 'What guests have, and what is left to give' : undefined}>
         {tabs}
-        {canEdit && state.data && kinds.length > 0 && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add stock</Button>}
+        {canEdit && state.data && kinds.length > 0 && <Button edits look="main" icon={Plus} onClick={() => setEditing('new')}>Add stock</Button>}
       </PageHead>
       <Loaded state={state}>{s => settings && (!shown.length ? (
         <div className="card">
@@ -98,7 +98,7 @@ function Owes({ booking: b, kinds }: { booking: Booking; kinds: string[] }) {
         <div className="text-[14px] text-muted">{[`Room ${b.roomNo}`, b.checkOut && `left ${showNear(b.checkOut)}`, b.contact].filter(Boolean).join(', ')}</div>
         {error && <div role="alert" className="text-[14px] text-red">{error}</div>}
       </div>
-      <Button small busy={busy} onClick={() => run(async () => {
+      <Button edits small busy={busy} onClick={() => run(async () => {
         await api('POST', `/api/bookings/${b.id}/bedding-back`);
         refresh();
         toast(`${beddingText(b.owes, kinds)} back from ${b.guestName}`);
@@ -124,8 +124,8 @@ function Lots({ kinds, lots, onEdit, onDelete }: { kinds: string[]; lots: Beddin
             ))}
             <td data-label="Note" className="[overflow-wrap:anywhere]">{l.note || <span className="text-muted">–</span>}</td>
             {onEdit && <td className="actions">
-              <IconButton icon={Pencil} label={`Edit ${name}`} onClick={() => onEdit(l)} />
-              <IconButton icon={Trash2} label={`Delete ${name}`} onClick={() => onDelete(l)} />
+              <IconButton edits icon={Pencil} label={`Edit ${name}`} onClick={() => onEdit(l)} />
+              <IconButton edits icon={Trash2} label={`Delete ${name}`} onClick={() => onDelete(l)} />
             </td>}
           </tr>
         ))}

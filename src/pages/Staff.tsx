@@ -24,7 +24,7 @@ export default function Staff() {
     <>
       <PageHead title="Staff" note="Who to call. Sign-ins for this site are on the Users page.">
         {!!state.data?.length && <ExportButton name="staff" sheets={() => [staffSheet(state.data!)]} />}
-        <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add person</Button>
+        <Button edits look="main" icon={Plus} onClick={() => setEditing('new')}>Add person</Button>
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">
         <SearchBox label="Name or job" className="sm:w-64" value={q} onChange={setQ} />
@@ -48,8 +48,8 @@ export default function Staff() {
                     {s.email && <a className="btn btn-quiet btn-small" href={`mailto:${s.email}`}><Mail size={15} aria-hidden />Email</a>}
                   </div>
                   <div className="-mr-2 flex">
-                    <IconButton icon={Pencil} label={`Edit ${s.name}`} onClick={() => setEditing(s)} />
-                    <IconButton icon={Trash2} label={`Remove ${s.name}`} onClick={() => setDeleting(s)} />
+                    <IconButton edits icon={Pencil} label={`Edit ${s.name}`} onClick={() => setEditing(s)} />
+                    <IconButton edits icon={Trash2} label={`Remove ${s.name}`} onClick={() => setDeleting(s)} />
                   </div>
                 </div>
               </li>

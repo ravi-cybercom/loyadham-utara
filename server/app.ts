@@ -1,6 +1,6 @@
 import { can, ROUTES, type RouteKey, type Rule } from '../shared/access.js';
 import {
-  checkRoom, checkStaff, checkTicket, HttpError, nothingSaved, planRooms, sortRooms, sortTickets,
+  checkNotOver, checkRoom, checkStaff, checkTicket, HttpError, nothingSaved, planRooms, sortRooms, sortTickets,
 } from '../shared/rules.js';
 import type { ImportResult, Room, User } from '../shared/types.js';
 import { audit, getPool, prepareDatabase, toRoom, toStaff, toTicket, tx, type Db } from './db.js';
@@ -32,8 +32,10 @@ function route(key: RouteKey, work: (call: Call) => Promise<unknown>, status = 2
     if (user.forceChangePw && !path.startsWith('/api/auth/')) {
       throw new HttpError(403, 'Please change your password first', 'CHANGE_PASSWORD');
     }
-    const allowedAs = rule.global ? user : await events.inEvent(user, input.eventId);
+    const place = rule.global ? null : await events.inEvent(user, input.eventId);
+    const allowedAs = place?.user ?? user;
     if (!can(allowedAs, rule)) throw new HttpError(403, 'You don’t have permission to do that');
+    if (place && method !== 'GET' && !rule.past) checkNotOver(place);
     return work({ ...input, user: allowedAs, event: input.eventId ?? '' });
   }, status);
 }

@@ -15,7 +15,7 @@ import { useForceable } from './bookings';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
-import { Button, Chip, Confirm, Count, Dialog, Empty, Loaded, Notice, Switch, useAction } from './ui';
+import { Button, Chip, Confirm, Count, Dialog, Editable, Empty, Loaded, Notice, Switch, useAction } from './ui';
 
 export const requestLink = (token: string) => `${window.location.origin}${window.location.pathname}#/request/${token}`;
 
@@ -61,8 +61,10 @@ function LinkCard({ open, token }: { open: boolean; token: string }) {
   return (
     <section className="card p-5" aria-label="Public page">
       {error && <Notice tone="red">{error}</Notice>}
-      <Switch label="Let guests ask for a room online" hint={open ? 'On: anyone with this link can send a request, without signing in' : 'Off: the page is closed. Turn it on to get a link to share.'} checked={open}
-        onChange={on => { if (!busy) void run(async () => { await api('PUT', '/api/requests/link', { open: on }); refresh(); toast(on ? 'The page is open' : 'The page is closed'); }); }} />
+      <Editable>
+        <Switch label="Let guests ask for a room online" hint={open ? 'On: anyone with this link can send a request, without signing in' : 'Off: the page is closed. Turn it on to get a link to share.'} checked={open}
+          onChange={on => { if (!busy) void run(async () => { await api('PUT', '/api/requests/link', { open: on }); refresh(); toast(on ? 'The page is open' : 'The page is closed'); }); }} />
+      </Editable>
       {open && (
         <div className="mt-4 border-t border-line pt-4">
           <p className="mb-3 rounded-[11px] border border-line px-3.5 py-2.5 text-[15px] [overflow-wrap:anywhere]" translate="no">{link}</p>
@@ -113,8 +115,8 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
         {r.status === 'Refused' && <a className="btn btn-quiet btn-small" target="_blank" rel="noopener noreferrer"
           href={whatsApp(r.contact, t(`${event?.name}: we’re sorry, we can’t give you a room for ${showDate(r.arrive)}.`))}><MessageCircle size={17} aria-hidden />Tell them</a>}
         {r.status === 'New' && <div className="ml-auto flex gap-2">
-          <Button small onClick={onRefuse} aria-label={`Refuse ${first.guestName}’s request`}>Refuse</Button>
-          <Button small look="main" onClick={onApprove} aria-label={`Approve ${first.guestName}’s request`}>Approve</Button>
+          <Button edits small onClick={onRefuse} aria-label={`Refuse ${first.guestName}’s request`}>Refuse</Button>
+          <Button edits small look="main" onClick={onApprove} aria-label={`Approve ${first.guestName}’s request`}>Approve</Button>
         </div>}
       </div>
     </li>

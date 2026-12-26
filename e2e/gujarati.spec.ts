@@ -201,6 +201,16 @@ test('every page in Gujarati', async ({ page }, info) => {
   await go('/bookings?tab=requests');
   await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
   await shot('approve');
+  // After its last day an event can only be looked at
+  const dayFrom = (days: number) => new Date(Date.now() + 5.5 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  for (const days of [-1, 8]) {
+    await go('/events');
+    await page.getByRole('button', { name: 'Test event સુધારો' }).click();
+    await page.getByRole('dialog').getByLabel('છેલ્લો દિવસ', { exact: true }).fill(dayFrom(days));
+    await page.getByRole('dialog').locator('button[type=submit]').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    if (days < 0) { await go('/bookings'); await check('over'); }
+  }
   await page.goto(back);
 
   expect(await page.evaluate(() => [...(globalThis as unknown as { seen: Set<string> }).seen])).toEqual([]);

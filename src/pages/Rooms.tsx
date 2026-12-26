@@ -41,8 +41,8 @@ export default function Rooms() {
     <>
       <PageHead title="Rooms" note={state.data && `${rooms.length} room${rooms.length === 1 ? '' : 's'}, ${rooms.reduce((n, r) => n + r.capacity, 0)} beds`}>
         {rooms.length > 0 && <ExportButton name="rooms" sheets={() => [roomSheet(shown)]} />}
-        {canEdit && <Button icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
-        {canEdit && <Button look="main" icon={Plus} onClick={() => setEditing('new')}>Add room</Button>}
+        {canEdit && <Button edits icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
+        {canEdit && <Button edits look="main" icon={Plus} onClick={() => setEditing('new')}>Add room</Button>}
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <SearchBox label="Room number" className="max-sm:col-span-2 sm:w-60" value={q} onChange={setQ} />
@@ -70,8 +70,8 @@ export default function Rooms() {
                       <td data-label="Now"><Chip tone={beds.tone}>{beds.text}</Chip></td>
                       {canEdit && (
                         <td className="actions">
-                          <IconButton icon={Pencil} label={`Edit room ${r.number}`} onClick={() => setEditing(r)} />
-                          <IconButton icon={Trash2} label={`Delete room ${r.number}`} onClick={() => setDeleting(r)} />
+                          <IconButton edits icon={Pencil} label={`Edit room ${r.number}`} onClick={() => setEditing(r)} />
+                          <IconButton edits icon={Trash2} label={`Delete room ${r.number}`} onClick={() => setDeleting(r)} />
                         </td>
                       )}
                     </tr>
@@ -80,7 +80,7 @@ export default function Rooms() {
               </tbody>
             </table>
           ) : <Empty icon={BedDouble} title={rooms.length ? 'No room matches' : 'No rooms yet'}>{!rooms.length && canEdit && 'Add your first room to start taking guests.'}
-            {!rooms.length && canCopy && <div className="mt-4"><Button icon={Copy} onClick={() => setCopying(true)}>Copy from another event</Button></div>}</Empty>}
+            {!rooms.length && canCopy && <div className="mt-4"><Button edits icon={Copy} onClick={() => setCopying(true)}>Copy from another event</Button></div>}</Empty>}
         </div>
       )}</Loaded>
       {editing && <RoomDialog room={editing === 'new' ? undefined : editing} dorms={dorms} onClose={() => setEditing(null)} />}

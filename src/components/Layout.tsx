@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Menu, Moon, RefreshCw, RotateCcw, Sun } from 'lucide-react';
 import { refreshMe, TEST_MODE } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
@@ -8,10 +8,12 @@ import { useTheme } from '../lib/theme';
 import { pagesFor, type NavItem } from '../nav';
 import type { Requests, Ticket } from '../../shared/types';
 import { ROUTES } from '../../shared/access';
+import { showDate } from '../../shared/dates';
+import { isOver } from '../../shared/rules';
 import { AccountMenu } from './account';
 import { Mark, Toran } from './art';
 import { EventSwitcher } from './events';
-import { Button, Confirm, Dialog, IconButton } from './ui';
+import { Button, Confirm, Dialog, IconButton, Notice } from './ui';
 import { toast } from './toast';
 
 /** What waits on a page: its number, and what a screen reader says for it */
@@ -119,6 +121,9 @@ export default function Layout() {
           </div>
         </header>
         <main ref={main} id="main" tabIndex={-1} className={`mx-auto px-4 pt-6 pb-28 outline-none md:px-8 lg:pb-12 print:p-0 ${small ? '' : 'max-w-[1400px]'}`}>
+          {event && isOver(event) && (
+            <div className="no-print mb-5"><Notice tone="amber">This event ended on {showDate(event.endDate)}, so you can only look at it. {user?.role === 'Owner' ? <>To change something, move its last day in <Link className="link" to="/events">Events</Link>.</> : 'An Owner can move its last day in Events.'}</Notice></div>
+          )}
           <Outlet />
         </main>
       </div>

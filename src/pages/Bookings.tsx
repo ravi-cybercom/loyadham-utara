@@ -15,7 +15,7 @@ import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
 import RequestList, { shareOut } from '../components/requests';
 import { toast } from '../components/toast';
-import { Bedding, Button, Count, Empty, IconButton, Loaded, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
+import { Bedding, Button, Count, Editable, Empty, IconButton, Loaded, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -38,7 +38,7 @@ export default function Bookings() {
       <PageHead title="Bookings">
         <Segments<Tab> label="Kind of booking" value={tab} onChange={go}
           options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }, { value: 'Requests', label: 'Requests', count: asked || undefined }]} />
-        {tab !== 'Requests' && <Button icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
+        {tab !== 'Requests' && <Button edits icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
       </PageHead>
       {tab === 'Requests' ? (
         <div className="max-w-3xl">
@@ -120,6 +120,7 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
       <h2 className="mb-4 text-[21px]">{walkIn ? 'Check a guest in' : 'New reservation'}</h2>
       {save.error && <Notice tone="red">{save.error}</Notice>}
       {saved.length > 0 && !save.error && <Saved guests={saved} onClose={() => setSaved([])} />}
+      <Editable>
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         {!plan.mixed && roomFields}
         <div className="col-span-full">
@@ -142,6 +143,7 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
         <TextArea label="Notes (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
       <Button look="main" type="submit" busy={save.busy} icon={walkIn ? Check : CalendarCheck} className="mt-5 w-full">{walkIn ? (people.length ? `Check in ${people.length + 1} guests` : 'Check in') : people.length ? `Save ${people.length + 1} reservations` : 'Save reservation'}</Button>
+      </Editable>
       {save.question}
     </form>
   );

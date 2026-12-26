@@ -16,7 +16,7 @@ import { Badge, BookingChip, Button, Confirm, Empty, IconButton, Loaded, Notice,
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { allPages, bookingSheet } from '../lib/excel';
-import { useCan } from '../lib/session';
+import { useCan, useOver } from '../lib/session';
 import { useWho } from '../lib/who';
 import { familyOf } from '../lib/whatsapp';
 
@@ -47,6 +47,8 @@ export default function Guests() {
   const types = [...new Set(rooms.map(r => r.type).filter(Boolean))];
   const turn = (p: number) => { setPage(p); window.scrollTo(0, 0); };
   const canEdit = useCan(ROUTES['PUT /api/bookings/:id']);
+  const over = useOver();
+  const opens = canEdit && !over;
   const canTake = useCan(ROUTES['POST /api/bookings/:id/payment']);
   const act = canEdit || canTake;
   const [paying, setPaying] = useState<Booking | null>(null);
@@ -55,7 +57,7 @@ export default function Guests() {
   // One change for many: who is ticked, also on other pages. Another search starts again.
   const canMass = useCan(ROUTES['POST /api/bookings/mass']);
   const [ticked, setTicked] = useState<Map<string, Booking> | null>(null);
-  const mass = canMass ? ticked : null;
+  const mass = canMass && opens ? ticked : null;
   const tick = (list: Booking[], on: boolean) => setTicked(old => {
     if (!old) return old; // closed in the meantime
     const next = new Map(old);
@@ -74,7 +76,7 @@ export default function Guests() {
     <>
       <PageHead title="Guests" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`}>
         {!!state.data?.total && <ExportButton name="guests" sheets={async () => [bookingSheet(await everyPage(), who, kinds)]} />}
-        {canMass && (!!state.data?.total || mass) && <Button icon={mass ? X : ListChecks} aria-pressed={!!mass} onClick={() => setTicked(mass ? null : new Map())}>{mass ? 'Close mass action' : 'Mass action'}</Button>}
+        {canMass && (!!state.data?.total || mass) && <Button edits icon={mass ? X : ListChecks} aria-pressed={!!mass} onClick={() => setTicked(mass ? null : new Map())}>{mass ? 'Close mass action' : 'Mass action'}</Button>}
       </PageHead>
       <SearchBox label="Name, phone or city" className="mb-3" value={filters.q} onChange={q => set({ q })} />
       <Filters count={count} onClear={() => search(f => ({ ...NONE, q: f.q }))} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
@@ -105,7 +107,7 @@ export default function Guests() {
                 <thead><tr><th>{mass ? <span className="flex items-center gap-3"><span className="flex max-md:hidden"><SelectBox label="Select everyone on this page" {...onPage(data, mass)} onChange={on => tick(data, on)} /></span>Guest</span> : 'Guest'}</th><th>Room</th><th>City</th><th className="num">Days</th><th>Stay</th><th>Status</th><th>Payment</th>{act && <th><span className="sr-only">Actions</span></th>}</tr></thead>
                 <tbody>
                   {data.map(b => (
-                    <tr key={b.id} className={`${canEdit ? 'row-press' : ''} ${mass?.has(b.id) ? 'row-ticked' : ''}`} onClick={canEdit ? e => { if (pressed(e)) { if (mass) tick([b], !mass.has(b.id)); else setEditing(b); } } : undefined}>
+                    <tr key={b.id} className={`${opens ? 'row-press' : ''} ${mass?.has(b.id) ? 'row-ticked' : ''}`} onClick={opens ? e => { if (pressed(e)) { if (mass) tick([b], !mass.has(b.id)); else setEditing(b); } } : undefined}>
                       <td className="lead"><div className={mass ? 'flex items-center gap-3' : undefined}>{mass && <SelectBox label={`Select ${b.guestName}`} checked={mass.has(b.id)} onChange={on => tick([b], on)} />}<div><div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">{b.guestName}<Badge name={b.badge} /></div><div className="text-[13px] font-normal whitespace-nowrap text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></div></td>
                       <td data-label="Room" className="whitespace-nowrap">{b.roomNo}</td>
                       <td data-label="City"><div>{b.city || '–'}<div className="text-[13px] whitespace-nowrap text-muted">{b.contact}</div></div></td>
@@ -119,9 +121,9 @@ export default function Guests() {
                       {act && (
                         <td className="actions">
                           {b.status !== 'Cancelled' && <WhatsAppLink guests={familyOf(b, data)} />}
-                          {canTake && amountDue(b) > 0 && <IconButton icon={IndianRupee} label={`Take payment from ${b.guestName}`} onClick={() => setPaying(b)} />}
-                          {canEdit && <IconButton icon={Pencil} label={`Edit ${b.guestName}’s booking`} onClick={() => setEditing(b)} />}
-                          {canEdit && <IconButton icon={Trash2} label={`Delete ${b.guestName}’s booking`} onClick={() => setDeleting(b)} />}
+                          {canTake && amountDue(b) > 0 && <IconButton edits icon={IndianRupee} label={`Take payment from ${b.guestName}`} onClick={() => setPaying(b)} />}
+                          {canEdit && <IconButton edits icon={Pencil} label={`Edit ${b.guestName}’s booking`} onClick={() => setEditing(b)} />}
+                          {canEdit && <IconButton edits icon={Trash2} label={`Delete ${b.guestName}’s booking`} onClick={() => setDeleting(b)} />}
                         </td>
                       )}
                     </tr>
