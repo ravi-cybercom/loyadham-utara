@@ -452,6 +452,40 @@ test('changes many guests at once, for Owners only', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Mass action' })).toHaveCount(0);
 });
 
+test('leaves badges and payments out of Room details, its Excel file and its print', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/room-details', 'Room details');
+  const list = page.getByRole('main').getByRole('table');
+  const heads = async () => {
+    const file = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Excel' }).click();
+    return (await readSheet(await (await file).path()))[0];
+  };
+  const show = page.getByRole('group', { name: 'Show in the list' });
+  await expect(list.getByText('VIP', { exact: true }).and(page.locator('[translate=no]')).first()).toBeVisible();
+  await expect(list.getByText(/^₹500 not paid$/).filter({ visible: true }).first()).toBeVisible();
+  expect(await heads()).toEqual(expect.arrayContaining(['Badge', 'Price', 'Amount paid', 'Still to pay']));
+  await page.screenshot({ path: `screens/${test.info().project.name}/room-details-all.jpg`, type: 'jpeg', scale: 'css' });
+
+  await show.getByRole('button', { name: 'Payment' }).click();
+  await expect(list.getByText(/not paid$/)).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Payment' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Any payment' })).toHaveCount(0);
+  const without = await heads();
+  expect(without).toContain('Badge');
+  for (const head of ['Price', 'Amount paid', 'Still to pay']) expect(without).not.toContain(head);
+
+  await show.getByRole('button', { name: 'Badge' }).click();
+  await expect(list.locator('[translate=no]')).toHaveCount(0);
+  expect(await heads()).not.toContain('Badge');
+  await page.screenshot({ path: `screens/${test.info().project.name}/room-details-less.jpg`, type: 'jpeg', scale: 'css' });
+  // It stays that way on this device
+  await page.reload();
+  await expect(show.getByRole('button', { name: 'Payment' })).toHaveAttribute('aria-pressed', 'false');
+  await show.getByRole('button', { name: 'Payment' }).click();
+  await expect(list.getByText(/not paid$/).first()).toBeAttached();
+});
+
 test('opens the account menu from the top right, by mouse and by keyboard', async ({ page }) => {
   await signInAs(page, 'Test Editor');
   await open(page, '/guests', 'Guests');

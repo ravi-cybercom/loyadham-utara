@@ -102,7 +102,7 @@ export default function Guests() {
           {data.length ? (
             <Scroll label="Bookings">
               <table className="table table-cards">
-                <thead><tr><th>{mass ? <span className="flex items-center gap-3"><SelectBox label="Select everyone on this page" {...onPage(data, mass)} onChange={on => tick(data, on)} />Guest</span> : 'Guest'}</th><th>Room</th><th>City</th><th className="num">Days</th><th>Stay</th><th>Status</th><th>Payment</th>{act && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+                <thead><tr><th>{mass ? <span className="flex items-center gap-3 max-md:hidden"><SelectBox label="Select everyone on this page" {...onPage(data, mass)} onChange={on => tick(data, on)} />Guest</span> : 'Guest'}</th><th>Room</th><th>City</th><th className="num">Days</th><th>Stay</th><th>Status</th><th>Payment</th>{act && <th><span className="sr-only">Actions</span></th>}</tr></thead>
                 <tbody>
                   {data.map(b => (
                     <tr key={b.id} className={`${canEdit ? 'row-press' : ''} ${mass?.has(b.id) ? 'row-ticked' : ''}`} onClick={canEdit ? e => { if (pressed(e)) { if (mass) tick([b], !mass.has(b.id)); else setEditing(b); } } : undefined}>

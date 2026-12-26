@@ -120,6 +120,8 @@ export const GU: Record<string, string> = {
   'Used by {a}': 'વપરાય છે: {1}', 'Not used yet': 'હજી વપરાયું નથી', 'One must stay in the list': 'યાદીમાં એક રહેવું જોઈએ', 'Rename {a}': '{1}નું નામ બદલો', 'New name for {a}': '{1} માટે નવું નામ', 'Save the new name of {a}': '{1}નું નવું નામ સેવ કરો', 'Keep the old name': 'જૂનું નામ રાખો', '{a} is now called {a}': '{1}નું નામ હવે {2} છે',
   'added to the lists in Settings': 'સેટિંગ્સની યાદીમાં ઉમેર્યું', 'renamed in Settings': 'સેટિંગ્સમાં નામ બદલ્યું', 'removed from the lists in Settings': 'સેટિંગ્સની યાદીમાંથી કાઢ્યું',
 
+  'Show in the list': 'યાદીમાં બતાવો', Show: 'બતાવો',
+
   // ── One change for many guests
   'Mass action': 'એકસાથે ફેરફાર', 'Close mass action': 'એકસાથે ફેરફાર બંધ કરો', Action: 'કામ', 'Choose an action': 'કામ પસંદ કરો', 'Choose a badge': 'બેજ પસંદ કરો', None: 'કોઈ નહીં', 'Check-out date': 'ચેક આઉટ તારીખ',
   'Tick the guests to change': 'જે મહેમાનો બદલવા હોય તેમના પર ટિક કરો', '{n} guest(s) selected': '{1} મહેમાન પસંદ કર્યા', '{n} guest(s) will change': '{1} મહેમાન બદલાશે',

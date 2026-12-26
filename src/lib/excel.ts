@@ -65,12 +65,15 @@ export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
   ['Name', 26, s => s.name], ['Job', 20, s => s.role], ['Department', 18, s => s.department], ['Phone', 16, s => s.phone], ['Email', 28, s => s.email],
   ['Shift', 10, s => t(s.shift)], ['Status', 11, s => t(s.status)], ['Joined on', 13, s => day(s.joinDate)],
 ], list);
-export const roomGuestSheet = (rooms: RoomWithGuests[]) => {
+/** `show` leaves out what the page doesn't show */
+export const roomGuestSheet = (rooms: RoomWithGuests[], show: { badge: boolean; payment: boolean }) => {
   const list = rooms.flatMap(r => r.guests.map(g => ({ r, g })));
   return sheet<{ r: RoomWithGuests; g: Booking }>('Guests by room', [
-  ['Building', 22, x => x.r.dormName], ['Room number', 14, x => x.r.number], ['Type', 14, x => x.r.type], ['Guest name', 26, x => x.g.guestName], ...badgeColumn(list, x => x.g.badge), ['Gender', 10, x => t(x.g.gender)], ['City', 16, x => x.g.city],
+  ['Building', 22, x => x.r.dormName], ['Room number', 14, x => x.r.number], ['Type', 14, x => x.r.type], ['Guest name', 26, x => x.g.guestName], ...(show.badge ? badgeColumn(list, x => x.g.badge) : []), ['Gender', 10, x => t(x.g.gender)], ['City', 16, x => x.g.city],
   ['Phone', 16, x => x.g.contact], ['Status', 13, x => t(x.g.status)], ['Arrival', 13, x => day(x.g.checkIn || x.g.estCheckIn)], ['Leaves on', 13, x => day(x.g.estCheckOut)],
-  ['Price', 10, x => x.g.price], ['Amount paid', 13, x => (x.g.receipts.length ? x.g.amountPaid : undefined)], ['Still to pay', 13, x => amountDue(x.g)],
+  ...(show.payment ? [
+    ['Price', 10, x => x.g.price], ['Amount paid', 13, x => (x.g.receipts.length ? x.g.amountPaid : undefined)], ['Still to pay', 13, x => amountDue(x.g)],
+  ] satisfies Column<{ r: RoomWithGuests; g: Booking }>[] : []),
 ], list);
 };
 
