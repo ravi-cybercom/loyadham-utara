@@ -17,7 +17,7 @@ export default function Today() {
 
   return (
     <>
-      <PageHead title="Today"
+      <PageHead title="Today" beside
         note={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}>
         {canBook && <Link to="/bookings" className="btn btn-main"><Plus size={17} aria-hidden />New booking</Link>}
       </PageHead>

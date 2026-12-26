@@ -150,12 +150,12 @@ export const Scroll = ({ label, className = '', children }: { label: string; cla
   <div role="region" aria-label={label} tabIndex={0} className={`relative overflow-auto ${className}`}>{children}</div>
 );
 
-export function PageHead({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
+export function PageHead({ title, note, beside, children }: { title: string; note?: ReactNode; /** puts the note on the title's own line */ beside?: boolean; children?: ReactNode }) {
   return (
     <div className="no-print mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
+      <div className={`min-w-0 ${beside ? 'flex flex-wrap items-baseline gap-x-3' : ''}`}>
         <h1 className="text-[28px] md:text-[34px]">{title}</h1>
-        {note && <p className="mt-1 text-muted">{note}</p>}
+        {note && <p className={`text-muted ${beside ? 'md:text-[17px]' : 'mt-1'}`}>{note}</p>}
       </div>
       {children && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{children}</div>}
     </div>

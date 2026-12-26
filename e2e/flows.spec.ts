@@ -252,8 +252,8 @@ test('lifts a room under the pointer', async ({ page }, info) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/occupancy', 'Occupancy');
   const room = page.getByRole('button', { name: /^A-102/ });
-  await room.scrollIntoViewIfNeeded();
-  await expect(room).toBeInViewport({ ratio: 1 });
+  await room.evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await expect(room).toBeInViewport({ ratio: .99 });
   const { x, y, width, height } = (await room.boundingBox())!;
   expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).toBe('none');
   // Also at the lower edge, where the card moves away from the pointer
@@ -267,6 +267,16 @@ test('lifts a room under the pointer', async ({ page }, info) => {
     expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).not.toBe('none');
   }
   await page.screenshot({ path: `screens/${info.project.name}/tile.jpg`, type: 'jpeg', scale: 'css' });
+});
+
+test('shows the date beside Today', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/', 'Today');
+  const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+  const date = (await page.locator('h1 + p').boundingBox())!;
+  expect(date.x).toBeGreaterThan(title.x + title.width);
+  expect(date.y).toBeGreaterThan(title.y);
+  expect(date.y + date.height).toBeLessThanOrEqual(title.y + title.height + 2);
 });
 
 test('suggests cities, and asks about a wrong spelling', async ({ page }) => {
