@@ -446,7 +446,8 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
   await expect(dialog(page).getByRole('checkbox', { name: /^Harsh Joshi/ })).toBeChecked();
   await expect(dialog(page).getByRole('checkbox', { name: /^Hema Joshi/ })).not.toBeChecked();
   await dialog(page).getByRole('button', { name: /^Check in/ }).click();
-  await expect(page.getByText('Family of 3')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Check in Hari Joshi' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check in Hema Joshi' })).toBeVisible();
   await open(page, '/occupancy', 'Occupancy');
   await page.getByRole('button', { name: /^Pair-W/ }).click();
   await expect(dialog(page)).toContainText('only for women');

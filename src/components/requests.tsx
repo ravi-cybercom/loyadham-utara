@@ -83,7 +83,7 @@ const sameDays = (r: GuestRequest) => r.people.every(p => p.arrive === r.people[
 const Each = ({ people }: { people: GuestRequest['people'] }) => (
   <ul className="my-1 space-y-0.5 text-[14px]">
     {people.map((p, i) => (
-      <li key={i} className="[overflow-wrap:anywhere]"><span translate="no">{p.guestName}</span> <span className="text-muted">({kind(p)}), {showNear(p.arrive)}{p.leave ? ` to ${showNear(p.leave)}` : ', no leaving date'}</span></li>
+      <li key={i} className="[overflow-wrap:anywhere]"><span translate="no">{p.guestName}</span><span className="text-muted">, {kind(p)}, {showNear(p.arrive)}{p.leave ? ` to ${showNear(p.leave)}` : ', no leaving date'}</span></li>
     ))}
   </ul>
 );
