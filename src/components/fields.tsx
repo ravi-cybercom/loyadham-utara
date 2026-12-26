@@ -25,8 +25,12 @@ export function Drop({ anchor, list, children, className = '', ...rest }: DropPr
       const width = document.documentElement.clientWidth;
       if (list) el.style.minWidth = `${a.width}px`;
       el.style.maxWidth = `${width - 16}px`;
+      // On a phone the keyboard covers the lower part of the page
+      const seen = window.visualViewport;
+      const bottom = seen && seen.scale <= 1.01 ? Math.min(window.innerHeight, seen.offsetTop + seen.height) : window.innerHeight;
+      const at = el.scrollTop;
       el.style.maxHeight = '';
-      const below = window.innerHeight - a.bottom - 14;
+      const below = bottom - a.bottom - 14;
       const above = a.top - 14;
       const up = el.offsetHeight > below && above > below;
       const inside = (at: number, size: number, room: number) => `${Math.max(8, Math.min(at, room - size - 8))}px`;
@@ -36,20 +40,26 @@ export function Drop({ anchor, list, children, className = '', ...rest }: DropPr
         el.style.left = inside(a.left, el.offsetWidth, width);
       } else {
         // Too tall for either side: beside the field, or over it, but all of it in view
-        el.style.maxHeight = `${window.innerHeight - 16}px`;
-        el.style.top = inside(a.top, el.offsetHeight, window.innerHeight);
+        el.style.maxHeight = `${bottom - 16}px`;
+        el.style.top = inside(a.top, el.offsetHeight, bottom);
         el.style.left = inside(a.right + 6 + el.offsetWidth < width ? a.right + 6 : a.left, el.offsetWidth, width);
       }
+      // Measuring it at full height took it back to its start
+      el.scrollTop = at;
     };
+    // The page moved under it; its own scrolling changes nothing about its place
+    const moved = (e: Event) => { if (!(e.target instanceof Node && el.contains(e.target))) place(); };
     place();
     const watch = new ResizeObserver(place);
     watch.observe(el);
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', moved, true);
+    window.visualViewport?.addEventListener('resize', place);
     return () => {
       watch.disconnect();
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', moved, true);
+      window.visualViewport?.removeEventListener('resize', place);
     };
   }, [anchor, list]);
   // A press inside must not take the focus from the field, as losing it closes the panel
@@ -80,16 +90,19 @@ export function Select<T extends string>({ id, label, value, options, onChange, 
   const button = useRef<HTMLButtonElement>(null);
   const typed = useRef({ text: '', when: 0 });
 
+  // The mouse marks a choice too, but only the keys may move the list
+  const byKey = useRef(true);
   useEffect(() => {
-    if (open) document.getElementById(`${own}-${at}`)?.scrollIntoView({ block: 'nearest' });
+    if (open && byKey.current) document.getElementById(`${own}-${at}`)?.scrollIntoView({ block: 'nearest' });
   }, [open, at, own]);
 
-  const show = () => { setAt(Math.max(0, chosen)); setOpen(true); };
+  const show = () => { byKey.current = true; setAt(Math.max(0, chosen)); setOpen(true); };
   const pick = (i: number) => {
     setOpen(false);
     if (list[i] && list[i].value !== value) onChange(list[i].value);
   };
   const keys = (e: KeyboardEvent) => {
+    byKey.current = true;
     const go = (i: number) => { e.preventDefault(); if (open) setAt(Math.max(0, Math.min(list.length - 1, i))); else show(); };
     if (e.key === 'ArrowDown') go(at + 1);
     else if (e.key === 'ArrowUp') go(at - 1);
@@ -118,7 +131,7 @@ export function Select<T extends string>({ id, label, value, options, onChange, 
         <Drop anchor={button} list id={listId} role="listbox" aria-label={label ?? 'Choices'}>
           {list.map((o, i) => (
             <div key={o.value} id={`${own}-${i}`} role="option" aria-selected={i === chosen} data-at={i === at || undefined}
-              className="option" onMouseMove={() => { if (i !== at) setAt(i); }} onClick={() => pick(i)}>
+              className="option" onMouseMove={() => { if (i !== at) { byKey.current = false; setAt(i); } }} onClick={() => pick(i)}>
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{o.label}</span>
               {i === chosen && <Check size={17} className="flex-none text-accent" aria-hidden />}
             </div>
@@ -178,6 +191,9 @@ export function SuggestField({ label, hint, wide, value, options, maxLength, onC
   const found = options.filter(o => o !== value && (options.includes(value) || o.toLowerCase().includes(value.trim().toLowerCase())));
   const shown = open && found.length > 0;
   const pick = (v: string) => { onChange(v); setOpen(false); };
+  useEffect(() => {
+    if (shown && at >= 0) document.getElementById(`${input.current?.id}-${at}`)?.scrollIntoView({ block: 'nearest' });
+  }, [shown, at]);
   return (
     <Field {...{ label, hint, wide }}>{id => (
       <div onBlur={leaving(() => setOpen(false))}>
