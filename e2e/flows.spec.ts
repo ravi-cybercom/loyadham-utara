@@ -195,6 +195,12 @@ test('charges for a room, with a discount, from check-in to the report', async (
   await expect(page.getByText(/Owing Guest is checked in/)).toBeVisible();
 
   await open(page, '/occupancy', 'Occupancy');
+  await page.getByRole('button', { name: /^Q-1/ }).click();
+  await dialog(page).getByRole('button', { name: '₹1,500 not paid' }).click();
+  await expect(dialog(page).getByRole('button', { name: 'Mark as paid' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toContainText('Room Q-1');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /^Q-1/ })).toContainText('₹1,500 not paid');
   await open(page, '/', 'Today');
   await page.getByRole('button', { name: 'Take payment from Owing Guest' }).click();
@@ -227,7 +233,10 @@ test('opens a guest from Occupancy, Today and Bookings to change their details',
   await dialog(page).getByRole('button', { name: 'Save changes' }).click();
   // Back in the room, with the new details
   await expect(dialog(page)).toContainText('Room A-101');
-  await expect(dialog(page).getByRole('listitem').filter({ hasText: 'Asha Solanki' })).toContainText('Navsari, 9876501234');
+  const row = dialog(page).getByRole('row').filter({ hasText: 'Asha Solanki' });
+  await expect(row).toContainText('9876501234, Female');
+  await expect(row).toContainText('Navsari');
+  await expect(row.getByRole('link', { name: 'Send Asha Solanki’s receipt on WhatsApp' })).toHaveAttribute('href', /wa\.me/);
   await page.keyboard.press('Escape');
   for (const [path, heading] of [['/', 'Today'], ['/bookings', 'Bookings']] as const) {
     await open(page, path, heading);

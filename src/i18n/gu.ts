@@ -95,6 +95,8 @@ export const GU: Record<string, string> = {
   'Total paid and discounts are for these dates. Still to receive counts every guest who owes, from any date.': 'કુલ મળેલી રકમ અને છૂટ આ તારીખોની છે. હજી આવવાની રકમમાં કોઈ પણ તારીખના બધા બાકીવાળા મહેમાનો ગણાય છે.',
   'No payments in these dates': 'આ તારીખોમાં કોઈ પેમેન્ટ નથી', 'Payments show here once a room has a price. Set it on the Rooms page.': 'કોઈ રૂમનો ભાવ નક્કી કરો પછી પેમેન્ટ અહીં દેખાશે. તે રૂમ પેજ પર નક્કી કરો.',
 
+  Receipt: 'રસીદ',
+
   // ── Bedding in lots
   'Add stock': 'સ્ટોક ઉમેરો', 'Edit stock': 'સ્ટોક સુધારો', Stock: 'સ્ટોક', 'Stock added': 'ઉમેરેલો સ્ટોક', 'What you had at first, and each time more came in': 'શરૂઆતમાં જે હતું તે, અને પછી દરેક વખતે આવેલું', 'No stock added yet': 'હજી સ્ટોક ઉમેર્યો નથી', 'Add what you have now. When more comes, add it as the next lot.': 'હાલ જે છે તે ઉમેરો. વધુ આવે ત્યારે તેને નવા લોટ તરીકે ઉમેરો.',
   'First stock': 'પહેલો સ્ટોક', 'Lot {n}': 'લોટ {1}', '{n} in all': 'કુલ {1}', Note: 'નોંધ', 'Note (optional)': 'નોંધ (જરૂરી નથી)', 'Came in on': 'આવ્યાની તારીખ', 'Only what came in this time. It is added to what you have.': 'ફક્ત આ વખતે આવેલું લખો. તે હાલના સ્ટોકમાં ઉમેરાશે.', 'Everything you have now, also what guests have': 'હાલ જે છે તે બધું, મહેમાનો પાસે છે તે પણ',
