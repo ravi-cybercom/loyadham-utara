@@ -32,8 +32,8 @@ export function useRoomPlan(rooms: RoomWithCounts[], people: Who[], first: strin
     prices: roomNos.map(n => room(n)?.price ?? 0),
     pick: (key: keyof typeof picked, number: string) => setPicked(p => ({ ...p, [key]: number })),
     setApart, setSide: (i: number, s: Side) => setWith(w => ({ ...w, [i]: s })),
-    /** the next guests start from this room */
-    next: (number: string) => { setPicked({ one: number, Male: '', Female: '' }); setApart(null); setWith({}); },
+    /** for the next guests */
+    reset: () => { setPicked({ one: '', Male: '', Female: '' }); setApart(null); setWith({}); },
   };
 }
 export type RoomPlan = ReturnType<typeof useRoomPlan>;

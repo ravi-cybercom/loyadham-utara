@@ -159,8 +159,8 @@ export interface BeddingState {
 }
 
 export interface Person { guestName: string; gender: Gender; ageCategory: AgeCategory }
-/** Someone on a request, with their own days. */
-export interface Asking extends Person { arrive: string; leave: string }
+/** Someone on a request, with their own days and phone. The phone may be empty. */
+export interface Asking extends Person { contact: string; arrive: string; leave: string }
 
 /** What someone asked for on the public page. The first person is the one who wrote. */
 export interface GuestRequest {

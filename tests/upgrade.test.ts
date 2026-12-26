@@ -24,8 +24,8 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
     INSERT INTO users (email, password_hash, name, role, permissions) VALUES
       ('o@example.org', 'x', 'Owner', 'Owner', '{}'), ('e@example.org', 'x', 'Editor', 'Editor', '{"rooms": true, "history": false}');
     INSERT INTO rooms (number, capacity) VALUES ('A-1', 2), ('A-2', 2);
-    INSERT INTO bookings (room_no, guest_name, check_in, est_check_out, status) VALUES ('A-1', 'Asha', '2026-01-10', '2026-01-14', 'Checked In');
-    INSERT INTO staff (name) VALUES ('Helper');
+    INSERT INTO bookings (room_no, guest_name, contact, check_in, est_check_out, status) VALUES ('A-1', 'Asha', '+91 98765-43210', '2026-01-10', '2026-01-14', 'Checked In');
+    INSERT INTO staff (name, phone) VALUES ('Helper', '12 34');
     INSERT INTO maintenance_tickets (room_no, description) VALUES ('A-1', 'Fan');
     INSERT INTO settings (key, value) VALUES ('roomTypes', '["Tent"]'), ('testData', '{"rooms": []}');
     INSERT INTO audit_logs (user_email, action) VALUES ('o@example.org', 'create_room');`);
@@ -45,7 +45,8 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   expect(list).toEqual([expect.objectContaining({ name: 'Test event', place: 'Loyadham', startDate: '2026-01-10', rooms: 2, bookings: 1, staying: 1, people: 1 })]);
   const { id } = list[0];
   expect((await events.settings(id)).roomTypes).toEqual(['Tent']);
-  expect((await bookings.active(id))[0]).toMatchObject({ guestName: 'Asha', paid: true, amountPaid: 400, receipts: [{ date: '2026-01-10', amount: 400, via: 'UPI', by: 'o@example.org' }] });
+  expect((await bookings.active(id))[0]).toMatchObject({ guestName: 'Asha', contact: '9876543210', paid: true, amountPaid: 400, receipts: [{ date: '2026-01-10', amount: 400, via: 'UPI', by: 'o@example.org' }] });
+  expect((await db.getPool().query('SELECT phone FROM staff')).rows).toEqual([{ phone: '12 34' }]); // too short to put right
   const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
   expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);
   for (const table of ['staff', 'maintenance_tickets', 'audit_logs']) {

@@ -46,7 +46,21 @@ const longText = (value: unknown, max: number): string =>
 
 /** Names keep every script (ગુજરાતી too); only digits are dropped. */
 export const cleanName = (value: unknown) => text(value, 200).replace(/\p{Nd}/gu, '').replace(/\s+/g, ' ').trim().slice(0, 100);
-export const cleanContact = (value: unknown) => text(value, 40).replace(/[^\d+\-\s]/g, '').trim().slice(0, 20);
+/** The ten digits of a phone number: +91 98765-43210 and 098765 43210 are both 9876543210. */
+export function phoneDigits(value: unknown): string {
+  const digits = text(value, 40).replace(/[૦-૯]/g, d => String(d.charCodeAt(0) - 0xae6)).replace(/\D/g, '');
+  return digits.replace(digits.length === 12 ? /^91/ : digits.length === 11 ? /^0/ : /^$/, '');
+}
+export const PHONE_FAULT = 'A phone number has 10 digits';
+/** Empty or ten digits. A number stored before that was asked may stay until someone changes it. */
+export function checkPhone(value: unknown, stored?: string): string {
+  if (stored && value === stored) return stored;
+  const digits = phoneDigits(value);
+  if (text(value, 40) && digits.length !== 10) throw bad(PHONE_FAULT);
+  return digits;
+}
+/** What to look for among the guests: a number in the way that it is stored */
+export const guestSearch = (q: unknown) => (/^[\d\s+-]{5,}$/.test(text(q, 100)) ? phoneDigits(q) : text(q, 100));
 
 function count(value: unknown, label: string, max = 99): number {
   if (value === undefined || value === null || value === '') return 0;
@@ -121,24 +135,24 @@ export function newBooking(body: Body, now = today()): BookingFields {
 }
 
 /**
- * Everyone on one form: they share the city and phone, and the room and days unless
+ * Everyone on one form: they share the city, and the phone, room and days unless
  * someone has their own. The bedding and notes stay with the first.
  */
 export function familyBookings(body: Body, now = today()): BookingFields[] {
   const people = body.people ?? [];
   if (!Array.isArray(people) || people.length >= MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
   return [newBooking(body, now), ...people.map((p: Body) => newBooking({
-    ...body, guestName: p?.guestName, gender: p?.gender, ageCategory: p?.ageCategory, ...NO_BEDDING, notes: '',
+    ...body, guestName: p?.guestName, contact: p?.contact ?? body.contact, gender: p?.gender, ageCategory: p?.ageCategory, ...NO_BEDDING, notes: '',
     roomNo: p?.roomNo || body.roomNo, estCheckIn: p?.estCheckIn || body.estCheckIn, estCheckOut: p?.estCheckOut ?? body.estCheckOut,
   }, now))];
 }
 
 /** An edit: what the form sent, on top of what is stored. */
 export function editBooking(existing: Booking, body: Body, now = today()): BookingFields {
-  return checkBooking({ ...existing, ...body, bookingType: body.bookingType ?? existing.bookingType }, now);
+  return checkBooking({ ...existing, ...body, bookingType: body.bookingType ?? existing.bookingType }, now, existing.contact);
 }
 
-function checkBooking(b: Body, now: string): BookingFields {
+function checkBooking(b: Body, now: string, contact?: string): BookingFields {
   const guestName = cleanName(b.guestName);
   const roomNo = text(b.roomNo, 20);
   if (!guestName) throw bad('Please enter the guest’s name');
@@ -148,7 +162,7 @@ function checkBooking(b: Body, now: string): BookingFields {
     guestName,
     gender: oneOf(b.gender, GENDERS, 'Gender', 'Male'),
     ageCategory: oneOf(b.ageCategory, AGES, 'Age group', 'Adult'),
-    contact: cleanContact(b.contact),
+    contact: checkPhone(b.contact, contact),
     city: text(b.city, 50),
     checkIn: date(b.checkIn, 'The check-in date'),
     checkOut: date(b.checkOut, 'The check-out date'),
@@ -442,7 +456,7 @@ export function checkStaff(body: Body, existing?: StaffMember): Omit<StaffMember
     role: text(b.role, 100),
     department: text(b.department, 50) || 'Front Office',
     email,
-    phone: cleanContact(b.phone),
+    phone: checkPhone(b.phone, existing?.phone),
     shift: oneOf(b.shift, ['Morning', 'Evening', 'Night'] as const, 'Shift', 'Morning'),
     status: oneOf(b.status, ['Active', 'On Leave', 'Off Duty'] as const, 'Status', 'Active'),
     joinDate: date(b.joinDate, 'The joining date'),
@@ -551,19 +565,20 @@ export type RequestFields = Pick<GuestRequest, 'people' | 'contact' | 'city' | '
 export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, now = today()): RequestFields {
   const sent = Array.isArray(body.people) ? body.people : [];
   if (sent.length > MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
-  const people = sent.map((p: Body): Asking => {
+  if (sent.length && !text(body.contact, 40)) throw bad('Please enter your phone number');
+  const contact = checkPhone(body.contact);
+  const people = sent.map((p: Body, i): Asking => {
     const guestName = cleanName(p?.guestName);
     if (!guestName) throw bad('Please enter everyone’s name');
     // Rooms go by it, so nobody gets one by default
     if (!p.gender) throw bad('Please choose a gender for everyone');
     return {
       guestName, gender: oneOf(p.gender, GENDERS, 'Gender', 'Male'), ageCategory: oneOf(p.ageCategory, AGES, 'Age group', 'Adult'),
+      contact: i && p.contact !== undefined ? checkPhone(p.contact) : contact,
       arrive: date(p.arrive || body.arrive, 'The arrival date'), leave: date(p.leave ?? body.leave, 'The departure date'),
     };
   });
   if (!people.length) throw bad('Please enter your name');
-  const contact = cleanContact(body.contact);
-  if (contact.replace(/\D/g, '').length < 10) throw bad('Please enter a phone number with at least 10 digits');
   for (const p of people) {
     const fault = !p.arrive ? 'Please choose the day you arrive'
       : p.arrive < now || p.arrive > event.endDate ? 'Please choose an arrival day before the event ends'
@@ -579,10 +594,10 @@ export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, now 
 export const requestBooking = (r: RequestFields, body: Body): Body => {
   const rooms = Array.isArray(body.roomNos) ? body.roomNos : [];
   const [first, ...people] = r.people.map((p, i) => ({
-    guestName: p.guestName, gender: p.gender, ageCategory: p.ageCategory, estCheckIn: p.arrive, estCheckOut: p.leave, roomNo: rooms[i] ?? body.roomNo,
+    guestName: p.guestName, contact: p.contact, gender: p.gender, ageCategory: p.ageCategory, estCheckIn: p.arrive, estCheckOut: p.leave, roomNo: rooms[i] ?? body.roomNo,
   }));
   return {
-    ...first, people, contact: r.contact, city: r.city, notes: r.notes, bookingType: 'Reservation',
+    ...first, people, city: r.city, notes: r.notes, bookingType: 'Reservation',
     force: body.force, paid: body.paid, amountPaid: body.amountPaid, paidVia: body.paidVia,
   };
 };

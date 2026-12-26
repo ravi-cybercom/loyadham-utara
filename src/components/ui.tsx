@@ -1,8 +1,10 @@
 import {
   useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent,
-  type InputHTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode, type TextareaHTMLAttributes,
+  type InputHTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode, type Ref, type TextareaHTMLAttributes,
 } from 'react';
 import { AlertTriangle, LoaderCircle, Minus, Plus, X } from 'lucide-react';
+import { t } from '../i18n';
+import { PHONE_FAULT, phoneDigits } from '../../shared/rules';
 import type { BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
 
 type Icon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
@@ -46,9 +48,18 @@ export function Field({ label, hint, wide, children }: { label: string; hint?: R
 
 type Own = { label: string; hint?: ReactNode; wide?: boolean };
 
-export const TextField = ({ label, hint, wide, ...rest }: Own & InputHTMLAttributes<HTMLInputElement>) => (
+export const TextField = ({ label, hint, wide, ...rest }: Own & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) => (
   <Field {...{ label, hint, wide }}>{id => <input id={id} className="input" autoComplete="off" {...rest} />}</Field>
 );
+
+/** Ten digits and nothing else. +91, a leading 0 and spaces fall away, also from a number they paste. */
+export function PhoneField({ label = 'Phone', value, onChange, ...rest }: Omit<Own, 'label'> & { label?: string; value: string; onChange: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>) {
+  const input = useRef<HTMLInputElement>(null);
+  const [first] = useState(value); // an older number may stay as it is
+  const fault = value && value !== first && value.length !== 10 ? PHONE_FAULT : '';
+  useEffect(() => { input.current?.setCustomValidity(t(fault)); }, [fault]);
+  return <TextField ref={input} label={label} type="tel" inputMode="numeric" value={value} onChange={e => onChange(phoneDigits(e.target.value).slice(0, 10))} {...rest} />;
+}
 
 export const TextArea = ({ label, hint, wide, ...rest }: Own & TextareaHTMLAttributes<HTMLTextAreaElement>) => (
   <Field {...{ label, hint, wide }}>{id => <textarea id={id} className="input" rows={3} {...rest} />}</Field>

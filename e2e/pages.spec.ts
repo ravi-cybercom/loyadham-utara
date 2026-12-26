@@ -97,11 +97,12 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await page.getByRole('button', { name: 'Add a family member' }).click();
   await page.getByLabel('Name of guest 2').fill('Bharat Patel');
   await choose(page.getByRole('group', { name: 'Family member 2' }), 'Gender', 'Male');
-  await page.getByLabel('Phone').fill('98765 43210');
+  await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   await page.getByLabel('City', { exact: true }).fill('Surat');
   await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
   await page.getByRole('button', { name: 'Today' }).click();
   await page.getByRole('checkbox', { name: /^Same dates/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^Same phone/ }).uncheck();
   await check(page, 'public-page-filled', info.project.name);
   await page.getByLabel(/^Anything we should know/).fill('Ground floor if you can');
   await page.getByRole('button', { name: 'Send request' }).click();

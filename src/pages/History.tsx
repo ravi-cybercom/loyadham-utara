@@ -9,7 +9,7 @@ import { ExportButton } from '../components/excel';
 import { DateField, Filter, Filters, PickField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, type Pay, payBody, PayChip, PayDialog, PaymentFields, payLine, payNote } from '../components/payments';
 import { toast } from '../components/toast';
-import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, TextArea, TextField } from '../components/ui';
+import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, PhoneField, Scroll, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { allPages, bookingSheet } from '../lib/excel';
@@ -135,7 +135,7 @@ function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => voi
         <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => set({ gender: v })} />
         <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
         <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
-        <TextField label="Phone" type="tel" maxLength={20} value={form.contact} onChange={e => set({ contact: e.target.value })} />
+        <PhoneField value={form.contact} onChange={contact => set({ contact })} />
         <SelectField label="Status" wide options={BOOKING_STATUSES} value={form.status} onChange={v => set({ status: v })} />
         {/* Each status has its own pair of dates */}
         {form.status === 'Checked In' && <>{day('Checked in', 'checkIn')}{day('Leaves on', 'estCheckOut', form.checkIn)}</>}

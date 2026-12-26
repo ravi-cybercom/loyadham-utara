@@ -77,13 +77,14 @@ function LinkCard({ open, token }: { open: boolean; token: string }) {
 
 const kind = (p: GuestRequest['people'][number]) => (p.ageCategory === 'Child' ? `child (${p.gender.toLowerCase()})` : p.gender.toLowerCase());
 
-const sameDays = (r: GuestRequest) => r.people.every(p => p.arrive === r.people[0].arrive && p.leave === r.people[0].leave);
+/** Nobody has days or a phone of their own */
+const allSame = (r: GuestRequest) => r.people.every(p => p.arrive === r.people[0].arrive && p.leave === r.people[0].leave && p.contact === r.contact);
 
-/** Everyone with their own days */
-const Each = ({ people }: { people: GuestRequest['people'] }) => (
+/** Everyone with their own days, and their phone where it isn't the same for all */
+const Each = ({ of: { people, contact } }: { of: GuestRequest }) => (
   <ul className="my-1 space-y-0.5 text-[14px]">
     {people.map((p, i) => (
-      <li key={i} className="[overflow-wrap:anywhere]"><span translate="no">{p.guestName}</span><span className="text-muted">, {kind(p)}, {showNear(p.arrive)}{p.leave ? ` to ${showNear(p.leave)}` : ', no leaving date'}</span></li>
+      <li key={i} className="[overflow-wrap:anywhere]"><span translate="no">{p.guestName}</span><span className="text-muted">, {kind(p)}, {showNear(p.arrive)}{p.leave ? ` to ${showNear(p.leave)}` : ', no leaving date'}{people.some(x => x.contact !== contact) && p.contact && `, ${p.contact}`}</span></li>
     ))}
   </ul>
 );
@@ -98,10 +99,10 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
         {r.status === 'Approved' ? <Chip tone="green">Room {r.roomNo}</Chip> : r.status === 'Refused' ? <Chip tone="grey">Refused</Chip> : <Chip tone="blue">New</Chip>}
         <span className="text-[14px] text-muted">{r.people.length === 1 ? kind(first) : `${r.people.length} guests`}{r.city && `, ${r.city}`}</span>
       </div>
-      {others.length > 0 && sameDays(r) && <p className="text-[14px] [overflow-wrap:anywhere]">With {others.map(p => `${p.guestName}, ${kind(p)}`).join('; ')}</p>}
-      {sameDays(r)
+      {others.length > 0 && allSame(r) && <p className="text-[14px] [overflow-wrap:anywhere]">With {others.map(p => `${p.guestName}, ${kind(p)}`).join('; ')}</p>}
+      {allSame(r)
         ? <p className="text-[14px] text-muted">Arrives {showNear(r.arrive)}{r.leave && `, leaves ${showNear(r.leave)}`}{r.roomType && `, would like ${r.roomType}`}</p>
-        : <Each people={r.people} />}
+        : <Each of={r} />}
       {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{r.notes}</p>}
       <p className="text-[13px] text-muted">Sent {showDate(r.createdAt.slice(0, 10))}{r.handledBy && `, answered by ${r.handledBy}`}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -134,7 +135,7 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={save.busy}>{n === 1 ? 'Reserve the bed' : `Reserve ${n} beds`}</Button></>}>
       {save.error && <Notice tone="red">{save.error}</Notice>}
       <div className="grid gap-4">
-        {n > 1 || !r.notes ? <Each people={r.people} /> : null}
+        {n > 1 || !r.notes ? <Each of={r} /> : null}
         {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]" translate="no">{r.notes}</p>}
         <RoomPlanFields plan={plan} onPick={() => setPay(NOT_PAID)} />
         {price > 0 && <PaymentFields price={price} people={n} note={payNote({ guestName: r.people[0].guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}

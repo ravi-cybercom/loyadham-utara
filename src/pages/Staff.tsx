@@ -6,7 +6,7 @@ import type { StaffMember } from '../../shared/types';
 import { DateField, Filter, SearchBox, SelectField } from '../components/fields';
 import { ExportButton } from '../components/excel';
 import { toast } from '../components/toast';
-import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, TextField, useAction } from '../components/ui';
+import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, PhoneField, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { staffSheet } from '../lib/excel';
@@ -88,7 +88,7 @@ function StaffDialog({ member, onClose }: { member?: StaffMember; onClose: () =>
         <TextField label="Name" wide required maxLength={100} value={form.name} onChange={e => set({ name: e.target.value })} />
         <TextField label="Job" maxLength={100} value={form.role} onChange={e => set({ role: e.target.value })} />
         <SelectField label="Department" options={departments} value={form.department} onChange={v => set({ department: v })} />
-        <TextField label="Phone" type="tel" maxLength={20} value={form.phone} onChange={e => set({ phone: e.target.value })} />
+        <PhoneField value={form.phone} onChange={phone => set({ phone })} />
         <TextField label="Email" type="email" value={form.email} onChange={e => set({ email: e.target.value })} />
         <SelectField label="Shift" options={['Morning', 'Evening', 'Night']} value={form.shift} onChange={v => set({ shift: v })} />
         <SelectField label="Status" options={['Active', { value: 'On Leave', label: 'On leave' }, { value: 'Off Duty', label: 'Off duty' }]} value={form.status} onChange={v => set({ status: v })} />
