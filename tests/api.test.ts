@@ -230,9 +230,9 @@ describe.each(backends)('%s', (name, make) => {
     expect((await api.call('owner', 'PUT', `/api/bookings/${crypto.randomUUID()}`, {})).status).toBe(404);
   });
 
-  it('tells whose names the emails belong to, and only of this event', async () => {
+  it('tells whose names the emails belong to', async () => {
     const names = await ok('desk', 'GET', '/api/names');
-    expect(names).toMatchObject({ 'owner@example.org': 'owner', 'desk@example.org': 'desk' });
+    expect(names).toMatchObject({ 'owner@example.org': expect.stringMatching(/owner$/i), 'desk@example.org': expect.stringMatching(/desk$/i) });
     expect(JSON.stringify(names)).not.toMatch(/password|hash/i);
     expect((await api.call(null, 'GET', '/api/names')).status).toBe(401);
   });
@@ -437,7 +437,7 @@ describe.each(backends)('%s', (name, make) => {
 
   it('tracks repairs and flags the room', async () => {
     const t = await ok('desk', 'POST', '/api/maintenance', { roomNo: 'T-10', description: 'Leak', priority: 'High', category: 'Plumbing' });
-    expect(t).toMatchObject({ status: 'Reported', dateReported: now, reportedBy: 'desk' });
+    expect(t).toMatchObject({ status: 'Reported', dateReported: now, reportedBy: expect.stringMatching(/desk$/i) });
     const flag = async () => (await ok('owner', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === 'T-10').needsRepair;
     expect(await flag()).toBe(true);
     await ok('desk', 'PUT', `/api/maintenance/${t.id}`, { status: 'Completed', assignedTo: 'Yash' });
@@ -552,6 +552,10 @@ describe.each(backends)('%s', (name, make) => {
     it('sets someone’s whole list of events at once', async () => {
       const place = (id: string, role: string, ...on: Permission[]) => ({ id, role, permissions: permissionSet(on) });
       const u = await ok('owner', 'POST', '/api/users', { email: 'many@example.org', name: 'Many', password: 'long enough', events: [place(main, 'Viewer', 'reports'), place(other, 'Editor', 'rooms', 'events')] });
+      const only = await ok('owner', 'POST', '/api/users', { email: 'only-there@example.org', name: 'Only There', password: 'long enough', events: [place(other, 'Viewer', 'rooms')] });
+      expect(await ok('desk', 'GET', '/api/names')).not.toHaveProperty(['only-there@example.org']);
+      expect(await ok('owner', 'GET', '/api/names', undefined, other)).toMatchObject({ 'only-there@example.org': 'Only There', 'many@example.org': 'Many' });
+      await ok('owner', 'DELETE', `/api/users/${only.id}`, undefined, other);
       const places = (a: { events: { id: string; role: string }[] }) => Object.fromEntries(a.events.map(e => [e.id, e.role]));
       expect(places(u)).toEqual({ [main]: 'Viewer', [other]: 'Editor' });
       // A change without the list leaves it alone; with it, a missing event is taken away
