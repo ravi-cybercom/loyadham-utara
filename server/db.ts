@@ -338,6 +338,9 @@ const KINDS = `
   INSERT INTO settings (event_id, key, value) SELECT id, 'beddingKinds', '["Mattress", "Pillow", "Blanket"]' FROM events ON CONFLICT (event_id, key) DO NOTHING;
 `;
 
+/** Every Editor had the Staff page before it could be chosen for each person. Rights from that time don't name it. */
+const STAFF_PAGE = `UPDATE event_users SET permissions = permissions || '{"staff": true}' WHERE role = 'Editor' AND NOT permissions ? 'staff'`;
+
 let ready: Promise<void> | undefined;
 
 /** Creates missing tables, once per server start. */
@@ -348,6 +351,7 @@ export function prepareDatabase(): Promise<void> {
     await addEvents(client);
     await client.query(LOTS);
     await client.query(KINDS);
+    await client.query(STAFF_PAGE);
     await client.query(LOCK);
   }).catch(e => {
     ready = undefined;

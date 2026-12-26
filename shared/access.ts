@@ -8,6 +8,7 @@ export const PERMISSIONS: { key: Permission; label: string }[] = [
   { key: 'history', label: 'Guests' },
   { key: 'reports', label: 'Reports' },
   { key: 'details', label: 'Room details' },
+  { key: 'staff', label: 'Staff' },
   { key: 'events', label: 'Events' },
 ];
 
@@ -96,10 +97,10 @@ export const ROUTES = {
   'GET /api/settings/uses': { roles: EDITORS },
   'PUT /api/settings': { roles: EDITORS },
 
-  'GET /api/staff': { roles: EDITORS },
-  'POST /api/staff': { roles: EDITORS },
-  'PUT /api/staff/:id': { roles: EDITORS },
-  'DELETE /api/staff/:id': { roles: EDITORS },
+  'GET /api/staff': { any: ['staff'] },
+  'POST /api/staff': { any: ['staff'], roles: EDITORS },
+  'PUT /api/staff/:id': { any: ['staff'], roles: EDITORS },
+  'DELETE /api/staff/:id': { any: ['staff'], roles: EDITORS },
 
   // Everyone who can sign in. The next three change their place in the open event.
   'GET /api/users': { roles: OWNER, global: true },

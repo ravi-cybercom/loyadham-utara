@@ -149,6 +149,22 @@ describe.each(backends)('%s', (name, make) => {
     expect((await api.call('editor', 'POST', '/api/users', {})).status).toBe(403);
   });
 
+  it('opens the Staff page for those who were given it', async () => {
+    const id = await idOf('viewer');
+    const rights = (...on: Permission[]) => ok('owner', 'PUT', `/api/users/${id}`, { role: 'Viewer', permissions: permissionSet(on) });
+    await rights('occupancy', 'reports', 'staff');
+    expect((await api.call('viewer', 'GET', '/api/staff')).status).toBe(200);
+    // A Viewer looks, an Editor changes
+    expect((await api.call('viewer', 'POST', '/api/staff', { name: 'Nobody' })).status).toBe(403);
+    await rights('occupancy', 'reports');
+    expect((await api.call('viewer', 'GET', '/api/staff')).status).toBe(403);
+    const editor = await idOf('editor');
+    await ok('owner', 'PUT', `/api/users/${editor}`, { role: 'Editor', permissions: permissionSet(['rooms']) });
+    expect((await api.call('editor', 'GET', '/api/staff')).status).toBe(403);
+    await ok('owner', 'PUT', `/api/users/${editor}`, { role: 'Editor', permissions: permissionSet('all') });
+    expect((await api.call('editor', 'GET', '/api/staff')).status).toBe(200);
+  });
+
   it('adds rooms and refuses a number twice', async () => {
     await ok('editor', 'POST', '/api/rooms', { number: 'T-1', dormName: 'Test Bhavan', type: 'General', capacity: 2 });
     await ok('editor', 'POST', '/api/rooms', { number: 'T-10', dormName: 'Test Bhavan', type: 'Family', capacity: 4 });
