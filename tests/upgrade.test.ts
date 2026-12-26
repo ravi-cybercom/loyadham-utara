@@ -62,7 +62,7 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   expect(lots).toEqual([expect.objectContaining({ date: '2026-01-10', items: { Mattress: 100, Blanket: 7 } })]);
   expect(await settings.settings(id)).not.toHaveProperty('bedding');
   const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
-  expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);
+  expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false, staff: true } })]);
   for (const table of ['staff', 'maintenance_tickets', 'audit_logs']) {
     expect((await db.getPool().query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE event_id = $1`, [id])).rows[0].n, table).toBe(1);
   }

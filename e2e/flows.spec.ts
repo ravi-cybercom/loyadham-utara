@@ -1161,6 +1161,9 @@ test('gives someone a role in one event only', async ({ page }) => {
   await choose(rights, 'Role', 'Editor');
   await rights.getByRole('button', { name: 'Rooms', exact: true }).click();
   await rights.getByRole('button', { name: 'Events', exact: true }).click();
+  // In the other event they can look at the staff
+  await dialog(page).getByRole('group', { name: 'Rights in Test event' }).getByRole('button', { name: 'Staff', exact: true }).click();
+  await page.screenshot({ path: `screens/${test.info().project.name}/user-pages.jpg`, type: 'jpeg', scale: 'css' });
   await dialog(page).getByRole('button', { name: 'Save user' }).click();
   await expect(page.getByText('Test Viewer is updated')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit Test Viewer' })).toBeVisible();
@@ -1183,6 +1186,11 @@ test('gives someone a role in one event only', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
   await page.goto('./#/rooms');
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await open(page, '/staff', 'Staff');
+  await expect(page.getByText('Ketan Bhatt')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('button', { name: /^(Add person|Edit|Remove)/ })).toHaveCount(0);
+  await changeEvent(page, 'Youth shibir');
+  await expect(page.getByRole('link', { name: 'Staff' })).toHaveCount(0);
 });
 
 test('adds a user to several events at once', async ({ page }) => {

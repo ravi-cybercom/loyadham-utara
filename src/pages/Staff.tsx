@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Contact, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
+import { ROUTES } from '../../shared/access';
 import { today } from '../../shared/dates';
 import { DEPARTMENTS } from '../../shared/rules';
 import type { StaffMember } from '../../shared/types';
@@ -10,11 +11,13 @@ import { Button, Chip, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageH
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { staffSheet } from '../lib/excel';
+import { useCan } from '../lib/session';
 
 const TONE = { Active: 'green', 'On Leave': 'amber', 'Off Duty': 'grey' } as const;
 
 export default function Staff() {
   const state = useApi<StaffMember[]>('/api/staff');
+  const canEdit = useCan(ROUTES['POST /api/staff']);
   const [q, setQ] = useState('');
   const [department, setDepartment] = useState('');
   const [editing, setEditing] = useState<StaffMember | 'new' | null>(null);
@@ -24,7 +27,7 @@ export default function Staff() {
     <>
       <PageHead title="Staff" note="Who to call. Sign-ins for this site are on the Users page.">
         {!!state.data?.length && <ExportButton name="staff" sheets={() => [staffSheet(state.data!)]} />}
-        <Button edits look="main" icon={Plus} onClick={() => setEditing('new')}>Add person</Button>
+        {canEdit && <Button edits look="main" icon={Plus} onClick={() => setEditing('new')}>Add person</Button>}
       </PageHead>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">
         <SearchBox label="Name or job" className="sm:w-64" value={q} onChange={setQ} />
@@ -47,10 +50,10 @@ export default function Staff() {
                     {s.phone && <a className="btn btn-quiet btn-small" href={`tel:${s.phone.replace(/[^\d+]/g, '')}`}><Phone size={15} aria-hidden />{s.phone}</a>}
                     {s.email && <a className="btn btn-quiet btn-small" href={`mailto:${s.email}`}><Mail size={15} aria-hidden />Email</a>}
                   </div>
-                  <div className="-mr-2 flex">
+                  {canEdit && <div className="-mr-2 flex">
                     <IconButton edits icon={Pencil} label={`Edit ${s.name}`} onClick={() => setEditing(s)} />
                     <IconButton edits icon={Trash2} label={`Remove ${s.name}`} onClick={() => setDeleting(s)} />
-                  </div>
+                  </div>}
                 </div>
               </li>
             ))}

@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v11';
+const KEY = 'utara-test-data-v12';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
