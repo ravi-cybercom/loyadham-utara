@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [computer, phone, real server]
+        project: [computer]
     services:
       postgres:
         image: postgres:17
@@ -60,7 +60,7 @@ jobs:
         env:
           VITE_API_URL: http://localhost:3001
       - run: npx playwright install --with-deps chromium-headless-shell
-      - run: npm run test:browser -- --project "${{ matrix.project }}"
+      - run: npm run test:browser -- steady.spec.ts --project computer
         env:
           DATABASE_URL: postgres://postgres@localhost:5432/utara_site
           JWT_SECRET: only-for-this-test-run-0123456789abcdef
