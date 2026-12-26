@@ -157,7 +157,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await go('/reports');
   await check('reports-part');
   await go('/history');
-  await page.getByRole('button', { name: 'આશા પટેલનું બુકિંગ સુધારો' }).click();
+  await page.getByRole('button', { name: 'આશા પટેલ નું બુકિંગ સુધારો' }).click();
   await shot('edit-part');
   await go('/bookings?tab=requests');
   await page.getByText('મહેમાનો ઓનલાઇન રૂમ માગી શકે').click();
