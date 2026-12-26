@@ -95,6 +95,14 @@
 
 @layer components {
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+  /* A card to press: it rises under the pointer */
+  .card-press { position: relative; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+  @media (hover: hover) {
+    .card-press:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 10px 24px -8px rgb(0 0 0 / .28); }
+    /* Keeps the pointer on the card when its lower edge moves away, so it doesn't flicker */
+    .card-press:hover::after { content: ''; position: absolute; inset: 100% 0 -6px; }
+  }
+  .card-press:active { transform: scale(.98); }
 
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;

@@ -238,6 +238,26 @@ test('opens a guest from Occupancy, Today and Bookings to change their details',
   }
 });
 
+test('lifts a room under the pointer', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'a phone has no pointer');
+  await signInAs(page, 'Test Owner');
+  await open(page, '/occupancy', 'Occupancy');
+  const room = page.getByRole('button', { name: /^A-102/ });
+  const { x, y, width, height } = (await room.boundingBox())!;
+  expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).toBe('none');
+  // Also at the lower edge, where the card moves away from the pointer
+  for (const at of [height / 2, height - 1]) {
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await room.boundingBox())!.y).toBe(y);
+    await page.mouse.move(x + width / 2, y + at);
+    await expect.poll(async () => (await room.boundingBox())!.y).toBe(y - 4);
+    await page.waitForTimeout(400);
+    expect((await room.boundingBox())!.y).toBe(y - 4);
+    expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).not.toBe('none');
+  }
+  await page.screenshot({ path: `screens/${info.project.name}/tile.jpg`, type: 'jpeg', scale: 'css' });
+});
+
 test('suggests cities, and asks about a wrong spelling', async ({ page }) => {
   await signInAs(page, 'Test Front Desk');
   await open(page, '/bookings', 'Bookings');
