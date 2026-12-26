@@ -63,6 +63,7 @@ route('GET /api/reports', ({ event, query }) => bookings.report(event, query));
 route('GET /api/guests', ({ event, query }) => bookings.guests(event, query));
 
 route('GET /api/bookings/active', ({ event }) => bookings.active(event));
+route('GET /api/bookings/choices', ({ event }) => bookings.choices(event));
 route('GET /api/bookings', ({ event, query }) => bookings.search(event, query));
 route('POST /api/bookings', ({ user, event, body }) => bookings.create(user, event, body), 201);
 route('POST /api/bookings/import', ({ user, event, body }) => bookings.importGuests(user, event, body));

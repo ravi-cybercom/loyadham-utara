@@ -4,7 +4,7 @@ import { addDays, daysBetween, isDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import type {
   Bedding, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestPage, Role,
-  Asking, GuestRequest, ImportResult, Room, RoomWithCounts, RoomWithGuests, Settings, StaffMember, Ticket,
+  Asking, Coming, GuestRequest, HistoryChoices, ImportResult, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Ticket,
 } from './types.js';
 
 export class HttpError extends Error {
@@ -171,40 +171,64 @@ export const extras = (body: Body) => ({
 });
 
 // ── Payments ──────────────────────────────────────────────────────────────────
-export const unpaid = (price: number): Payment => ({ price, paid: false, amountPaid: 0, paidAt: '', paidBy: '', paidVia: '' });
+export const unpaid = (price: number): Payment => ({ price, paid: false, amountPaid: 0, receipts: [], paidAt: '', paidBy: '', paidVia: '' });
 
-const received = (price: number, amount: unknown, via: unknown, by: string): Payment => ({
-  price, paid: true, amountPaid: rupeesIn(amount ?? price, 'The amount received'), paidAt: today(), paidBy: by,
-  paidVia: oneOf(via, ['Cash', 'UPI', ''], 'Paid by', ''),
-});
+const viaOf = (via: unknown) => oneOf(via, ['Cash', 'UPI', ''] as const, 'Paid by', '');
+/** What is less than the price is a discount, unless they say that the guest pays the rest later. */
+const isLater = (body: Body) => oneOf(body.rest, ['later', 'discount', ''] as const, 'The rest', '') === 'later';
+
+/** The payment as its receipts say. */
+const settle = (price: number, receipts: Receipt[], later: boolean): Payment => {
+  const last = receipts.at(-1);
+  if (!last) return unpaid(price);
+  const amountPaid = receipts.reduce((n, r) => n + r.amount, 0);
+  return { price, receipts, amountPaid, paid: !later || amountPaid >= price, paidAt: last.date, paidBy: last.by, paidVia: last.via };
+};
+const receive = (had: Payment, amount: number, via: Receipt['via'], by: string, later: boolean): Payment =>
+  settle(had.price, amount || !later ? [...had.receipts, { date: today(), amount, via, by }] : had.receipts, later);
+
+/** In another room they owe its price instead, less what they paid already. One who has settled keeps theirs. */
+export const inRoomFor = (had: Payment, price: number): Payment => (had.paid ? had : settle(price, had.receipts, true));
 
 /** The payment on an edited booking. The price always comes from the room, never from the form. */
 export function checkPayment(before: Payment, body: Body, by: string): Payment {
   if (body.paid === undefined || (before.price === 0 && !before.paid)) return before;
   if (body.paid !== true) return unpaid(before.price);
-  const now = received(before.price, body.amountPaid, body.paidVia ?? before.paidVia, by);
-  if (before.paid && before.amountPaid === now.amountPaid) return { ...before, paidVia: now.paidVia };
-  return now;
+  const total = rupeesIn(body.amountPaid ?? before.price, 'The amount received');
+  const via = viaOf(body.paidVia ?? before.paidVia);
+  const later = isLater(body);
+  const more = total - before.amountPaid;
+  // The rest of a part payment came in; anything else puts a mistake right
+  if (!before.receipts.length || (!before.paid && more > 0)) return receive(before, more, via, by, later);
+  const receipts = before.receipts.map(r => ({ ...r }));
+  receipts[receipts.length - 1].via = via;
+  receipts[receipts.length - 1].amount += more;
+  while (receipts.length > 1 && receipts[receipts.length - 1].amount <= 0) receipts[receipts.length - 2].amount += receipts.pop()!.amount;
+  return settle(before.price, total || !later ? receipts : [], later);
 }
 
 /** One payment for several people, shared out by what each one owes, so every report still adds up. */
-export function splitPayment(prices: number[], body: Body, by: string): Payment[] {
-  const total = prices.reduce((a, b) => a + b, 0);
-  if (body.paid !== true || !total) return prices.map(unpaid);
+export function splitPayment(all: Payment[], body: Body, by: string): Payment[] {
+  const dues = all.map(p => (p.paid ? 0 : Math.max(0, p.price - p.amountPaid)));
+  const total = dues.reduce((a, b) => a + b, 0);
+  if (body.paid !== true || !total) return all;
   const amount = rupeesIn(body.amountPaid ?? total, 'The amount received');
-  const shares = prices.map(p => Math.floor((amount * p) / total));
+  const [via, later] = [viaOf(body.paidVia), isLater(body)];
+  const shares = dues.map(due => Math.floor((amount * due) / total));
   let rest = amount - shares.reduce((a, b) => a + b, 0);
-  return prices.map((price, i) => {
-    if (!price) return unpaid(price);
+  return all.map((p, i) => {
+    if (!dues[i]) return p;
     const extra = rest > 0 ? 1 : 0;
     rest -= extra;
-    return received(price, shares[i] + extra, body.paidVia, by);
+    return receive(p, shares[i] + extra, via, by, later);
   });
 }
 
+export const paymentOf = ({ price, paid, amountPaid, receipts, paidAt, paidBy, paidVia }: Payment): Payment => ({ price, paid, amountPaid, receipts, paidAt, paidBy, paidVia });
+
 type Paying = Pick<Booking, 'price' | 'paid' | 'amountPaid' | 'status'>;
 /** What a guest still has to pay */
-export const amountDue = (b: Paying) => (b.paid || b.status === 'Cancelled' ? 0 : b.price);
+export const amountDue = (b: Paying) => (b.paid || b.status === 'Cancelled' ? 0 : Math.max(0, b.price - b.amountPaid));
 export const discountOf = (b: Pick<Booking, 'price' | 'paid' | 'amountPaid'>) => (b.paid ? Math.max(0, b.price - b.amountPaid) : 0);
 
 // Moving a booking along: arrive, leave, cancel
@@ -243,7 +267,7 @@ export function moveAll(step: Step, all: Booking[], body: Body, by: string): Par
     if (lead.paid) throw new HttpError(409, `${lead.guestName} has already paid ${rupees(lead.amountPaid)}`);
     if (step === 'take_payment') throw new HttpError(409, `${lead.guestName} has nothing to pay`);
   }
-  const payments = paying ? splitPayment(dues, { ...body, paid: true }, by) : [];
+  const payments = paying ? splitPayment(all.map(paymentOf), { ...body, paid: true }, by) : [];
   const given = all.reduce((sum, b) => addBedding(sum, b), NO_BEDDING);
   return all.map((b, i) => ({
     ...(step === 'check_in' ? arrive(b, i ? {} : body)
@@ -623,7 +647,7 @@ export function planGuests(rows: unknown, kind: unknown, rooms: RoomWithCounts[]
     checkRoomCanTake(place.room, place.taken, false);
     const paid = row.amountPaid !== undefined && row.amountPaid !== null && row.amountPaid !== '';
     if (paid && !place.room.price) throw bad(`Room ${place.room.number} has no price, so it can’t have a payment`);
-    const payment = checkPayment(unpaid(place.room.price), { paid, amountPaid: row.amountPaid, paidVia: row.paidVia }, by);
+    const payment = checkPayment(unpaid(place.room.price), { paid, amountPaid: row.amountPaid, paidVia: row.paidVia, rest: 'later' }, by);
     place.taken++;
     bookings.push({ ...b, ...payment, roomNo: place.room.number, family: text(row.family, 50).toLowerCase() });
   });
@@ -667,28 +691,36 @@ export function buildReport(
   const all = none();
   const buildings = new Map<string, Money>();
 
+  const coming = (['Checked In', 'Reserved', 'Checked Out'] as const).map((status): Coming => ({ status, guests: 0, part: 0, price: 0, paid: 0, due: 0 }));
+
   const totals = { checkIns: 0, checkOuts: 0, pending: 0 };
   for (const b of rows) {
-    const payDay = b.paid ? days.get(b.paidAt) : undefined;
+    const came = b.receipts.filter(x => days.has(x.date));
     const due = amountDue(b);
-    if (payDay || due) {
+    if (came.length || due) {
       const building = roomDorms.get(b.roomNo) || 'Other rooms';
       if (!buildings.has(building)) buildings.set(building, none());
-      for (const m of [all, buildings.get(building)!]) {
-        if (payDay) {
-          m.payments++;
-          m.collected += b.amountPaid;
-          if (b.paidVia) m[b.paidVia === 'UPI' ? 'upi' : 'cash'] += b.amountPaid;
-          m.discount += discountOf(b);
-        } else {
-          m.unpaid++;
-          m.due += due;
+      const sums = [all, buildings.get(building)!];
+      for (const x of came) {
+        for (const m of [...sums, days.get(x.date)!]) {
+          m.collected += x.amount;
+          if (x.via) m[x.via === 'UPI' ? 'upi' : 'cash'] += x.amount;
         }
       }
-      if (payDay) {
-        payDay.collected += b.amountPaid;
-        if (b.paidVia) payDay[b.paidVia === 'UPI' ? 'upi' : 'cash'] += b.amountPaid;
+      for (const m of sums) {
+        if (came.length) m.payments++;
+        if (days.has(b.paidAt)) m.discount += discountOf(b);
+        if (due) m.unpaid++;
+        m.due += due;
       }
+    }
+    const row = due ? coming.find(c => c.status === b.status) : undefined;
+    if (row) {
+      row.guests++;
+      if (b.amountPaid) row.part++;
+      row.price += b.price;
+      row.paid += b.amountPaid;
+      row.due += due;
     }
     const name = b.city || 'Not given';
     const key = name.toLowerCase();
@@ -722,7 +754,7 @@ export function buildReport(
       b.checkIns.total - a.checkIns.total || b.checkOuts.total - a.checkOuts.total || a.city.localeCompare(b.city)),
     pending: [...pending.values()].sort((a, b) => b.total - a.total || a.city.localeCompare(b.city)),
     daily: [...days.values()],
-    money: { ...all, buildings: [...buildings].map(([name, m]) => ({ name, ...m })).sort((a, b) => a.name.localeCompare(b.name)) },
+    money: { ...all, buildings: [...buildings].map(([name, m]) => ({ name, ...m })).sort((a, b) => a.name.localeCompare(b.name)), coming },
     totals,
   };
 }
@@ -738,8 +770,18 @@ export function bookingFilters(query: Record<string, unknown>) {
   const q = (key: string) => text(query[key], 100);
   return {
     room: q('room'), name: q('name'), city: q('city'), contact: q('contact'),
-    status: q('status'), gender: q('gender'), bookingType: q('bookingType'),
+    status: q('status'), roomType: q('roomType'), gender: q('gender'), bookingType: q('bookingType'),
     from: date(query.from, 'The start date'), to: date(query.to, 'The end date'),
-    payment: oneOf(query.payment, ['paid', 'due', ''], 'Payment', ''),
+    payment: oneOf(query.payment, ['paid', 'part', 'due', ''], 'Payment', ''),
   };
+}
+
+/** What the lists in History offer: every city guests came from and every room they had, each once. */
+export function historyChoices(cities: string[], rooms: string[]): HistoryChoices {
+  const once = (all: string[]) => {
+    const seen = new Map<string, string>();
+    for (const x of all) if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x);
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
+  };
+  return { cities: once(cities), rooms: once(rooms) };
 }

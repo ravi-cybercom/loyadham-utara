@@ -10,7 +10,7 @@ import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 import { beddingText } from './bookings';
 import { toast } from './toast';
-import { Button, Dialog, Empty, Loaded, Notice, PageHead, TextField, useAction } from './ui';
+import { Button, Count, Dialog, Empty, Loaded, Notice, PageHead, TextField, useAction } from './ui';
 
 const KINDS = [['mattress', 'Mattresses'], ['pillow', 'Pillows'], ['blanket', 'Blankets']] as const;
 
@@ -45,7 +45,7 @@ export default function BeddingStock({ tabs }: { tabs: ReactNode }) {
           </div>
           <section className="card overflow-hidden">
             <div className="border-b border-line px-5 py-4">
-              <h2 className="text-[21px]">Not returned <span className="font-normal text-muted">{s.guests.length || ''}</span></h2>
+              <h2 className="text-[21px]">Not returned {s.guests.length > 0 && <Count n={s.guests.length} />}</h2>
               <p className="mt-0.5 text-[14px] text-muted">Guests who left without giving everything back</p>
             </div>
             {s.guests.length ? <ul>{s.guests.map(b => <Owes key={b.id} booking={b} />)}</ul> : <Empty icon={BedDouble} title="Everything has come back" />}

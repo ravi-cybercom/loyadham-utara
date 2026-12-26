@@ -6,7 +6,7 @@ import type { Account, Role } from '../../shared/types';
 import { DateTile } from '../components/events';
 import { SelectField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Button, Chip, Dialog, IconButton, Loaded, Notice, PageHead, Switch, TextField, useAction, type Tone } from '../components/ui';
+import { Button, Chip, Count, Dialog, IconButton, Loaded, Notice, PageHead, Switch, TextField, useAction, type Tone } from '../components/ui';
 import { api, refreshMe, TEST_MODE } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useEvent, useSession } from '../lib/session';
@@ -65,7 +65,7 @@ export default function Users() {
           </div>
           {others.length > 0 && (
             <section className="mt-6">
-              <h2 className="text-[21px]">Not in this event <span className="font-normal text-muted">{others.length}</span></h2>
+              <h2 className="text-[21px]">Not in this event <Count n={others.length} /></h2>
               <p className="mt-1 mb-3 text-muted">They have a sign-in, but can’t see this event</p>
               <ul className="card divide-y divide-line">
                 {others.map(a => (

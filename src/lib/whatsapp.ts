@@ -14,10 +14,10 @@ export function whatsApp(phone: string, text: string) {
 /** One receipt for a guest, or for everyone who came with them. */
 export function receipt(all: Booking[], event: Pick<EventInfo, 'name' | 'place'>) {
   const [b] = all;
-  const paid = all.filter(x => x.paid);
+  const paid = all.filter(x => x.paid || x.amountPaid > 0);
   const due = all.reduce((n, x) => n + amountDue(x), 0);
   const got = paid.reduce((n, x) => n + x.amountPaid, 0);
-  const via = [...new Set(paid.map(x => x.paidVia).filter(Boolean))].join(', ');
+  const via = [...new Set(paid.flatMap(x => (x.receipts.length ? x.receipts.map(r => r.via) : x.paidVia)).filter(Boolean))].join(', ');
   const from = (x: Booking) => x.checkIn || x.estCheckIn;
   const to = (x: Booking) => x.checkOut || x.estCheckOut;
   const shared = all.every(x => x.roomNo === b.roomNo && from(x) === from(b) && to(x) === to(b));

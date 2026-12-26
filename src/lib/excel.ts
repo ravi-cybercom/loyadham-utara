@@ -2,6 +2,7 @@
 import { gujarati, t } from '../i18n';
 import { isDate, today } from '../../shared/dates';
 import type { Booking, GuestSummary, Page, Report, RoomWithCounts, RoomWithGuests, StaffMember } from '../../shared/types';
+import { amountDue } from '../../shared/rules';
 import { api, HttpError } from './api';
 
 type Value = string | number | Date | undefined;
@@ -51,7 +52,7 @@ const BOOKING_COLUMNS: Column<Booking>[] = [
   ['Booking', 10, b => b.bookingId], ['Guest name', 26, b => b.guestName], ['Gender', 10, b => t(b.gender)], ['Age group', 11, b => t(b.ageCategory)], ['City', 16, b => b.city], ['Phone', 16, b => b.contact],
   ['Room number', 14, b => b.roomNo], ['Status', 13, b => t(b.status)], ['Kind', 13, b => t(b.bookingType === 'Walk-In' ? 'Walk-in' : b.bookingType)],
   ['Arrives on', 13, b => day(b.estCheckIn)], ['Checked in', 13, b => day(b.checkIn)], ['Leaves on', 13, b => day(b.estCheckOut)], ['Checked out', 13, b => day(b.checkOut)],
-  ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.paid ? b.amountPaid : undefined)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy],
+  ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.receipts.length ? b.amountPaid : undefined)], ['Still to pay', 13, b => amountDue(b)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy],
   ['Mattress', 10, b => b.mattress], ['Pillow', 9, b => b.pillow], ['Blanket', 9, b => b.blanket], ['Notes', 30, b => b.notes],
 ];
 
@@ -68,7 +69,7 @@ export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
 export const roomGuestSheet = (rooms: RoomWithGuests[]) => sheet<{ r: RoomWithGuests; g: Booking }>('Guests by room', [
   ['Building', 22, x => x.r.dormName], ['Room number', 14, x => x.r.number], ['Type', 14, x => x.r.type], ['Guest name', 26, x => x.g.guestName], ['Gender', 10, x => t(x.g.gender)], ['City', 16, x => x.g.city],
   ['Phone', 16, x => x.g.contact], ['Status', 13, x => t(x.g.status)], ['Arrival', 13, x => day(x.g.checkIn || x.g.estCheckIn)], ['Leaves on', 13, x => day(x.g.estCheckOut)],
-  ['Price', 10, x => x.g.price], ['Amount paid', 13, x => (x.g.paid ? x.g.amountPaid : undefined)],
+  ['Price', 10, x => x.g.price], ['Amount paid', 13, x => (x.g.receipts.length ? x.g.amountPaid : undefined)], ['Still to pay', 13, x => amountDue(x.g)],
 ], rooms.flatMap(r => r.guests.map(g => ({ r, g }))));
 
 export function reportSheets(r: Report): Sheet[] {
@@ -79,9 +80,12 @@ export function reportSheets(r: Report): Sheet[] {
       ['Date', 13, d => day(d.date)], ['Checked in', 12, d => d.checkIns], ['Checked out', 12, d => d.checkOuts], ['Received', 12, d => d.collected], ['Cash', 12, d => d.cash], ['UPI', 12, d => d.upi],
     ], r.daily),
     sheet<Building>('Payments', [
-      ['Building', 24, b => b.name], ['Guests paid', 13, b => b.payments], ['Received', 12, b => b.collected], ['Cash', 12, b => b.cash], ['UPI', 12, b => b.upi],
-      ['Discount', 12, b => b.discount], ['Guests not paid', 16, b => b.unpaid], ['Not paid yet', 14, b => b.due],
+      ['Building', 24, b => b.name], ['Guests paid', 13, b => b.payments], ['Total paid', 12, b => b.collected], ['Cash', 12, b => b.cash], ['UPI', 12, b => b.upi],
+      ['Discount', 12, b => b.discount], ['Guests who owe', 16, b => b.unpaid], ['Still to receive', 16, b => b.due],
     ], [...r.money.buildings, { ...r.money, name: t('Total') }]),
+    sheet<Report['money']['coming'][number]>('Still to receive', [
+      ['Guests', 14, c => t(c.status)], ['Number', 10, c => c.guests], ['Paid a part', 12, c => c.part], ['Price', 12, c => c.price], ['Paid so far', 12, c => c.paid], ['Still to receive', 16, c => c.due],
+    ], r.money.coming),
     sheet<City>('By city', [
       ['City', 20, c => c.city],
       ...(['checkIns', 'checkOuts'] as const).flatMap(k => (['male', 'female', 'other', 'total'] as const).map((g): Column<City> =>

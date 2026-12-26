@@ -13,22 +13,28 @@ import { Button, Chip, Dialog, Field, Notice, Segments, Switch, useAction } from
 
 const Qr = lazy(() => import('./Qr'));
 
-/** "Paid ₹400" or "₹500 not paid"; nothing where there is no charge. */
+/** "Paid ₹400", "₹500 not paid", or both after a part payment; nothing where there is no charge. */
 export function PayChip({ booking: b }: { booking: Booking }) {
-  if (b.paid) return <Chip tone="green" icon={Check}>Paid {rupees(b.amountPaid)}</Chip>;
   const due = amountDue(b);
-  return due ? <Chip tone="amber">{rupees(due)} not paid</Chip> : null;
+  return <>
+    {(b.paid || b.amountPaid > 0) && <Chip tone="green" icon={Check}>Paid {rupees(b.amountPaid)}</Chip>}
+    {due > 0 && <Chip tone="amber">{rupees(due)} not paid</Chip>}
+  </>;
 }
 
-/** The discount, and who took the money and when */
-export const payLine = (b: Booking) => (b.paid
-  ? [discountOf(b) > 0 && `${rupees(discountOf(b))} discount`, b.paidVia && `by ${b.paidVia === 'UPI' ? 'UPI' : 'cash'}`, `${showDate(b.paidAt)}${b.paidBy ? ` by ${b.paidBy}` : ''}`].filter(Boolean).join(', ')
-  : '');
+/** Who took the money and when, each time it came in, and the discount */
+export const payLine = (b: Booking) => [
+  ...b.receipts.map(r => [
+    b.receipts.length > 1 && rupees(r.amount), r.via && `by ${r.via === 'UPI' ? 'UPI' : 'cash'}`, `${showDate(r.date)}${r.by ? ` by ${r.by}` : ''}`,
+  ].filter(Boolean).join(', ')),
+  discountOf(b) > 0 && `${rupees(discountOf(b))} discount`,
+].filter(Boolean).join('; ');
 
 /** What a form holds about a payment. The amount stays text while they type. */
-export interface Pay { paid: boolean; amount: string; via: PaidVia | '' }
-export const NOT_PAID: Pay = { paid: false, amount: '', via: 'Cash' };
-export const payBody = (p: Pay) => (p.paid ? { paid: true, amountPaid: Number(p.amount), paidVia: p.via } : { paid: false });
+export type Rest = 'later' | 'discount';
+export interface Pay { paid: boolean; amount: string; via: PaidVia | ''; /** what happens to the part they didn't pay */ rest: Rest }
+export const NOT_PAID: Pay = { paid: false, amount: '', via: 'Cash', rest: 'later' };
+export const payBody = (p: Pay) => (p.paid ? { paid: true, amountPaid: Number(p.amount), paidVia: p.via, rest: p.rest } : { paid: false });
 
 export function MoneyField({ label, value, onChange, min = 0, hint, autoFocus }: {
   label: string; value: string; onChange: (v: string) => void; min?: number; hint?: string; autoFocus?: boolean;
@@ -47,12 +53,26 @@ export function MoneyField({ label, value, onChange, min = 0, hint, autoFocus }:
 function compare(price: number, amount: string) {
   if (amount === '') return 'What they really paid';
   const less = price - Number(amount);
-  if (less > 0) return `${rupees(less)} discount on ${rupees(price)}`;
+  if (less > 0) return `${rupees(less)} less than ${rupees(price)}`;
   return less < 0 ? `${rupees(-less)} more than the price` : 'The full price';
 }
 
 export const AmountField = ({ price, value, onChange, autoFocus }: { price: number; value: string; onChange: (v: string) => void; autoFocus?: boolean }) =>
   <MoneyField label="Amount received" value={value} onChange={onChange} hint={compare(price, value)} autoFocus={autoFocus} />;
+
+/** Someone paid less: they still owe the rest, or it is a discount. */
+export function RestField({ price, amount, value, onChange }: { price: number; amount: string; value: Rest; onChange: (v: Rest) => void }) {
+  const less = price - Number(amount);
+  if (amount === '' || less <= 0) return null;
+  const label = `The other ${rupees(less)}`;
+  return (
+    <div>
+      <div className="mb-1 text-[14px] font-semibold">{label}</div>
+      <Segments<Rest> label={label} value={value} onChange={onChange} options={[{ value: 'later', label: 'They pay later' }, { value: 'discount', label: 'Discount' }]} />
+      <p className="mt-1 text-[13px] text-muted">{value === 'later' ? 'It stays on the not paid list, and you’re asked again at check-out' : 'They never have to pay it'}</p>
+    </div>
+  );
+}
 
 /** Cash or UPI, with a code to scan for exactly this amount. */
 export function PaidBy({ value, amount, note, onChange }: { value: PaidVia | ''; amount: string; /** what their bank statement will say */ note: string; onChange: (v: PaidVia) => void }) {
@@ -83,13 +103,14 @@ export function PaidBy({ value, amount, note, onChange }: { value: PaidVia | '';
 }
 
 /** "Has this guest paid?", with the amount they really paid. */
-export function PaymentFields({ price, people = 1, note, value, onChange }: { price: number; people?: number; note: string; value: Pay; onChange: (p: Pay) => void }) {
+export function PaymentFields({ price, people = 1, before = 0, note, value, onChange }: { price: number; people?: number; /** paid earlier */ before?: number; note: string; value: Pay; onChange: (p: Pay) => void }) {
   return (
     <div role="group" aria-label="Payment" className={`col-span-full space-y-3 rounded-[14px] border p-4 ${value.paid ? 'border-(--green)' : 'border-line'}`}>
-      <Switch label="Payment received" hint={people > 1 ? `${rupees(price)} for the stay of ${people} guests` : `${rupees(price)} for this guest’s stay`} checked={value.paid}
+      <Switch label="Payment received" hint={before > 0 ? `${rupees(price)} left to pay, ${rupees(before)} is paid already` : people > 1 ? `${rupees(price)} for the stay of ${people} guests` : `${rupees(price)} for this guest’s stay`} checked={value.paid}
         onChange={paid => onChange({ ...value, paid, amount: paid ? String(price) : '' })} />
       {value.paid && <>
         <AmountField price={price} value={value.amount} onChange={amount => onChange({ ...value, amount })} />
+        <RestField price={price} amount={value.amount} value={value.rest} onChange={rest => onChange({ ...value, rest })} />
         <PaidBy value={value.via} amount={value.amount} note={note} onChange={via => onChange({ ...value, via })} />
       </>}
     </div>
@@ -105,20 +126,23 @@ export function PayDialog({ booking, onClose }: { booking: Booking; onClose: () 
   const [typed, setTyped] = useState<string | null>(null);
   const amount = typed ?? String(price);
   const [via, setVia] = useState<PaidVia>('Cash');
+  const [rest, setRest] = useState<Rest>('later');
+  const part = rest === 'later' && Number(amount) < price;
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Payment from ${booking.guestName}`} note={`Room ${booking.roomNo}, ${rupees(price)} to pay`} width={420} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/payment`, { amountPaid: Number(amount), paidVia: via, family: family.ids });
+        await api('POST', `/api/bookings/${booking.id}/payment`, { amountPaid: Number(amount), paidVia: via, rest, family: family.ids });
         refresh();
         toast(`${booking.guestName} paid ${rupees(Number(amount))}`);
         onClose();
       })}
-      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy} icon={Check}>Mark as paid</Button></>}>
+      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy} icon={Check}>{part ? 'Save part payment' : 'Mark as paid'}</Button></>}>
       {error && <Notice tone="red">{error}</Notice>}
       <div className="space-y-4">
         <FamilyList family={family} />
         <AmountField price={price} value={amount} onChange={setTyped} autoFocus />
+        <RestField price={price} amount={amount} value={rest} onChange={setRest} />
         <PaidBy value={via} amount={amount} note={payNote(booking)} onChange={setVia} />
       </div>
     </Dialog>

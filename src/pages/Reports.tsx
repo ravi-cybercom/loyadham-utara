@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { BarChart3, Printer } from 'lucide-react';
+import { BarChart3, IndianRupee, Printer } from 'lucide-react';
 import { addDays, showDate, showDay, today } from '../../shared/dates';
 import { rupees } from '../../shared/rules';
-import type { GenderCount, Money, Report, RoomWithCounts } from '../../shared/types';
+import type { Coming, GenderCount, Money, Report, RoomWithCounts } from '../../shared/types';
 import { ExportButton } from '../components/excel';
 import PrintHead from '../components/PrintHead';
 import { DateField, Filter } from '../components/fields';
@@ -44,24 +44,35 @@ export default function Reports() {
             <Stat label="Checked out" value={r.totals.checkOuts} />
             <Stat label="Reserved, still to arrive" value={r.totals.pending} note="on any date" />
           </div>
-          <Part id="traffic" title="Each day"><DailyChart daily={r.daily} /></Part>
-          {r.money.payments + r.money.unpaid > 0 && (
-            <Part id="payments" title="Payments">
+          <Part id="payments" title="Payments">
+            {r.money.payments + r.money.unpaid > 0 ? <>
               <dl className="grid grid-cols-2 gap-px border-b border-line bg-line text-center md:grid-cols-5 [&>:first-child]:max-md:col-span-2">
-                {([['Received', r.money.collected], ['Cash', r.money.cash], ['UPI', r.money.upi], ['Discount given', r.money.discount], ['Not paid yet', r.money.due]] as const).map(([label, n]) => (
+                {([['Total paid', r.money.collected], ['Cash', r.money.cash], ['UPI', r.money.upi], ['Discount given', r.money.discount], ['Still to receive', r.money.due]] as const).map(([label, n]) => (
                   <div key={label} className="flex min-w-0 flex-col-reverse bg-card px-2 py-4"><dt className="text-[14px] text-muted">{label}</dt><dd className="text-[22px] font-semibold sm:text-[26px]">{rupees(n)}</dd></div>
                 ))}
               </dl>
+              <h3 className="px-5 pt-4 pb-1 text-[16px] max-sm:px-3">Still to receive</h3>
+              {r.money.due ? (
+                <Scroll label="Still to receive">
+                  <table className="table">
+                    <thead><tr><th>When</th><th className="num">Guests</th><th className="num">Still to receive</th><th className="num">Paid so far</th><th className="num">Price</th><th className="num">Paid a part</th></tr></thead>
+                    <tbody>{r.money.coming.filter(c => c.guests).map(c => <tr key={c.status}><td><span className="font-semibold">{COMING[c.status][0]}</span><span className="block text-[13px] text-muted">{COMING[c.status][1]}</span></td><ComingCells of={c} /></tr>)}</tbody>
+                    <tfoot><tr className="font-semibold total-row"><td>Total</td><ComingCells of={r.money.coming.reduce((a, c) => ({ ...a, guests: a.guests + c.guests, part: a.part + c.part, price: a.price + c.price, paid: a.paid + c.paid, due: a.due + c.due }))} /></tr></tfoot>
+                  </table>
+                </Scroll>
+              ) : <p className="px-5 pb-4 text-muted">Everyone has paid</p>}
+              <h3 className="border-t border-line px-5 pt-4 pb-1 text-[16px] max-sm:px-3">By building</h3>
               <Scroll label="Payments by building">
                 <table className="table">
-                  <thead><tr><th>Building</th><th className="num">Guests paid</th><th className="num">Received</th><th className="num">Cash</th><th className="num">UPI</th><th className="num">Discount</th><th className="num">Guests not paid</th><th className="num">Not paid yet</th></tr></thead>
+                  <thead><tr><th>Building</th><th className="num">Guests paid</th><th className="num">Total paid</th><th className="num">Cash</th><th className="num">UPI</th><th className="num">Discount</th><th className="num">Guests who owe</th><th className="num">Still to receive</th></tr></thead>
                   <tbody>{r.money.buildings.map(b => <tr key={b.name}><td className="font-semibold">{b.name}</td><MoneyCells of={b} /></tr>)}</tbody>
                   <tfoot><tr className="font-semibold total-row"><td>Total</td><MoneyCells of={r.money} /></tr></tfoot>
                 </table>
               </Scroll>
-              <p className="border-t border-line px-5 py-3 text-[14px] text-muted">Received and discounts are for these dates. Not paid yet counts every guest who still owes, from any date.{r.money.collected > r.money.cash + r.money.upi && ` For ${rupees(r.money.collected - r.money.cash - r.money.upi)} nobody noted cash or UPI.`}</p>
-            </Part>
-          )}
+              <p className="border-t border-line px-5 py-3 text-[14px] text-muted">Total paid and discounts are for these dates. Still to receive counts every guest who owes, from any date.{r.money.collected > r.money.cash + r.money.upi && ` For ${rupees(r.money.collected - r.money.cash - r.money.upi)} nobody noted cash or UPI.`}</p>
+            </> : <Empty icon={IndianRupee} title="No payments in these dates">Payments show here once a room has a price. Set it on the Rooms page.</Empty>}
+          </Part>
+          <Part id="traffic" title="Each day"><DailyChart daily={r.daily} /></Part>
           <Part id="cities" title="By city">
             {r.cities.length ? (
               <Scroll label="By city">
@@ -115,6 +126,13 @@ const Part = ({ id, title, children }: { id: string; title: string; children: Re
 const MoneyCells = ({ of: m }: { of: Money }) => <>
   <td className="num">{m.payments || '–'}</td><td className="num">{m.collected ? rupees(m.collected) : '–'}</td><td className="num">{m.cash ? rupees(m.cash) : '–'}</td><td className="num">{m.upi ? rupees(m.upi) : '–'}</td><td className="num">{m.discount ? rupees(m.discount) : '–'}</td>
   <td className="num">{m.unpaid || '–'}</td><td className="num">{m.due ? rupees(m.due) : '–'}</td>
+</>;
+
+const COMING = {
+  'Checked In': ['At check-out', 'Guests staying now'], Reserved: ['On arrival or later', 'Reservations'], 'Checked Out': ['After check-out', 'Left without paying it all'],
+} as const;
+const ComingCells = ({ of: c }: { of: Coming }) => <>
+  <td className="num">{c.guests}</td><td className="num font-semibold">{rupees(c.due)}</td><td className="num">{c.paid ? rupees(c.paid) : '–'}</td><td className="num">{rupees(c.price)}</td><td className="num">{c.part || '–'}</td>
 </>;
 
 const sum = (list: GenderCount[]) => list.reduce(

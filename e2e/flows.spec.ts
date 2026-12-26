@@ -180,7 +180,8 @@ test('charges for a room, with a discount, from check-in to the report', async (
   await payment.getByText('Payment received').click();
   await expect(payment.getByLabel('Amount received')).toHaveValue('1500');
   await payment.getByLabel('Amount received').fill('1200');
-  await expect(payment.getByText('₹300 discount on ₹1,500')).toBeVisible();
+  await expect(payment.getByText('₹300 less than ₹1,500')).toBeVisible();
+  await payment.getByRole('group', { name: 'The other ₹300' }).getByRole('button', { name: 'Discount' }).click();
   await page.getByLabel('Guest’s name').fill('Discount Guest');
   await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
   await expect(page.getByText(/^Booking \d+, room Q-1, ₹1,200 paid/)).toBeVisible();
@@ -206,6 +207,117 @@ test('charges for a room, with a discount, from check-in to the report', async (
   const row = page.getByRole('region', { name: 'Payments by building' }).getByRole('row', { name: /^Other rooms/ });
   await expect(row).toContainText('₹2,700');
   await expect(row).toContainText('₹300');
+});
+
+test('takes a part of the price now and the rest at check-out', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/bookings', 'Bookings');
+  await pickRoom(page, 'g101', 'G-101');
+  await page.getByLabel('Guest’s name').fill('Part Payer');
+  const payment = page.getByRole('group', { name: 'Payment' });
+  await payment.getByText('Payment received').click();
+  await payment.getByLabel('Amount received').fill('200');
+  await expect(payment.getByRole('button', { name: 'They pay later' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/^Booking \d+, room G-101, ₹200 paid/)).toBeVisible();
+  const words = new URL((await page.getByRole('link', { name: 'Send receipt' }).getAttribute('href'))!).searchParams.get('text')!;
+  expect(words).toContain('Paid: ₹200 (Cash)\nStill to pay: ₹300');
+
+  await open(page, '/reports', 'Reports');
+  const coming = page.getByRole('region', { name: 'Still to receive' }).getByRole('row', { name: /^At check-out/ });
+  await expect(coming).toContainText('₹200');
+  const before = Number((await coming.getByRole('cell').nth(2).innerText()).replace(/\D/g, ''));
+
+  await open(page, '/bookings', 'Bookings');
+  await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Part Payer');
+  const row = page.getByRole('listitem').filter({ hasText: 'Part Payer' });
+  await expect(row).toContainText('Paid ₹200');
+  await expect(row).toContainText('₹300 not paid');
+  await page.getByRole('button', { name: 'Check out Part Payer' }).click();
+  await expect(dialog(page)).toContainText('₹300 left to pay, ₹200 is paid already');
+  await dialog(page).getByText('Payment received').click();
+  await expect(dialog(page).getByLabel('Amount received')).toHaveValue('300');
+  await dialog(page).getByRole('button', { name: 'UPI' }).click();
+  await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
+  await expect(page.getByText('Part Payer is checked out')).toBeVisible();
+
+  await open(page, '/reports', 'Reports');
+  await expect.poll(async () => Number((await page.getByRole('region', { name: 'Still to receive' }).getByRole('row', { name: /^At check-out/ }).getByRole('cell').nth(2).innerText()).replace(/\D/g, ''))).toBe(before - 300);
+  await open(page, '/history', 'History');
+  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Part Payer');
+  await page.getByRole('button', { name: 'Edit Part Payer’s booking' }).click();
+  await expect(dialog(page).getByLabel('Amount received')).toHaveValue('500');
+  await expect(dialog(page)).toContainText(/Paid ₹200, by cash, .*; ₹300, by UPI/);
+});
+
+test('finds bookings by room, room type and city, a page at a time', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/history', 'History');
+  const top = page.getByRole('navigation', { name: 'Pages of this list' });
+  await expect(top).toContainText(/Page 1 of \d+, \d+ in all/);
+  await expect(top.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  const first = await page.locator('tbody tr').first().innerText();
+  await top.getByRole('button', { name: 'Next' }).click();
+  await expect(top).toContainText('Page 2 of');
+  await expect(page.locator('tbody tr').first()).not.toHaveText(first);
+  await top.getByRole('button', { name: 'Previous' }).click();
+  await expect(top).toContainText('Page 1 of');
+
+  await showFilters(page);
+  const field = (name: string) => page.getByRole('combobox', { name, exact: true });
+  await field('City').click();
+  expect(await page.getByRole('option').count()).toBeGreaterThan(5);
+  await field('City').fill('sur');
+  await expect(page.getByRole('option')).toHaveText(['Surat']);
+  await field('City').press('Enter');
+  await expect(field('City')).toHaveValue('Surat');
+  await expect(page.getByText(/bookings found/)).toBeVisible();
+  for (const cell of await page.locator('td[data-label=City]').allInnerTexts()) expect(cell).toContain('Surat');
+  await field('City').click();
+  await page.getByRole('option', { name: 'Any city' }).click();
+  await expect(field('City')).toHaveValue('');
+
+  await field('Room').click();
+  await field('Room').fill('a101');
+  await page.getByRole('option', { name: /^A-101/ }).click();
+  await expect(page.locator('td[data-label=Room]').first()).toHaveText('A-101');
+  await expect.poll(async () => new Set(await page.locator('td[data-label=Room]').allInnerTexts()).size).toBe(1);
+  await page.getByRole('button', { name: /^Clear/ }).filter({ visible: true }).click();
+  await choose(page, 'Room type', 'VIP');
+  await expect(page.getByText(/bookings? found/)).toBeVisible();
+  await expect.poll(async () => (await page.locator('td[data-label=Room]').allInnerTexts()).every(n => n.startsWith('G-1'))).toBe(true);
+
+  await open(page, '/guests', 'Guests');
+  await expect(top).toContainText(/Page 1 of \d+, \d+ in all/);
+  await top.getByRole('button', { name: 'Next' }).click();
+  await expect(top).toContainText('Page 2 of');
+});
+
+test('a press outside a popup closes it', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/rooms', 'Rooms');
+  const popup = page.getByRole('dialog', { name: 'Add a room' });
+  await page.getByRole('button', { name: 'Add room' }).click();
+  // Inside, or from inside to outside, it stays
+  await popup.getByRole('heading', { name: 'Add a room' }).click();
+  await popup.getByLabel('Building').hover();
+  await page.mouse.down();
+  await page.mouse.move(8, 8);
+  await page.mouse.up();
+  await expect(popup).toBeVisible();
+  // With a list open, the first press closes only the list
+  await popup.getByRole('combobox', { name: 'Type', exact: true }).click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.mouse.click(8, 8);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await expect(popup).toBeVisible();
+  await page.mouse.click(8, 8);
+  await expect(popup).toHaveCount(0);
+  // A question that opens over another popup closes alone
+  await page.getByRole('button', { name: /^Delete room/ }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.mouse.click(8, 8);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('checks a family in together, takes one UPI payment, and follows their bedding', async ({ page }) => {
@@ -337,7 +449,7 @@ test('takes rooms and guests from Excel, and gives lists back', async ({ page })
   }
 });
 
-test('takes a room request from the public page and approves it', async ({ page }) => {
+test('takes a room request from the public page and approves it', async ({ page, isMobile }) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/bookings?tab=requests', 'Bookings');
   await expect(page.getByText('No requests yet')).toBeVisible();
@@ -364,6 +476,8 @@ test('takes a room request from the public page and approves it', async ({ page 
 
   await signInAs(page, 'Test Front Desk');
   await open(page, '/', 'Today');
+  // The menu says that one waits
+  await expect(page.getByRole('navigation', { name: isMobile ? 'Main pages' : 'Pages', exact: true }).getByRole('link', { name: 'Bookings' })).toContainText('1 new');
   await page.getByRole('link', { name: '1 new room request is waiting' }).click();
   await page.getByRole('button', { name: 'Approve Public Guest’s request' }).click();
   await pickRoom(page, 's201', 'S-201');
@@ -375,6 +489,7 @@ test('takes a room request from the public page and approves it', async ({ page 
   await expect(page.getByText('Family of 2')).toHaveCount(2);
 
   await expect(page.getByText('Let guests ask for a room online')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Bookings' }).filter({ visible: true })).not.toContainText('new');
 });
 
 async function changeEvent(page: Page, name: string) {

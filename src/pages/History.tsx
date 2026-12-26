@@ -3,11 +3,11 @@ import { History as HistoryIcon, IndianRupee, Pencil, Trash2 } from 'lucide-reac
 import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
 import { AGES, amountDue, BOOKING_STATUSES, GENDERS, rupees } from '../../shared/rules';
-import type { Booking, Page, RoomWithCounts } from '../../shared/types';
+import type { Booking, HistoryChoices, Page, RoomWithCounts } from '../../shared/types';
 import { RoomPicker, useForceable, WhatsAppLink } from '../components/bookings';
 import { ExportButton } from '../components/excel';
-import { DateField, Filter, Filters, SearchBox, SelectField } from '../components/fields';
-import { payBody, PayChip, PayDialog, PaymentFields, payLine, payNote } from '../components/payments';
+import { DateField, Filter, Filters, PickField, SearchBox, SelectField } from '../components/fields';
+import { NOT_PAID, type Pay, payBody, PayChip, PayDialog, PaymentFields, payLine, payNote } from '../components/payments';
 import { toast } from '../components/toast';
 import { Bedding, BookingChip, Button, Confirm, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
@@ -16,13 +16,20 @@ import { allPages, bookingSheet } from '../lib/excel';
 import { useCan } from '../lib/session';
 import { familyOf } from '../lib/whatsapp';
 
-const NONE = { name: '', room: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
+const NONE = { name: '', room: '', roomType: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
 
 export default function History() {
   const [filters, setFilters] = useState(NONE);
   const [page, setPage] = useState(1);
   const slow = useDebounced(filters);
-  const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`);
+  const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`, true);
+  const choices = useApi<HistoryChoices>('/api/bookings/choices').data;
+  const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
+  // Rooms that are gone still have their past bookings
+  const roomList = [...rooms.map(r => ({ value: r.number, note: [r.dormName, r.type].filter(Boolean).join(', ') })),
+    ...(choices?.rooms ?? []).filter(n => !rooms.some(r => r.number === n)).map(value => ({ value, note: 'No longer in Rooms' }))];
+  const types = [...new Set(rooms.map(r => r.type).filter(Boolean))];
+  const turn = (p: number) => { setPage(p); window.scrollTo(0, 0); };
   const canEdit = useCan(ROUTES['PUT /api/bookings/:id']);
   const canTake = useCan(ROUTES['POST /api/bookings/:id/payment']);
   const act = canEdit || canTake;
@@ -43,15 +50,17 @@ export default function History() {
       <Filters count={count} onClear={() => { setFilters(f => ({ ...NONE, name: f.name })); setPage(1); }} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
         <DateField label="Arrived from" max={filters.to} value={filters.from} onChange={from => set({ from })} />
         <DateField label="Arrived until" min={filters.from} value={filters.to} onChange={to => set({ to })} />
-        <TextField label="Room" placeholder="Any room" value={filters.room} onChange={e => set({ room: e.target.value })} />
-        <TextField label="City" placeholder="Any city" value={filters.city} onChange={e => set({ city: e.target.value })} />
+        <PickField label="Room" all="Any room" none="No room matches" value={filters.room} options={roomList} onChange={room => set({ room })} />
+        <Filter label="Room type" all="Any type" value={filters.roomType} options={types} onChange={roomType => set({ roomType })} />
+        <PickField label="City" all="Any city" none="No city matches" value={filters.city} options={(choices?.cities ?? []).map(value => ({ value }))} onChange={city => set({ city })} />
         <Filter label="Status" all="Any status" value={filters.status} options={BOOKING_STATUSES} onChange={status => set({ status })} />
         <Filter label="Kind" all="Any kind" value={filters.bookingType} options={[{ value: 'Walk-In', label: 'Walk-ins' }, { value: 'Reservation', label: 'Reservations' }]} onChange={bookingType => set({ bookingType })} />
         <Filter label="Gender" all="Any gender" value={filters.gender} options={GENDERS} onChange={gender => set({ gender })} />
-        <Filter label="Payment" all="Any payment" value={filters.payment} options={[{ value: 'paid', label: 'Paid' }, { value: 'due', label: 'Not paid' }]} onChange={payment => set({ payment })} />
+        <Filter label="Payment" all="Any payment" value={filters.payment} options={[{ value: 'paid', label: 'Paid' }, { value: 'part', label: 'Part paid' }, { value: 'due', label: 'Not paid' }]} onChange={payment => set({ payment })} />
       </Filters>
       <Loaded state={state}>{({ data, pages, total }) => (
-        <div className="card overflow-hidden">
+        <div className={`card overflow-hidden transition-opacity ${state.stale ? 'opacity-60' : ''}`} aria-busy={state.stale}>
+          <Pager top page={page} pages={pages} total={total} onPage={setPage} />
           {data.length ? (
             <Scroll label="Bookings">
               <table className="table table-cards">
@@ -67,7 +76,7 @@ export default function History() {
                         {(b.checkOut || b.status === 'Checked In') && <div className="text-[13px] text-muted">{b.checkOut ? `to ${showDate(b.checkOut)}` : 'still here'}</div>}
                       </div></td>
                       <td data-label="Status"><BookingChip status={b.status} /></td>
-                      <td data-label="Payment">{b.price || b.paid ? <PayChip booking={b} /> : <span className="text-muted">–</span>}</td>
+                      <td data-label="Payment">{b.price || b.paid ? <div className="flex flex-wrap gap-1 max-md:justify-end"><PayChip booking={b} /></div> : <span className="text-muted">–</span>}</td>
                       {act && (
                         <td className="actions">
                           {b.status !== 'Cancelled' && <WhatsAppLink guests={familyOf(b, data)} />}
@@ -82,7 +91,7 @@ export default function History() {
               </table>
             </Scroll>
           ) : <Empty icon={HistoryIcon} title={any ? 'No booking matches' : 'No bookings yet'} />}
-          <Pager page={page} pages={pages} total={total} onPage={p => { setPage(p); window.scrollTo(0, 0); }} />
+          <Pager page={page} pages={pages} total={total} onPage={turn} />
         </div>
       )}</Loaded>
       {paying && <PayDialog booking={paying} onClose={() => setPaying(null)} />}
@@ -92,7 +101,7 @@ export default function History() {
           await api('DELETE', `/api/bookings/${deleting.id}`);
           refresh();
           toast('The booking is deleted');
-        }}>Booking {deleting.bookingId}, room {deleting.roomNo}. It leaves History and the reports{deleting.paid && deleting.amountPaid > 0 ? `, with the ${rupees(deleting.amountPaid)} that was paid` : ''}.</Confirm>
+        }}>Booking {deleting.bookingId}, room {deleting.roomNo}. It leaves History and the reports{deleting.amountPaid > 0 ? `, with the ${rupees(deleting.amountPaid)} that was paid` : ''}.</Confirm>
       )}
     </>
   );
@@ -101,7 +110,8 @@ export default function History() {
 function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
   const [form, setForm] = useState(booking);
-  const [pay, setPay] = useState({ paid: booking.paid, amount: booking.paid ? String(booking.amountPaid) : '', via: booking.paid ? booking.paidVia : 'Cash' as const });
+  const [pay, setPay] = useState<Pay>(booking.paid || booking.amountPaid
+    ? { paid: true, amount: String(booking.amountPaid), via: booking.paidVia, rest: booking.paid ? 'discount' : 'later' } : NOT_PAID);
   // Another room has another price, unless this one is paid already
   const price = booking.paid || form.roomNo === booking.roomNo ? booking.price : rooms.find(r => r.number === form.roomNo)?.price ?? 0;
   const pays = price > 0 || booking.paid;

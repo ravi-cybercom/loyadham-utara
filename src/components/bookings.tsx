@@ -42,6 +42,8 @@ const stayLine = (b: Booking) => [
   dueOut(b) && `leaves ${showNear(dueOut(b))}`,
 ];
 
+/** What those who still owe have paid so far */
+const partOf = (all: Booking[]) => all.reduce((n, b) => n + (amountDue(b) ? b.amountPaid : 0), 0);
 const dueOf = (all: Booking[]) => all.reduce((n, b) => n + amountDue(b), 0);
 /** "Asha Patel" or "Asha Patel and 2 others" */
 const whom = (all: Booking[]) => (all.length === 1 ? all[0].guestName : `${all[0].guestName} and ${all.length - 1} ${all.length === 2 ? 'other' : 'others'}`);
@@ -79,7 +81,7 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
       <p className="mb-4 text-muted">{person(booking).join(', ')}</p>
       <div className="space-y-4">
         <FamilyList family={family} onChange={() => setPay(NOT_PAID)} />
-        {due > 0 ? <PaymentFields price={due} people={family.all.length} note={payNote(booking)} value={pay} onChange={setPay} /> : booking.paid && <PayChip booking={booking} />}
+        {due > 0 ? <PaymentFields price={due} people={family.all.length} before={partOf(family.all)} note={payNote(booking)} value={pay} onChange={setPay} /> : booking.paid && <PayChip booking={booking} />}
         <Bedding value={extras} onChange={setExtras} hint={left} />
       </div>
     </Dialog>
@@ -113,7 +115,7 @@ export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose
         </div>}
         {due > 0 && <div>
           {!pay.paid && <Notice tone="amber">{rupees(due)} is not paid yet. If they leave without paying, it stays on the not paid list.</Notice>}
-          <PaymentFields price={due} people={family.all.length} note={payNote(booking)} value={pay} onChange={setPay} />
+          <PaymentFields price={due} people={family.all.length} before={partOf(family.all)} note={payNote(booking)} value={pay} onChange={setPay} />
         </div>}
       </div>
     </Dialog>

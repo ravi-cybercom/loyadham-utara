@@ -8,7 +8,7 @@ import { PayChip } from '../components/payments';
 import { ExportButton } from '../components/excel';
 import PrintHead from '../components/PrintHead';
 import { Filter } from '../components/fields';
-import { BookingChip, Button, Empty, Loaded, PageHead, Scroll } from '../components/ui';
+import { BookingChip, Button, Count, Empty, Loaded, PageHead, Scroll } from '../components/ui';
 import { useApi } from '../lib/data';
 import { roomGuestSheet } from '../lib/excel';
 import { print } from '../lib/print';
@@ -51,7 +51,7 @@ export default function RoomDetails() {
         ? <div className="card"><Empty icon={ClipboardList} title={rooms.length ? 'No guest matches' : 'No one is staying right now'} /></div>
         : <div className="space-y-5">{buildings.map(([name, list]) => (
           <section key={name} className="card overflow-hidden">
-            <h2 className="border-b border-line px-5 py-4 text-[21px]">{name} <span className="font-normal text-muted">{list.reduce((n, r) => n + r.guests.length, 0)} guests</span></h2>
+            <h2 className="border-b border-line px-5 py-4 text-[21px]">{name} <Count n={`${list.reduce((n, r) => n + r.guests.length, 0)} guests`} /></h2>
             <Scroll label={`Guests in ${name}`}>
               <table className="table">
                 <thead><tr><th>Room</th><th>Guest</th><th className={WIDE}>City</th><th className={WIDE}>Gender</th><th className={WIDE}>Phone</th><th>Status</th>{charges && <th className={WIDE}>Payment</th>}<th className={WIDE}>Arrival</th></tr></thead>

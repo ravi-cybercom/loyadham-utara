@@ -7,7 +7,7 @@ import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import { beddingText, FOR, ForChip, GuestRow, MoveDialog, type Move } from '../components/bookings';
 import { Filter, Filters, SearchBox } from '../components/fields';
 import { payLine } from '../components/payments';
-import { Chip, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
+import { Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 
@@ -134,7 +134,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
         const here = shown.filter(r => (r.dormName || 'Other rooms') === b);
         return (
           <section key={b}>
-            <h2 className="mb-3 text-[21px]">{b} <span className="font-normal text-muted">{here.length}</span></h2>
+            <h2 className="mb-3 text-[21px]">{b} <Count n={here.length} /></h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {here.map(r => <RoomCard key={r.id} room={r} today={today} onOpen={open} />)}
             </div>

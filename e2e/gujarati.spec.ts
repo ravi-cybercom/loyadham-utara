@@ -72,6 +72,10 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('option', { name: /^G-101/ }).click();
   await page.getByText('પેમેન્ટ મળ્યું').click();
   await page.getByRole('button', { name: 'UPI' }).click();
+  await page.getByLabel('મળેલી રકમ').fill('100');
+  await page.getByRole('button', { name: 'છૂટ', exact: true }).click();
+  await collect(page);
+  await page.getByRole('button', { name: 'પછી ચૂકવશે' }).click();
   await page.getByRole('button', { name: 'પરિવારના સભ્ય ઉમેરો' }).click();
   await page.getByRole('combobox', { name: 'સ્ત્રી/પુરુષ' }).last().click();
   await page.getByRole('option', { name: 'સ્ત્રી', exact: true }).click();
@@ -130,9 +134,24 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('combobox', { name: 'રૂમ', exact: true }).fill('g101');
   await page.getByRole('option', { name: /^G-101/ }).click();
   await page.getByLabel('મહેમાનનું નામ').fill('આશા પટેલ');
+  await page.getByText('પેમેન્ટ મળ્યું').click();
+  await page.getByLabel('મળેલી રકમ').fill('100');
   await page.getByRole('button', { name: 'ચેક ઇન', exact: true }).click();
   const receipt = await page.getByRole('link', { name: 'રસીદ મોકલો' }).getAttribute('href');
   expect(new URL(receipt!).searchParams.get('text')).toContain('મહેમાન: આશા પટેલ\nરૂમ: G-101\nચેક ઇન: ');
+  // The rest is asked for at check-out, and the edit shows each payment
+  await page.getByRole('button', { name: 'આશા પટેલનું ચેક આઉટ' }).click();
+  await page.getByRole('dialog').getByText('પેમેન્ટ મળ્યું').click();
+  await shot('check-out-part');
+  await page.getByRole('button', { name: 'આશા પટેલ પાસેથી પેમેન્ટ લો' }).click();
+  await page.getByLabel('મળેલી રકમ').fill('50');
+  await page.getByRole('button', { name: 'અડધું પેમેન્ટ સેવ કરો' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await go('/reports');
+  await check('reports-part');
+  await go('/history');
+  await page.getByRole('button', { name: 'આશા પટેલનું બુકિંગ સુધારો' }).click();
+  await shot('edit-part');
   await go('/bookings?tab=requests');
   await page.getByText('મહેમાનો ઓનલાઇન રૂમ માગી શકે').click();
   await page.goto((await page.getByRole('link', { name: 'પેજ જુઓ' }).getAttribute('href'))!);
