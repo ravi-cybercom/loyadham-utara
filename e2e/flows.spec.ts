@@ -324,6 +324,24 @@ test('opens a guest from any place on their row', async ({ page, isMobile }) => 
   await expect(page.getByRole('dialog')).toHaveCount(1);
 });
 
+test('changes between light and dark with one press, on any page', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  const html = page.locator('html');
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(html).not.toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Change to dark' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: `screens/${test.info().project.name}/theme.jpg`, type: 'jpeg', scale: 'css' });
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  // Settings shows the same choice
+  await open(page, '/settings', 'Settings');
+  await expect(page.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Change to light' }).click();
+  await expect(html).not.toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('shows the date beside Today', async ({ page }) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/', 'Today');

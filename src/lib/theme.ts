@@ -18,19 +18,20 @@ function apply(theme: Theme) {
   if (on) document.documentElement.dataset.theme = 'dark';
   else delete document.documentElement.dataset.theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#141415' : '#f5f5f7');
+  return on;
 }
 
-export const useTheme = create<{ theme: Theme; setTheme: (t: Theme) => void }>(set => ({
+export const useTheme = create<{ theme: Theme; /** what is on the screen now */ dark: boolean; setTheme: (t: Theme) => void }>(set => ({
   theme: stored(),
+  dark: apply(stored()),
   setTheme: theme => {
     try {
       if (theme === 'system') localStorage.removeItem(KEY);
       else localStorage.setItem(KEY, theme);
     } catch { /* storage is blocked */ }
-    apply(theme);
-    set({ theme });
+    set({ theme, dark: apply(theme) });
   },
 }));
 
 apply(stored());
-dark.addEventListener('change', () => apply(useTheme.getState().theme));
+dark.addEventListener('change', () => useTheme.setState(s => ({ dark: apply(s.theme) })));

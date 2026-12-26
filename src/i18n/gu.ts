@@ -97,7 +97,8 @@ export const GU: Record<string, string> = {
 
   Receipt: 'રસીદ',
 
-  // ── The side menu
+  // ── The side menu and light or dark
+  'Change to light': 'લાઇટ કરો', 'Change to dark': 'ડાર્ક કરો',
   'Make the menu small': 'મેનુ નાનું કરો', 'Show the whole menu': 'આખું મેનુ બતાવો',
 
   // ── Who did what
