@@ -2,7 +2,7 @@
 import { gujarati, t } from '../i18n';
 import { isDate, today } from '../../shared/dates';
 import type { Booking, Page, Report, RoomWithCounts, RoomWithGuests, StaffMember } from '../../shared/types';
-import { amountDue, stayDays } from '../../shared/rules';
+import { amountDue, stayDays, withOwn } from '../../shared/rules';
 import { api, HttpError } from './api';
 import type { Who } from './who';
 
@@ -49,16 +49,16 @@ export const ROOM_COLUMNS: Column<RoomWithCounts>[] = [
 ];
 const ROOM_COUNTS: Column<RoomWithCounts>[] = [['Guests staying', 15, r => r.checkedIn], ['Reserved', 11, r => r.reserved]];
 
-const bookingColumns = (who: Who): Column<Booking>[] => [
+const bookingColumns = (who: Who, kinds: string[]): Column<Booking>[] => [
   ['Booking', 10, b => b.bookingId], ['Guest name', 26, b => b.guestName], ['Gender', 10, b => t(b.gender)], ['Age group', 11, b => t(b.ageCategory)], ['City', 16, b => b.city], ['Phone', 16, b => b.contact],
   ['Room number', 14, b => b.roomNo], ['Status', 13, b => t(b.status)], ['Kind', 13, b => t(b.bookingType === 'Walk-In' ? 'Walk-in' : b.bookingType)],
   ['Arrives on', 13, b => day(b.estCheckIn)], ['Checked in', 13, b => day(b.checkIn)], ['Leaves on', 13, b => day(b.estCheckOut)], ['Checked out', 13, b => day(b.checkOut)], ['Days', 8, b => stayDays(b) ?? undefined],
   ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.receipts.length ? b.amountPaid : undefined)], ['Still to pay', 13, b => amountDue(b)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy && who(b.paidBy)],
-  ['Mattress', 10, b => b.mattress], ['Pillow', 9, b => b.pillow], ['Blanket', 9, b => b.blanket], ['Notes', 30, b => b.notes],
+  ...kinds.map((k): Column<Booking> => [k, 10, b => b.bedding[k] ?? 0]), ['Notes', 30, b => b.notes],
 ];
 
 export const roomSheet = (rooms: RoomWithCounts[]) => sheet('Rooms', [...ROOM_COLUMNS, ...ROOM_COUNTS], rooms);
-export const bookingSheet = (list: Booking[], who: Who) => sheet('Bookings', bookingColumns(who), list);
+export const bookingSheet = (list: Booking[], who: Who, kinds: string[]) => sheet('Bookings', bookingColumns(who, withOwn(kinds, ...list.map(b => b.bedding))), list);
 export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
   ['Name', 26, s => s.name], ['Job', 20, s => s.role], ['Department', 18, s => s.department], ['Phone', 16, s => s.phone], ['Email', 28, s => s.email],
   ['Shift', 10, s => t(s.shift)], ['Status', 11, s => t(s.status)], ['Joined on', 13, s => day(s.joinDate)],
@@ -124,7 +124,9 @@ export const ROOM_INPUTS: Input[] = [
   { field: 'description', heads: ['Notes'], example: '', width: 26 },
 ];
 
-export const GUEST_INPUTS: Input[] = [
+/** Bedding has a column for each kind that the event has: `bedding.Pillow` */
+const BEDDING = 'bedding.';
+export const guestInputs = (kinds: string[]): Input[] => [
   { field: 'roomNo', heads: ['Room number', 'Room', 'Room no'], example: 'A-101', width: 14 },
   { field: 'guestName', heads: ['Guest name', 'Name', 'Guest'], example: 'Asha Patel', width: 24 },
   { field: 'gender', heads: ['Gender'], example: 'Female', read: word({ m: 'Male', male: 'Male', f: 'Female', female: 'Female', o: 'Other', other: 'Other', પુરુષ: 'Male', સ્ત્રી: 'Female', અન્ય: 'Other' }) },
@@ -134,13 +136,18 @@ export const GUEST_INPUTS: Input[] = [
   { field: 'arrive', heads: ['Arrives on', 'Arrival', 'Check in', 'Checked in'], example: 'today', width: 13, read: readDay },
   { field: 'leave', heads: ['Leaves on', 'Departure', 'Check out'], example: '', width: 13, read: readDay },
   { field: 'family', heads: ['Family'], example: 'Patel 1', width: 12 },
-  { field: 'mattress', heads: ['Mattress', 'Mattresses'], example: 1, width: 10, read: number },
-  { field: 'pillow', heads: ['Pillow', 'Pillows'], example: 1, read: number },
-  { field: 'blanket', heads: ['Blanket', 'Blankets'], example: 1, read: number },
+  ...kinds.map((k): Input => ({ field: BEDDING + k, heads: [k, `${k}s`, `${k}es`], example: 1, width: 10, read: number })),
   { field: 'amountPaid', heads: ['Amount paid', 'Paid'], example: '', width: 13, read: number },
   { field: 'paidVia', heads: ['Paid by'], example: '', read: word({ cash: 'Cash', upi: 'UPI', રોકડ: 'Cash' }) },
   { field: 'notes', heads: ['Notes'], example: '', width: 26 },
 ];
+
+/** The bedding of a row together, as a booking holds it */
+export const withBedding = (row: Record<string, unknown>) => {
+  const [bedding, rest]: Record<string, unknown>[] = [{}, {}];
+  for (const [k, v] of Object.entries(row)) if (k.startsWith(BEDDING)) bedding[k.slice(BEDDING.length)] = v; else rest[k] = v;
+  return { ...rest, bedding };
+};
 
 export const saveExample = (file: string, inputs: Input[]) => saveExcel(file, [{
   name: 'Sheet1', headings: inputs.map(i => t(i.heads[0])), widths: inputs.map(i => i.width ?? 10),

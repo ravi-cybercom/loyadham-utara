@@ -3,9 +3,9 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  addBedding, amountDue, askOnce, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
+  addUp, amountDue, askOnce, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
   checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, isFull, moveAll, paymentOf,
-  needsRepair, NO_BEDDING, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
+  needsRepair, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
   takesBed, tidyCities, unpaid, type BookingFields, type Place, type Step,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v9';
+const KEY = 'utara-test-data-v10';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -63,10 +63,11 @@ function fresh(): Store {
     },
     rooms: sample.rooms.map(r => ({ id: newId(), ...r })),
     bookings: sample.bookings.map((b, i) => ({
-      id: newId(), bookingId: 10001 + i, familyId: '', owes: NO_BEDDING, ...b, createdBy: 'test data', updatedBy: '', createdAt: now, updatedAt: now,
+      id: newId(), bookingId: 10001 + i, familyId: '', owes: {}, ...b, createdBy: 'test data', updatedBy: '', createdAt: now, updatedAt: now,
     })),
     tickets: sample.tickets.map(t => ({ id: newId(), ...t })),
     staff: sample.staff.map(s => ({ id: newId(), ...s })),
+    settings: { ...structuredClone(DEFAULT_SETTINGS), beddingKinds: sample.beddingKinds },
     lots: sample.lots.map(l => ({ id: newId(), createdBy: 'test data', ...l })),
   };
   const next: Data = {
@@ -197,7 +198,7 @@ const move = (step: Step) => (call: Call) => {
   const others = (ids || body.family === true) && lead.familyId
     ? data.bookings.filter(b => b.familyId === lead.familyId && b !== lead && b.status === lead.status && (!ids || ids.includes(b.id))) : [];
   const all = [lead, ...others];
-  const changes = moveAll(step, all, body, user.email);
+  const changes = moveAll(step, all, body, user.email, data.settings.beddingKinds);
   all.forEach((b, i) => change(call, b, step, changes[i]));
   return lead;
 };
@@ -205,7 +206,7 @@ const move = (step: Step) => (call: Call) => {
 function add(call: Call, fields: BookingFields, payment: Payment, familyId: string): Booking {
   const now = new Date().toISOString();
   const b: Booking = {
-    id: newId(), bookingId: call.store.nextBookingId++, ...fields, ...payment, familyId, owes: NO_BEDDING,
+    id: newId(), bookingId: call.store.nextBookingId++, ...fields, ...payment, familyId, owes: {},
     createdBy: call.user.email, updatedBy: call.user.email, createdAt: now, updatedAt: now,
   };
   call.data.bookings.push(b);
@@ -220,7 +221,7 @@ function cities(data: Data): string[] {
 }
 
 function book(call: Call, body: Call['body']): Booking[] {
-  const all = tidyCities(familyBookings(body), cities(call.data));
+  const all = tidyCities(familyBookings(body, call.data.settings.beddingKinds), cities(call.data));
   const rooms = new Map<string, Room>();
   const full: string[] = [];
   for (const [roomNo, who] of byRoom(all)) {
@@ -244,7 +245,8 @@ function copyInto(store: Store, user: User, to: Data, from: unknown, staff: bool
   to.rooms.push(...rooms);
   // The demo always has settings, so only fresh events take them over
   if (JSON.stringify(to.settings) === JSON.stringify(DEFAULT_SETTINGS)) to.settings = structuredClone(source.settings);
-  if (source.lots.length && !to.lots.length) to.lots = [{ id: newId(), date: today(), note: '', createdBy: user.email, ...stockOf(source.lots) }];
+  else if (!to.settings.beddingKinds.length) to.settings.beddingKinds = [...source.settings.beddingKinds];
+  if (source.lots.length && !to.lots.length) to.lots = [{ id: newId(), date: today(), note: '', createdBy: user.email, items: stockOf(source.lots) }];
   const people = staff ? source.staff.filter(p => !to.staff.some(x => x.name.toLowerCase() === p.name.toLowerCase())).map(p => ({ ...p, id: newId() })) : [];
   to.staff.push(...people);
   log({ data: to, user }, 'copy_event', 'events', to.id, source.name);
@@ -325,7 +327,7 @@ const handlers: Record<RouteKey, Handler> = {
   'GET /api/bookings/choices': ({ data }) => guestChoices(data.bookings.map(b => b.city), data.bookings.map(b => b.roomNo)),
   'POST /api/bookings': call => book(call, call.body)[0],
   'POST /api/bookings/import': (call): ImportResult => {
-    const { bookings, errors } = planGuests(call.body.rows, call.body.kind, counted(call.data), call.user.email);
+    const { bookings, errors } = planGuests(call.body.rows, call.body.kind, counted(call.data), call.user.email, call.data.settings.beddingKinds);
     if (errors.length) return nothingSaved(errors);
     const families = new Map<string, string>();
     for (const { family, ...b } of tidyCities(bookings, cities(call.data))) {
@@ -341,32 +343,32 @@ const handlers: Record<RouteKey, Handler> = {
   'POST /api/bookings/:id/bedding-back': call => move('bedding_back')({ ...call, body: {} }),
   'GET /api/bedding': ({ data }): BeddingState => ({
     lots: sortLots(data.lots), stock: stockOf(data.lots),
-    out: data.bookings.filter(b => b.status === 'Checked In').reduce<BeddingState['out']>(addBedding, NO_BEDDING),
-    missing: data.bookings.map(b => b.owes).reduce(addBedding, NO_BEDDING),
+    out: addUp(data.bookings.filter(b => b.status === 'Checked In').map(b => b.bedding)),
+    missing: addUp(data.bookings.map(b => b.owes)),
     guests: data.bookings.filter(b => beddingCount(b.owes) > 0).sort((a, b) => b.checkOut.localeCompare(a.checkOut) || a.bookingId - b.bookingId),
   }),
   'POST /api/bedding': call => {
-    const lot = { id: newId(), createdBy: call.user.email, ...checkLot(call.body) };
+    const lot = { id: newId(), createdBy: call.user.email, ...checkLot(call.body, call.data.settings.beddingKinds) };
     call.data.lots.push(lot);
-    log(call, 'add_bedding', 'bedding', lot.id, beddingText(lot));
+    log(call, 'add_bedding', 'bedding', lot.id, beddingText(lot.items, call.data.settings.beddingKinds));
     return lot;
   },
   'PUT /api/bedding/:id': call => {
     const lot = find(call.data.lots, call.id, 'stock');
-    Object.assign(lot, checkLot(call.body, lot));
-    log(call, 'update_bedding', 'bedding', lot.id, beddingText(lot));
+    Object.assign(lot, checkLot(call.body, call.data.settings.beddingKinds, lot));
+    log(call, 'update_bedding', 'bedding', lot.id, beddingText(lot.items, call.data.settings.beddingKinds));
     return lot;
   },
   'DELETE /api/bedding/:id': call => {
     const lot = remove(call.data.lots, call.id, 'stock');
-    log(call, 'delete_bedding', 'bedding', lot.id, beddingText(lot));
+    log(call, 'delete_bedding', 'bedding', lot.id, beddingText(lot.items, call.data.settings.beddingKinds));
     return { success: true };
   },
   'PUT /api/bookings/:id': call => {
     const { data, body, id } = call;
     const before = find(data.bookings, id, 'booking');
     checkEdit(body.updatedAt, before.updatedAt);
-    const edited = editBooking(before, body);
+    const edited = editBooking(before, body, data.settings.beddingKinds);
     const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], cities(data))[0];
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
     const room = movesIn ? claimBed(data, b.roomNo, body.force === true, [b], id) : null;

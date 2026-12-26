@@ -1,11 +1,11 @@
 // Changing anything about one booking, from Guests or wherever the guest is shown.
 import { useState } from 'react';
-import { AGES, BOOKING_STATUSES, GENDERS } from '../../shared/rules';
+import { AGES, BOOKING_STATUSES, GENDERS, withOwn } from '../../shared/rules';
 import type { Booking, RoomWithCounts } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useWho } from '../lib/who';
-import { Facts, RoomPicker, useForceable } from './bookings';
+import { Facts, RoomPicker, useBeddingKinds, useForceable } from './bookings';
 import { CityField } from './city';
 import { DateField, SelectField } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payLines, payNote } from './payments';
@@ -15,6 +15,7 @@ import { Bedding, Button, Dialog, Notice, PhoneField, TextArea, TextField } from
 export default function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
   const who = useWho();
+  const kinds = useBeddingKinds();
   const [form, setForm] = useState(booking);
   const [pay, setPay] = useState<Pay>(booking.paid || booking.amountPaid
     ? { paid: true, amount: String(booking.amountPaid), via: booking.paidVia, rest: booking.paid ? 'discount' : 'later' } : NOT_PAID);
@@ -48,7 +49,7 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
         {form.status === 'Checked Out' && <>{day('Checked in', 'checkIn')}{day('Checked out', 'checkOut', form.checkIn)}</>}
         {(form.status === 'Reserved' || form.status === 'Cancelled') && <>{day('Arrives on', 'estCheckIn')}{day('Leaves on', 'estCheckOut', form.estCheckIn)}</>}
         {pays && <PaymentFields price={price} note={payNote(form)} value={pay} onChange={setPay} />}
-        <Bedding value={form} onChange={extras => set(extras)} />
+        <Bedding kinds={withOwn(kinds, booking.bedding)} value={form.bedding} onChange={bedding => set({ bedding })} />
         <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
       <ul className="mt-4 list-disc space-y-1 pl-5 text-[14px] text-muted [overflow-wrap:anywhere]" aria-label="Who did what">

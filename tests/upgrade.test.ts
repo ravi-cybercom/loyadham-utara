@@ -40,18 +40,25 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
   await db.getPool().query(`UPDATE bookings SET price = 500, paid = true, amount_paid = 400, paid_at = '2026-01-10', paid_via = 'UPI', paid_by = 'o@example.org'`);
   // Bedding from before it came in lots
   await db.getPool().query(`INSERT INTO settings (event_id, key, value, updated_at) SELECT id, 'bedding', '{"mattress": 100, "pillow": 0, "blanket": 7}', '2026-01-09T20:00:00Z' FROM events`);
+  // … and from before each event had kinds of its own
+  await db.getPool().query('UPDATE bookings SET mattress = 2, owes_pillow = 1, bedding = NULL, owes = NULL');
+  await db.getPool().query(`WITH e AS (INSERT INTO events (name, place, start_date, end_date) VALUES ('Without', '', '2026-02-01', '2026-02-02') RETURNING id) INSERT INTO settings (event_id, key, value) SELECT id, 'beddingKinds', '[]' FROM e`);
   await db.closePool();
   await db.prepareDatabase(); // the next start of the server changes nothing
 
   const list = await events.list({ id: '', role: 'Owner' } as User);
+  const without = list.findIndex(e => e.name === 'Without');
+  expect((await events.settings(list.splice(without, 1)[0].id)).beddingKinds).toEqual([]);
   expect(list).toEqual([expect.objectContaining({ name: 'Test event', place: 'Loyadham', startDate: '2026-01-10', rooms: 2, bookings: 1, staying: 1, people: 1 })]);
   const { id } = list[0];
   expect((await events.settings(id)).roomTypes).toEqual(['Tent']);
   expect((await bookings.active(id))[0]).toMatchObject({ guestName: 'Asha', contact: '9876543210', paid: true, amountPaid: 400, receipts: [{ date: '2026-01-10', amount: 400, via: 'UPI', by: 'o@example.org' }] });
   expect((await db.getPool().query('SELECT phone FROM staff')).rows).toEqual([{ phone: '12 34' }]); // too short to put right
+  expect((await bookings.active(id))[0]).toMatchObject({ bedding: { Mattress: 2 }, owes: { Pillow: 1 } });
+  expect((await events.settings(id)).beddingKinds).toEqual(['Mattress', 'Pillow', 'Blanket']);
   const { lots, stock } = await bookings.bedding(id);
-  expect(stock).toEqual({ mattress: 100, pillow: 0, blanket: 7 });
-  expect(lots).toEqual([expect.objectContaining({ date: '2026-01-10', mattress: 100 })]);
+  expect(stock).toEqual({ Mattress: 100, Blanket: 7 });
+  expect(lots).toEqual([expect.objectContaining({ date: '2026-01-10', items: { Mattress: 100, Blanket: 7 } })]);
   expect(await events.settings(id)).not.toHaveProperty('bedding');
   const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
   expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);

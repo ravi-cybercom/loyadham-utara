@@ -4,7 +4,7 @@ import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
 import { amountDue, BOOKING_STATUSES, GENDERS, rupees, stayDays } from '../../shared/rules';
 import type { Booking, GuestChoices, Page, RoomWithCounts } from '../../shared/types';
-import { WhatsAppLink } from '../components/bookings';
+import { useBeddingKinds, WhatsAppLink } from '../components/bookings';
 import EditDialog from '../components/editbooking';
 import { ExportButton } from '../components/excel';
 import { DateField, Filter, Filters, PickField, SearchBox } from '../components/fields';
@@ -28,6 +28,7 @@ export default function Guests() {
   const [page, setPage] = useState(1);
   const slow = useDebounced(filters);
   const who = useWho();
+  const kinds = useBeddingKinds();
   const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`, true);
   const choices = useApi<GuestChoices>('/api/bookings/choices').data;
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
@@ -50,7 +51,7 @@ export default function Guests() {
   return (
     <>
       <PageHead title="Guests" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`}>
-        {!!state.data?.total && <ExportButton name="guests" sheets={async () => [bookingSheet(await allPages(n => `/api/bookings${query({ ...filters, page: n, pageSize: 200 })}`), who)]} />}
+        {!!state.data?.total && <ExportButton name="guests" sheets={async () => [bookingSheet(await allPages(n => `/api/bookings${query({ ...filters, page: n, pageSize: 200 })}`), who, kinds)]} />}
       </PageHead>
       <SearchBox label="Name, phone or city" className="mb-3" value={filters.q} onChange={q => set({ q })} />
       <Filters count={count} onClear={() => { setFilters(f => ({ ...NONE, q: f.q })); setPage(1); }} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">

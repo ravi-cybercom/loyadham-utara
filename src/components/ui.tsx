@@ -5,7 +5,7 @@ import {
 import { AlertTriangle, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import { t } from '../i18n';
 import { PHONE_FAULT, phoneDigits } from '../../shared/rules';
-import type { BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
+import type { Bedding as Counts, BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
 
 type Icon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
 
@@ -68,7 +68,7 @@ export const TextArea = ({ label, hint, wide, ...rest }: Own & TextareaHTMLAttri
 export function Stepper({ label, value, onChange, max = 99 }: { label: string; value: number; onChange: (n: number) => void; max?: number }) {
   return (
     <div role="group" aria-label={label} className="rounded-[11px] border border-line p-2 text-center">
-      <div className="text-[14px] text-muted">{label}</div>
+      <div className="text-[14px] text-muted [overflow-wrap:anywhere]">{label}</div>
       <div className="flex items-center justify-between">
         <IconButton icon={Minus} label={`One ${label.toLowerCase()} less`} disabled={value <= 0} onClick={() => onChange(Math.max(0, value - 1))} className="disabled:opacity-30" />
         <output className="text-lg font-semibold">{value}</output>
@@ -78,19 +78,16 @@ export function Stepper({ label, value, onChange, max = 99 }: { label: string; v
   );
 }
 
-export interface Extras { mattress: number; pillow: number; blanket: number }
-export const NO_EXTRAS: Extras = { mattress: 0, pillow: 0, blanket: 0 };
-
-export function Bedding({ value, onChange, title = 'Bedding given', max, hint }: {
-  value: Extras; onChange: (e: Extras) => void; title?: string; hint?: string; /** no more than this of each; what has none is left out */ max?: Extras;
+/** A counter for each kind of bedding; nothing at all where there is no kind. */
+export function Bedding({ kinds, value, onChange, title = 'Bedding given', max, hint }: {
+  kinds: string[]; value: Counts; onChange: (e: Counts) => void; title?: string; hint?: string; /** no more than this of each */ max?: Counts;
 }) {
+  if (!kinds.length) return null;
   return (
     <fieldset className="col-span-full min-w-0">
       <legend className="mb-1 text-[14px] font-semibold">{title}</legend>
       <div className="grid grid-cols-3 gap-2 max-[380px]:grid-cols-1">
-        {([['mattress', 'Mattress'], ['pillow', 'Pillow'], ['blanket', 'Blanket']] as const).filter(([k]) => !max || max[k] > 0).map(([k, label]) => (
-          <Stepper key={k} label={label} value={value[k]} max={max?.[k]} onChange={n => onChange({ ...value, [k]: n })} />
-        ))}
+        {kinds.map(k => <Stepper key={k} label={k} value={value[k] ?? 0} max={max?.[k]} onChange={n => onChange({ ...value, [k]: n })} />)}
       </div>
       {hint && <p className="mt-1.5 text-[13px] text-muted">{hint}</p>}
     </fieldset>

@@ -150,6 +150,9 @@ const SCHEMA = `
     ADD COLUMN IF NOT EXISTS owes_mattress INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS owes_pillow INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS owes_blanket INTEGER NOT NULL DEFAULT 0;
+  -- How many of each kind of bedding, by its name. The columns with a kind in their name were there before
+  -- each event had kinds of its own; they are no longer used
+  ALTER TABLE bookings ADD COLUMN IF NOT EXISTS bedding JSONB, ADD COLUMN IF NOT EXISTS owes JSONB;
   -- Payments from before there were receipts were all taken in one go
   UPDATE bookings SET receipts = jsonb_build_array(jsonb_build_object('date', COALESCE(paid_at::text, ''), 'amount', amount_paid, 'via', paid_via, 'by', paid_by))
     WHERE paid AND receipts = '[]'::jsonb;
@@ -203,6 +206,7 @@ const SCHEMA = `
     created_by TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE bedding_lots ADD COLUMN IF NOT EXISTS items JSONB;
   CREATE INDEX IF NOT EXISTS idx_bedding_event ON bedding_lots(event_id, date);
 
   CREATE TABLE IF NOT EXISTS maintenance_tickets (
@@ -324,6 +328,15 @@ const LOTS = `
   WHERE (value->>'mattress')::int + (value->>'pillow')::int + (value->>'blanket')::int > 0
 `;
 
+/** The three kinds that every event had before they were chosen in Settings. An event without the setting is from that time. */
+const byName = (prefix = '') => `jsonb_strip_nulls(jsonb_build_object(
+  'Mattress', NULLIF(${prefix}mattress, 0), 'Pillow', NULLIF(${prefix}pillow, 0), 'Blanket', NULLIF(${prefix}blanket, 0)))`;
+const KINDS = `
+  UPDATE bookings SET bedding = ${byName()}, owes = ${byName('owes_')} WHERE bedding IS NULL;
+  UPDATE bedding_lots SET items = ${byName()} WHERE items IS NULL;
+  INSERT INTO settings (event_id, key, value) SELECT id, 'beddingKinds', '["Mattress", "Pillow", "Blanket"]' FROM events ON CONFLICT (event_id, key) DO NOTHING;
+`;
+
 let ready: Promise<void> | undefined;
 
 /** Creates missing tables, once per server start. */
@@ -333,6 +346,7 @@ export function prepareDatabase(): Promise<void> {
     await client.query(SCHEMA);
     await addEvents(client);
     await client.query(LOTS);
+    await client.query(KINDS);
     await client.query(LOCK);
   }).catch(e => {
     ready = undefined;
@@ -362,7 +376,7 @@ export const toRoomWithCounts = (r: Row): RoomWithCounts => ({
   needsRepair: r.needs_repair,
 });
 
-export const toLot = (r: Row): BeddingLot => ({ id: r.id, date: r.date, mattress: r.mattress, pillow: r.pillow, blanket: r.blanket, note: r.note, createdBy: r.created_by });
+export const toLot = (r: Row): BeddingLot => ({ id: r.id, date: r.date, items: r.items, note: r.note, createdBy: r.created_by });
 
 export const toBooking = (r: Row): Booking => ({
   id: r.id,
@@ -380,9 +394,7 @@ export const toBooking = (r: Row): Booking => ({
   daysStay: r.days_stay,
   status: r.status,
   bookingType: r.booking_type,
-  pillow: r.pillow,
-  blanket: r.blanket,
-  mattress: r.mattress,
+  bedding: r.bedding ?? {},
   notes: r.notes,
   price: r.price,
   paid: r.paid,
@@ -392,7 +404,7 @@ export const toBooking = (r: Row): Booking => ({
   paidBy: r.paid_by,
   paidVia: r.paid_via,
   familyId: r.family_id ?? '',
-  owes: { mattress: r.owes_mattress, pillow: r.owes_pillow, blanket: r.owes_blanket },
+  owes: r.owes ?? {},
   createdBy: r.created_by,
   updatedBy: r.updated_by,
   createdAt: r.created_at.toISOString(),
