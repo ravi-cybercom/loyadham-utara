@@ -243,6 +243,8 @@ test('lifts a room under the pointer', async ({ page }, info) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/occupancy', 'Occupancy');
   const room = page.getByRole('button', { name: /^A-102/ });
+  await room.scrollIntoViewIfNeeded();
+  await expect(room).toBeInViewport({ ratio: 1 });
   const { x, y, width, height } = (await room.boundingBox())!;
   expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).toBe('none');
   // Also at the lower edge, where the card moves away from the pointer
