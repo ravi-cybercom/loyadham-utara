@@ -16,10 +16,26 @@ async function toTheEnd(page: Page, phone: boolean, last: Locator) {
   const far = await list.evaluate(el => el.scrollHeight - el.clientHeight);
   expect(far, 'the list is long enough to scroll').toBeGreaterThan(10);
   const box = (await list.boundingBox())!;
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.synthesizeScrollGesture', {
-    x: box.x + box.width / 2, y: box.y + box.height * 0.7, yDistance: -(far + 200), speed: 2500, gestureSourceType: phone ? 'touch' : 'mouse',
-  });
+  const x = box.x + box.width / 2;
+  if (phone) {
+    // A finger, swiping up inside the list until its end
+    const cdp = await page.context().newCDPSession(page);
+    const from = box.y + box.height * 0.85;
+    const to = box.y + box.height * 0.15;
+    for (let i = 0; i < 12 && await top(page) < far - 2; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] });
+      for (let step = 1; step <= 10; step++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from + ((to - from) * step) / 10 }] });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(150);
+      if (!i) expect(await top(page), 'one swipe moves it').toBeGreaterThan(Math.min(far, 60) - 2);
+    }
+  } else {
+    await page.mouse.move(x, box.y + box.height * 0.7);
+    for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, far / 5); await page.waitForTimeout(60); }
+  }
   await page.waitForTimeout(400);
   expect(await top(page), 'it stays at the end').toBeGreaterThanOrEqual(far - 2);
   await expect(last).toBeInViewport({ ratio: 0.9 });
