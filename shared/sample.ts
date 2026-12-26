@@ -29,6 +29,7 @@ const ROOMS: [dorm: string, prefix: string, type: string, beds: number, perFloor
 export interface Sample {
   rooms: Omit<Room, 'id'>[];
   bookings: (BookingFields & Payment & { owes?: Bedding })[];
+  beddingKinds: string[];
   lots: Omit<BeddingLot, 'id' | 'createdBy'>[];
   tickets: Omit<Ticket, 'id'>[];
   staff: Omit<StaffMember, 'id'>[];
@@ -37,6 +38,8 @@ export interface Sample {
 /** The event that holds the sample data: it began a month ago and ends next week. */
 export const SAMPLE_EVENT = (now = today()): Omit<EventInfo, 'id'> =>
   ({ name: 'Test event', place: 'Loyadham', startDate: addDays(now, -32), endDate: addDays(now, 8), notes: '' });
+
+const KINDS = ['Mattress', 'Pillow', 'Blanket'];
 
 export function sampleData(now = today()): Sample {
   const next = random(108);
@@ -82,7 +85,7 @@ export function sampleData(now = today()): Sample {
     const checkIn = addDays(checkOut, -between(1, 4));
     const room = pick(rooms.filter(r => r.active));
     bookings.push({
-      ...newBooking({ ...person(room), roomNo: room.number, checkIn, bookingType: 'Walk-In', pillow: 1, blanket: 1 }, now),
+      ...newBooking({ ...person(room), roomNo: room.number, checkIn, bookingType: 'Walk-In', bedding: { Pillow: 1, Blanket: 1 } }, KINDS, now),
       status: 'Checked Out', checkOut, estCheckOut: checkOut, daysStay: Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000),
     });
   }
@@ -95,11 +98,11 @@ export function sampleData(now = today()): Sample {
       const reserved = i > 0 && next() < 0.2;
       const base = { ...person(room), roomNo: room.number };
       bookings.push(reserved
-        ? newBooking({ ...base, bookingType: 'Reservation', estCheckIn: addDays(now, between(0, 4)), estCheckOut: addDays(now, between(5, 8)) }, now)
+        ? newBooking({ ...base, bookingType: 'Reservation', estCheckIn: addDays(now, between(0, 4)), estCheckOut: addDays(now, between(5, 8)) }, KINDS, now)
         : newBooking({
           ...base, bookingType: 'Walk-In', checkIn: addDays(now, -between(0, 3)), estCheckOut: addDays(now, between(1, 5)),
-          mattress: next() < 0.3 ? 1 : 0, pillow: 1, blanket: next() < 0.8 ? 1 : 0,
-        }, now));
+          bedding: { Mattress: next() < 0.3 ? 1 : 0, Pillow: 1, Blanket: next() < 0.8 ? 1 : 0 },
+        }, KINDS, now));
     }
   }
   // Something for each alert
@@ -112,7 +115,7 @@ export function sampleData(now = today()): Sample {
   const reserved = bookings.filter(b => b.status === 'Reserved');
   if (reserved[0]) reserved[0].estCheckIn = addDays(now, -1);
   if (reserved[1]) reserved[1].estCheckIn = now;
-  bookings.push({ ...newBooking({ ...person(), roomNo: 'M-104', bookingType: 'Reservation', estCheckIn: addDays(now, -3) }, now), status: 'Cancelled' });
+  bookings.push({ ...newBooking({ ...person(), roomNo: 'M-104', bookingType: 'Reservation', estCheckIn: addDays(now, -3) }, KINDS, now), status: 'Cancelled' });
 
   // VIP and NRI rooms cost money: most have paid, some with a discount, some not yet
   const prices = new Map(rooms.map(r => [r.number, r.price]));
@@ -136,11 +139,12 @@ export function sampleData(now = today()): Sample {
 
   return {
     rooms,
-    bookings: [{ ...paying[0], owes: { mattress: 0, pillow: 1, blanket: 1 } }, ...paying.slice(1)],
+    bookings: [{ ...paying[0], owes: { Pillow: 1, Blanket: 1 } }, ...paying.slice(1)],
+    beddingKinds: KINDS,
     lots: [
-      { date: addDays(now, -30), mattress: 40, pillow: 60, blanket: 50, note: '' },
-      { date: addDays(now, -12), mattress: 20, pillow: 20, blanket: 30, note: 'From Surat' },
-      { date: addDays(now, -3), mattress: 0, pillow: 10, blanket: 0, note: '' },
+      { date: addDays(now, -30), items: { Mattress: 40, Pillow: 60, Blanket: 50 }, note: '' },
+      { date: addDays(now, -12), items: { Mattress: 20, Pillow: 20, Blanket: 30 }, note: 'From Surat' },
+      { date: addDays(now, -3), items: { Pillow: 10 }, note: '' },
     ],
     tickets: [
       ticket('A-205', 'Plumbing', 'Water leaking from the bathroom pipe', 'High', 'In Process', 2, 'Maintenance team'),

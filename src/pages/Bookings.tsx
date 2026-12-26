@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { CalendarCheck, Check, CheckCircle2, FileUp, Users, X } from 'lucide-react';
 import { today } from '../../shared/dates';
 import { AGES, amountDue, dueState, GENDERS, rupees } from '../../shared/rules';
-import type { Booking, Requests, RoomWithCounts } from '../../shared/types';
-import { GuestRow, MoveDialog, useBeddingLeft, useForceable, WhatsAppLink, type Move } from '../components/bookings';
+import type { Bedding as Counts, Booking, Requests, RoomWithCounts } from '../../shared/types';
+import { GuestRow, MoveDialog, useBeddingKinds, useBeddingLeft, useForceable, WhatsAppLink, type Move } from '../components/bookings';
 import { ImportDialog } from '../components/excel';
 import { DateField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, payBody, PaymentFields, payNote } from '../components/payments';
@@ -14,7 +14,7 @@ import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
 import RequestList, { shareOut } from '../components/requests';
 import { toast } from '../components/toast';
-import { Bedding, Button, Count, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
+import { Bedding, Button, Count, Empty, IconButton, Loaded, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -57,7 +57,7 @@ export default function Bookings() {
 
 const blank = (kind: Kind) => ({
   guestName: '', gender: 'Male', ageCategory: 'Adult', city: '', contact: '',
-  checkIn: kind === 'Walk-In' ? today() : '', estCheckIn: kind === 'Reservation' ? today() : '', estCheckOut: '', notes: '', ...NO_EXTRAS,
+  checkIn: kind === 'Walk-In' ? today() : '', estCheckIn: kind === 'Reservation' ? today() : '', estCheckOut: '', notes: '', bedding: {} as Counts,
 });
 
 function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[]; room: string }) {
@@ -80,7 +80,8 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
   }
   const arrival = walkIn ? form.checkIn : form.estCheckIn;
   const [saved, setSaved] = useState<Booking[]>([]);
-  const left = useBeddingLeft();
+  const kinds = useBeddingKinds();
+  const left = useBeddingLeft(kinds);
 
   const save = useForceable(async force => {
     const [roomNo, ...theirs] = plan.roomNos;
@@ -132,7 +133,7 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
         <DateField label="Leaves on" min={arrival || today()} value={form.estCheckOut} onChange={v => set({ estCheckOut: v })} />
         <People people={people} days={{ arrive: arrival, leave: form.estCheckOut }} same={same} onChange={setPeople} onSame={setSame} arrives={!walkIn} />
         {plan.mixed && roomFields}
-        {walkIn && <Bedding value={form} onChange={extras => set(extras)} hint={left} />}
+        {walkIn && <Bedding kinds={kinds} value={form.bedding} onChange={bedding => set({ bedding })} hint={left} />}
         {total > 0 && <PaymentFields price={total} people={people.length + 1} note={payNote({ guestName: form.guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}
         <TextArea label="Notes (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>

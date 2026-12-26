@@ -97,10 +97,12 @@ describe.each(backends)('%s', (name, make) => {
   beforeAll(async () => {
     await backend.start();
     main = (await backend.call('owner', 'POST', '/api/events', { name: 'Mahotsav 2026', place: 'Loyadham', startDate: addDays(now, -5), endDate: addDays(now, 5) })).body.id;
+    await ok('owner', 'PUT', '/api/settings', { key: 'beddingKinds', value: KINDS });
     for (const who of ['editor', 'desk', 'viewer'] as const) await ok('owner', 'PUT', `/api/users/${await idOf(who)}`, people[who]);
   }, 60_000);
   afterAll(() => backend.stop());
 
+  const KINDS = ['Mattress', 'Pillow', 'Blanket'];
   const guest = (over = {}) => ({ roomNo: 'T-1', guestName: 'Asha Patel', gender: 'Female', city: 'Surat', contact: '98765 43210', ...over });
   const ok = async (who: Who, method: string, path: string, body?: unknown, event = main) => {
     const res = await api.call(who, method, path, body, event);
@@ -155,8 +157,8 @@ describe.each(backends)('%s', (name, make) => {
   });
 
   it('checks a guest in and out, freeing the bed', async () => {
-    const before = (await ok('desk', 'POST', '/api/bookings', guest({ estCheckOut: addDays(now, 2), pillow: 2 })));
-    expect(before).toMatchObject({ status: 'Checked In', checkIn: now, checkOut: '', estCheckOut: addDays(now, 2), pillow: 2, createdBy: 'desk@example.org' });
+    const before = (await ok('desk', 'POST', '/api/bookings', guest({ estCheckOut: addDays(now, 2), bedding: { Pillow: 2 } })));
+    expect(before).toMatchObject({ status: 'Checked In', checkIn: now, checkOut: '', estCheckOut: addDays(now, 2), bedding: { Pillow: 2 }, createdBy: 'desk@example.org' });
     expect(before.bookingId).toBeGreaterThanOrEqual(10001);
     let room = (await ok('desk', 'GET', '/api/dashboard')).rooms.find((r: { number: string }) => r.number === 'T-1');
     expect(room).toMatchObject({ checkedIn: 1, reserved: 0 });
@@ -195,8 +197,8 @@ describe.each(backends)('%s', (name, make) => {
   it('moves a reservation to checked in, or cancels it', async () => {
     const r = await ok('desk', 'POST', '/api/bookings', guest({ bookingType: 'Reservation', estCheckIn: addDays(now, 1), estCheckOut: addDays(now, 3) }));
     expect(r).toMatchObject({ status: 'Reserved', checkIn: '' });
-    const arrived = await ok('desk', 'POST', `/api/bookings/${r.id}/check-in`, { mattress: 1 });
-    expect(arrived).toMatchObject({ status: 'Checked In', checkIn: now, mattress: 1, pillow: 0 });
+    const arrived = await ok('desk', 'POST', `/api/bookings/${r.id}/check-in`, { bedding: { Mattress: 1, Pillow: 0 } });
+    expect(arrived).toMatchObject({ status: 'Checked In', checkIn: now, bedding: { Mattress: 1 } });
     expect((await api.call('desk', 'POST', `/api/bookings/${r.id}/cancel`)).status).toBe(409);
     await ok('desk', 'POST', `/api/bookings/${r.id}/check-out`);
 
@@ -211,7 +213,7 @@ describe.each(backends)('%s', (name, make) => {
     expect(b).toMatchObject({ guestName: 'રમેશભાઈ પટેલ', contact: '9876543210' });
     for (const wrong of [
       { guestName: '123' }, { roomNo: '' }, { checkIn: '2026-02-30' }, { estCheckOut: addDays(now, -5) },
-      { gender: 'x' }, { pillow: -1 }, { pillow: 1.5 },
+      { gender: 'x' }, { bedding: { Pillow: -1 } }, { bedding: { Pillow: 1.5 } }, { bedding: { Pillow: 100 } }, { bedding: { Sofa: 1 } }, { bedding: { toString: 1 } },
     ]) expect((await api.call('desk', 'POST', '/api/bookings', guest(wrong))).status, JSON.stringify(wrong)).toBe(400);
     await ok('editor', 'DELETE', `/api/bookings/${b.id}`);
   });
@@ -349,7 +351,7 @@ describe.each(backends)('%s', (name, make) => {
 
     it('takes a payment at check-in and at check-out', async () => {
       const held = await book({ bookingType: 'Reservation' });
-      expect(await ok('desk', 'POST', `/api/bookings/${held.id}/check-in`, { pillow: 1, paid: true, amountPaid: 300 })).toMatchObject({ status: 'Checked In', pillow: 1, paid: true, amountPaid: 300 });
+      expect(await ok('desk', 'POST', `/api/bookings/${held.id}/check-in`, { bedding: { Pillow: 1 }, paid: true, amountPaid: 300 })).toMatchObject({ status: 'Checked In', bedding: { Pillow: 1 }, paid: true, amountPaid: 300 });
       const b = await book();
       expect(await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { paid: true, amountPaid: 500 })).toMatchObject({ status: 'Checked Out', paid: true, amountPaid: 500 });
       // Leaving without paying is still owed, and can be paid afterwards
@@ -596,17 +598,17 @@ describe.each(backends)('%s', (name, make) => {
   describe('families', () => {
     const people = [{ guestName: 'Second Shah', gender: 'Female' }, { guestName: 'Third Shah', ageCategory: 'Child' }];
     const family = (over = {}) => guest({ roomNo: 'F-1', guestName: 'First Shah', city: 'Famtown', people, ...over });
-    const all = async () => (await ok('editor', 'GET', '/api/bookings?city=Famtown')).data as { guestName: string; familyId: string; status: string; amountPaid: number; price: number; owes: { pillow: number } }[];
+    const all = async () => (await ok('editor', 'GET', '/api/bookings?city=Famtown')).data as { guestName: string; familyId: string; status: string; amountPaid: number; price: number; owes: Record<string, number>; bedding: Record<string, number> }[];
 
     it('books everyone on one form and shares one payment out', async () => {
       await ok('editor', 'POST', '/api/rooms', { number: 'F-1', capacity: 4, price: 300 });
-      const lead = await ok('desk', 'POST', '/api/bookings', family({ paid: true, amountPaid: 700, paidVia: 'UPI', pillow: 3, notes: 'Ground floor' }));
-      expect(lead).toMatchObject({ guestName: 'First Shah', pillow: 3, notes: 'Ground floor', paidVia: 'UPI' });
+      const lead = await ok('desk', 'POST', '/api/bookings', family({ paid: true, amountPaid: 700, paidVia: 'UPI', bedding: { Pillow: 3 }, notes: 'Ground floor' }));
+      expect(lead).toMatchObject({ guestName: 'First Shah', bedding: { Pillow: 3 }, notes: 'Ground floor', paidVia: 'UPI' });
       const list = await all();
       expect(list).toHaveLength(3);
       expect(new Set(list.map(b => b.familyId))).toEqual(new Set([lead.familyId]));
       expect(list.reduce((n, b) => n + b.amountPaid, 0)).toBe(700);
-      expect(list.filter(b => b.guestName !== 'First Shah')).toEqual([expect.objectContaining({ pillow: 0, notes: '', price: 300 }), expect.objectContaining({ pillow: 0, notes: '', price: 300 })]);
+      expect(list.filter(b => b.guestName !== 'First Shah')).toEqual([expect.objectContaining({ bedding: {}, notes: '', price: 300 }), expect.objectContaining({ bedding: {}, notes: '', price: 300 })]);
     });
 
     it('gives beds to all of them or to none', async () => {
@@ -632,7 +634,7 @@ describe.each(backends)('%s', (name, make) => {
       const lead = await ok('desk', 'POST', '/api/bookings', family({ bookingType: 'Reservation', city: 'Resfam', estCheckIn: now }));
       expect(lead).toMatchObject({ status: 'Reserved', paid: false });
       expect((await api.call('desk', 'POST', `/api/bookings/${lead.id}/check-in`, { family: true, paid: true, amountPaid: -1 })).status).toBe(400);
-      expect(await ok('desk', 'POST', `/api/bookings/${lead.id}/check-in`, { family: true, paid: true, amountPaid: 900, paidVia: 'Cash', blanket: 2 })).toMatchObject({ status: 'Checked In', blanket: 2 });
+      expect(await ok('desk', 'POST', `/api/bookings/${lead.id}/check-in`, { family: true, paid: true, amountPaid: 900, paidVia: 'Cash', bedding: { Blanket: 2 } })).toMatchObject({ status: 'Checked In', bedding: { Blanket: 2 } });
       const list = (await ok('editor', 'GET', '/api/bookings?city=Resfam')).data;
       expect(list.map((b: { status: string; amountPaid: number; paidVia: string }) => [b.status, b.amountPaid, b.paidVia])).toEqual(Array(3).fill(['Checked In', 300, 'Cash']));
       expect((await api.call('desk', 'POST', `/api/bookings/${lead.id}/payment`, { family: true, amountPaid: 900 })).status).toBe(409);
@@ -683,38 +685,75 @@ describe.each(backends)('%s', (name, make) => {
 
   it('follows bedding out, back and missing', async () => {
     const before = await ok('desk', 'GET', '/api/bedding');
-    expect(before.stock).toEqual({ mattress: 0, pillow: 0, blanket: 0 });
-    await ok('editor', 'POST', '/api/bedding', { mattress: 50, pillow: 40, blanket: 30 });
+    expect(before.stock).toEqual({});
+    await ok('editor', 'POST', '/api/bedding', { items: { Mattress: 50, Pillow: 40, Blanket: 30 } });
     await ok('editor', 'POST', '/api/rooms', { number: 'B-1', capacity: 9 });
-    const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'B-1', guestName: 'Bedding Guest', mattress: 2, pillow: 2 }));
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'B-1', guestName: 'Bedding Guest', bedding: { Mattress: 2, Pillow: 2 } }));
     const out = await ok('desk', 'GET', '/api/bedding');
-    expect(out.stock).toEqual({ mattress: 50, pillow: 40, blanket: 30 });
-    expect([out.out.mattress - before.out.mattress, out.out.pillow - before.out.pillow]).toEqual([2, 2]);
+    expect(out.stock).toEqual({ Mattress: 50, Pillow: 40, Blanket: 30 });
+    expect([out.out.Mattress - (before.out.Mattress ?? 0), out.out.Pillow - (before.out.Pillow ?? 0)]).toEqual([2, 2]);
     // More than was given can't go missing
-    const gone = await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { missing: { mattress: 0, pillow: 9, blanket: 5 } });
-    expect(gone).toMatchObject({ status: 'Checked Out', owes: { mattress: 0, pillow: 2, blanket: 0 } });
+    const gone = await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { missing: { Mattress: 0, Pillow: 9, Blanket: 5 } });
+    expect(gone).toMatchObject({ status: 'Checked Out', owes: { Pillow: 2 } });
     const left = await ok('desk', 'GET', '/api/bedding');
-    expect(left.missing.pillow - before.missing.pillow).toBe(2);
+    expect(left.missing.Pillow - (before.missing.Pillow ?? 0)).toBe(2);
     expect(left.guests.map((g: { guestName: string }) => g.guestName)).toContain('Bedding Guest');
     expect((await api.call('viewer', 'GET', '/api/bedding')).status).toBe(403);
     await ok('desk', 'POST', `/api/bookings/${b.id}/bedding-back`);
     expect((await ok('desk', 'GET', '/api/bedding')).missing).toEqual(before.missing);
   });
 
+  it('has its own kinds of bedding in each event', async () => {
+    const set = (value: unknown, who: Who = 'editor', event = main) => api.call(who, 'PUT', '/api/settings', { key: 'beddingKinds', value }, event);
+    expect((await set(['Mattress'], 'desk')).status).toBe(403);
+    for (const wrong of ['Mattress', ['Sheet', 'sheet'], ['constructor'], Array.from({ length: 11 }, (_, i) => `Kind ${i}`)]) expect((await set(wrong)).status, JSON.stringify(wrong)).toBe(400);
+    await ok('editor', 'POST', '/api/rooms', { number: 'BK-1', capacity: 9 });
+    const before = await ok('desk', 'GET', '/api/bedding');
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'Kinds Guest', bedding: { Blanket: 2 } }));
+
+    // Another list: a new kind can be given, and one that left can't, but what guests have stays
+    expect((await set(['Pillow', ' Mosquito  net '])).body.value).toEqual(['Pillow', 'Mosquito net']);
+    const net = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'Net Guest', bedding: { 'Mosquito net': 1, Pillow: 1 } }));
+    expect(net.bedding).toEqual({ Pillow: 1, 'Mosquito net': 1 });
+    expect((await api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', bedding: { Blanket: 1 } }))).body.error).toContain('Blanket is no longer in this event');
+    expect((await ok('desk', 'GET', '/api/bedding')).out.Blanket).toBe((before.out.Blanket ?? 0) + 2);
+    expect((await ok('editor', 'PUT', `/api/bookings/${b.id}`, { notes: 'Late', bedding: { ...b.bedding, Pillow: 1 } })).bedding).toEqual({ Pillow: 1, Blanket: 2 });
+    expect((await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { missing: { Blanket: 1 } })).owes).toEqual({ Blanket: 1 });
+    await ok('desk', 'POST', `/api/bookings/${b.id}/bedding-back`);
+    await ok('desk', 'POST', `/api/bookings/${net.id}/check-out`);
+
+    // With no list at all, a file and a form still go through
+    await ok('editor', 'PUT', '/api/settings', { key: 'beddingKinds', value: [] });
+    expect((await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'No Bedding' }))).bedding).toEqual({});
+    expect(await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: {} }] })).toMatchObject({ saved: 1, errors: [] });
+    expect((await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: { Pillow: 1 } }] })).errors).toHaveLength(1);
+    await ok('editor', 'PUT', '/api/settings', { key: 'beddingKinds', value: KINDS });
+    expect((await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: { Pillow: 1, Blanket: '' } }] })).saved).toBe(1);
+    expect((await ok('desk', 'GET', '/api/bedding')).stock).toEqual(before.stock);
+
+    // A new event starts with none and takes the list over when it is copied
+    const NEW = { name: 'Bedding event', place: 'Surat', startDate: now, endDate: now };
+    const fresh = await ok('owner', 'POST', '/api/events', NEW);
+    expect((await ok('owner', 'GET', '/api/settings', undefined, fresh.id)).beddingKinds).toEqual([]);
+    await ok('owner', 'POST', `/api/events/${fresh.id}/copy`, { from: main });
+    expect((await ok('owner', 'GET', '/api/settings', undefined, fresh.id)).beddingKinds).toEqual(KINDS);
+    await ok('owner', 'DELETE', `/api/events/${fresh.id}`, { name: 'Bedding event' });
+  });
+
   it('adds bedding in lots', async () => {
     const { stock, lots } = await ok('desk', 'GET', '/api/bedding');
     const add = (body: object, who: Who = 'editor') => api.call(who, 'POST', '/api/bedding', body);
-    for (const wrong of [{}, { mattress: 0 }, { pillow: -1 }, { pillow: 1.5 }, { pillow: 5, date: addDays(now, 1) }]) expect((await add(wrong)).status, JSON.stringify(wrong)).toBe(400);
-    expect((await add({ pillow: 5 }, 'desk')).status).toBe(403);
-    const later = (await add({ mattress: 70, note: 'Third' })).body;
-    const early = (await add({ mattress: 100, pillow: 10, date: addDays(now, -9), note: 'First' })).body;
-    const second = (await add({ mattress: 50, date: addDays(now, -5) })).body;
-    expect(second).toMatchObject({ mattress: 50, pillow: 0, blanket: 0, note: '', createdBy: 'editor@example.org' });
+    for (const wrong of [{}, { items: { Mattress: 0 } }, { items: { Pillow: -1 } }, { items: { Pillow: 1.5 } }, { items: { Sofa: 1 } }, { items: { Pillow: 5 }, date: addDays(now, 1) }]) expect((await add(wrong)).status, JSON.stringify(wrong)).toBe(400);
+    expect((await add({ items: { Pillow: 5 } }, 'desk')).status).toBe(403);
+    const later = (await add({ items: { Mattress: 70 }, note: 'Third' })).body;
+    const early = (await add({ items: { Mattress: 100, Pillow: 10 }, date: addDays(now, -9), note: 'First' })).body;
+    const second = (await add({ items: { Mattress: 50 }, date: addDays(now, -5) })).body;
+    expect(second).toMatchObject({ items: { Mattress: 50 }, note: '', createdBy: 'editor@example.org' });
     const after = await ok('desk', 'GET', '/api/bedding');
-    expect(after.stock).toEqual({ mattress: stock.mattress + 220, pillow: stock.pillow + 10, blanket: stock.blanket });
+    expect(after.stock).toEqual({ ...stock, Mattress: stock.Mattress + 220, Pillow: stock.Pillow + 10 });
     expect(after.lots.map((l: { id: string }) => l.id)).toEqual([early.id, second.id, ...lots.map((l: { id: string }) => l.id), later.id]);
-    expect(await ok('editor', 'PUT', `/api/bedding/${second.id}`, { mattress: 55 })).toMatchObject({ mattress: 55, date: addDays(now, -5) });
-    expect((await api.call('editor', 'PUT', `/api/bedding/${second.id}`, { mattress: 0 })).status).toBe(400);
+    expect(await ok('editor', 'PUT', `/api/bedding/${second.id}`, { items: { Mattress: 55 } })).toMatchObject({ items: { Mattress: 55 }, date: addDays(now, -5) });
+    expect((await api.call('editor', 'PUT', `/api/bedding/${second.id}`, { items: { Mattress: 0 } })).status).toBe(400);
     expect((await api.call('desk', 'DELETE', `/api/bedding/${second.id}`)).status).toBe(403);
     for (const l of [later, early, second]) await ok('editor', 'DELETE', `/api/bedding/${l.id}`);
     expect((await api.call('editor', 'DELETE', `/api/bedding/${second.id}`)).status).toBe(404);

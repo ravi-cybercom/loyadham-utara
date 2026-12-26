@@ -101,6 +101,9 @@ test('every page in Gujarati', async ({ page }, info) => {
   await shot('bedding');
   await page.getByRole('button', { name: 'લોટ 2 કાઢી નાખો' }).click();
   await shot('delete-lot');
+  await go('/settings');
+  await page.getByRole('button', { name: 'Pillow કાઢો' }).or(page.getByRole('button', { name: 'ઓશીકું કાઢો' })).click();
+  await shot('remove-kind');
   await go('/guests');
   await page.getByRole('button', { name: /નું બુકિંગ સુધારો$/ }).first().click();
   await shot('edit-booking');

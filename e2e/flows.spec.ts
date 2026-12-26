@@ -36,7 +36,7 @@ test('checks a guest in, warns when the room is full, and checks them out', asyn
   await page.getByRole('searchbox', { name: 'Find a room or guest' }).fill('ટેસ્ટ');
   await page.getByRole('button', { name: /^G-102/ }).click();
   await dialog(page).getByRole('button', { name: 'Check out રમેશભાઈ ટેસ્ટ' }).click();
-  await expect(dialog(page)).toContainText('They were given 1 pillow');
+  await expect(dialog(page)).toContainText('They were given 1 × Pillow');
   await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
   await expect(page.getByText('રમેશભાઈ ટેસ્ટ is checked out')).toBeVisible();
 });
@@ -245,6 +245,63 @@ test('opens a guest from Occupancy, Today and Bookings to change their details',
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
+});
+
+test('each event has its own bedding, or none', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  // A new kind: it can be given, stocked and exported at once
+  await open(page, '/settings', 'Settings');
+  const box = page.getByRole('textbox', { name: 'New kind of bedding' });
+  await box.fill('Mosquito net');
+  await box.press('Enter');
+  await expect(page.getByText('Mosquito net is added')).toBeVisible();
+  await open(page, '/bookings', 'Bookings');
+  await expect(page.getByRole('group', { name: 'Bedding given' }).getByRole('group')).toHaveCount(4);
+  await pickRoom(page, 'a203', 'A-203');
+  await page.getByLabel('Guest’s name').fill('Net Guest');
+  await page.getByRole('button', { name: 'One mosquito net more' }).click();
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/Net Guest is checked in/)).toBeVisible();
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(page.getByRole('button', { name: /^A-203/ })).toContainText(test.info().project.name === 'phone' ? 'A-203' : '1 × Mosquito net');
+  await open(page, '/services?tab=bedding', 'Services');
+  await expect(page.getByRole('region', { name: 'Mosquito net' })).toContainText('with guests');
+  await page.getByRole('button', { name: 'Add stock' }).click();
+  await dialog(page).getByLabel('Mosquito net').fill('20');
+  await dialog(page).getByRole('button', { name: 'Add stock' }).click();
+  await expect(page.getByRole('region', { name: 'Mosquito net' })).toContainText('left of 20');
+
+  // Taking kinds out: those in use say so first
+  await open(page, '/settings', 'Settings');
+  for (const kind of ['Mosquito net', 'Mattress', 'Pillow', 'Blanket']) {
+    await page.getByRole('button', { name: `Remove ${kind}` }).click();
+    await expect(dialog(page)).toContainText('in stock');
+    await dialog(page).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.getByText(`${kind} is removed`)).toBeVisible();
+  }
+  await expect(page.getByText('No bedding for this event')).toBeVisible();
+  await page.screenshot({ path: `screens/${test.info().project.name}/bedding-setting.jpg`, type: 'jpeg', scale: 'css', fullPage: true });
+  await open(page, '/bookings', 'Bookings');
+  await expect(page.getByLabel('Guest’s name')).toBeVisible();
+  await expect(page.getByText('Bedding given')).toHaveCount(0);
+  // What guests have can still come back
+  await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Net Guest');
+  await page.getByRole('button', { name: 'Check out Net Guest' }).click();
+  await expect(dialog(page)).toContainText('They were given 1 × Mosquito net');
+  await dialog(page).getByRole('button', { name: 'Check out', exact: true }).click();
+  await expect(page.getByText(/Net Guest is checked out/)).toBeVisible();
+  await open(page, '/services?tab=bedding', 'Services');
+  await expect(page.getByRole('region', { name: 'Pillow' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Mosquito net' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add stock' })).toHaveCount(0);
+
+  // An event that never had any
+  await changeEvent(page, 'Youth shibir');
+  await open(page, '/services?tab=bedding', 'Services');
+  await expect(page.getByText('No bedding for this event')).toBeVisible();
+  await page.screenshot({ path: `screens/${test.info().project.name}/no-bedding.jpg`, type: 'jpeg', scale: 'css' });
+  await page.getByRole('main').getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
 test('lifts a room under the pointer', async ({ page }, info) => {
@@ -550,14 +607,14 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
 
   await open(page, '/services?tab=bedding', 'Services');
   const owes = page.getByRole('listitem').filter({ hasText: 'Mehul Shah' });
-  await expect(owes).toContainText('1 pillow');
+  await expect(owes).toContainText('1 × Pillow');
   await owes.getByRole('button', { name: /^Mark as returned/ }).click();
   await expect(owes).toHaveCount(0);
   // More stock comes in: it is a lot of its own, added to what was there
-  const blankets = page.getByRole('region', { name: 'Blankets' });
+  const blankets = page.getByRole('region', { name: 'Blanket' });
   await expect(blankets).toContainText('left of 80');
   await page.getByRole('button', { name: 'Add stock' }).click();
-  await dialog(page).getByLabel('Blankets').fill('50');
+  await dialog(page).getByLabel('Blanket').fill('50');
   await expect(dialog(page)).toContainText('130 in all');
   await dialog(page).getByLabel('Note (optional)').fill('From Anand');
   await dialog(page).getByRole('button', { name: 'Add stock' }).click();
@@ -566,7 +623,7 @@ test('checks a family in together, takes one UPI payment, and follows their bedd
   await expect(lot).toContainText('+50');
   await expect(lot).toContainText('From Anand');
   await lot.getByRole('button', { name: 'Edit Lot 4' }).click();
-  await dialog(page).getByLabel('Blankets').fill('70');
+  await dialog(page).getByLabel('Blanket').fill('70');
   await dialog(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(blankets).toContainText('left of 150');
   await page.getByRole('button', { name: 'Delete Lot 4' }).click();

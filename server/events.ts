@@ -66,6 +66,8 @@ export const create = (user: User, body: Body): Promise<EventInfo> => tx(async d
   const event = toEvent(rows[0]);
   await audit(db, event.id, user.email, 'create_event', 'events', event.id, null, event);
   if (body.copyFrom) await copyInto(db, user, event.id, body.copyFrom, body.copyStaff === true);
+  // A new event starts with no bedding, unless it took some over
+  await db.query(`INSERT INTO settings (event_id, key, value) VALUES ($1, 'beddingKinds', '[]') ON CONFLICT (event_id, key) DO NOTHING`, [event.id]);
   return event;
 });
 
@@ -79,12 +81,14 @@ async function copyInto(db: Db, user: User, to: string, from: unknown, staff: bo
      SELECT $2, number, dorm_name, type, floor, capacity, status, description, price, for_gender FROM rooms WHERE event_id = $1
      ON CONFLICT (event_id, number) DO NOTHING`, [source, to]);
   await db.query(
-    'INSERT INTO settings (event_id, key, value) SELECT $2, key, value FROM settings WHERE event_id = $1 ON CONFLICT (event_id, key) DO NOTHING', [source, to]);
+    `INSERT INTO settings (event_id, key, value) SELECT $2, key, value FROM settings WHERE event_id = $1
+     ON CONFLICT (event_id, key) DO UPDATE SET value = EXCLUDED.value WHERE settings.key = 'beddingKinds' AND settings.value = '[]'`, [source, to]);
   // All of its bedding goes along as the first lot
   await db.query(
-    `INSERT INTO bedding_lots (event_id, mattress, pillow, blanket, created_by)
-     SELECT $2, SUM(mattress), SUM(pillow), SUM(blanket), $3 FROM bedding_lots WHERE event_id = $1
-       AND NOT EXISTS (SELECT 1 FROM bedding_lots WHERE event_id = $2) HAVING COUNT(*) > 0`, [source, to, user.email]);
+    `INSERT INTO bedding_lots (event_id, items, created_by)
+     SELECT $2, jsonb_object_agg(kind, n), $3 FROM (
+       SELECT kind, SUM(n::int) AS n FROM bedding_lots, jsonb_each_text(items) AS x(kind, n) WHERE event_id = $1 GROUP BY kind) stock
+     WHERE NOT EXISTS (SELECT 1 FROM bedding_lots WHERE event_id = $2) HAVING COUNT(*) > 0`, [source, to, user.email]);
   const people = staff ? await db.query(
     `INSERT INTO staff (event_id, name, role, department, email, phone, shift, status, join_date)
      SELECT $2, name, role, department, email, phone, shift, status, join_date FROM staff s WHERE event_id = $1

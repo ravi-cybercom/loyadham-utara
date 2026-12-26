@@ -22,7 +22,7 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 
 - **Families:** one form for up to 20 people, in one room or in separate rooms for men and women, with one payment shared out among them. They can have the same phone number and dates or their own, and arrive, leave and cancel together or one by one.
 - **Rooms for men and for women:** a room is for anyone, only men or only women. Nobody else gets a bed there, except children, who can stay with either parent.
-- **Bedding:** **Services > Bedding** shows how many mattresses, pillows and blankets are left, each lot of stock that came in, and who left without giving theirs back.
+- **Bedding:** **Services > Bedding** shows how many of each kind are left, each lot of stock that came in, and who left without giving theirs back. **Settings > Bedding** holds the kinds for the open event, like Mattress or Pillow. With none there, nobody is asked about bedding in that event. A new event starts with none, unless it is copied from another.
 - **WhatsApp:** opens a chat with the receipt already written. Someone still presses Send there; nothing is sent by itself.
 - **Excel:** every list has an **Excel** button to save it. Rooms and guests can also come in from a file, all of it or none when a row has a fault.
 - **A new event** can start with the rooms, prices and staff of an old one.

@@ -4,8 +4,9 @@ import { Download, FileSpreadsheet, FileUp } from 'lucide-react';
 import type { ImportResult } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh } from '../lib/data';
-import { GUEST_INPUTS, readExcel, ROOM_INPUTS, saveExample, saveExcel, type Sheet } from '../lib/excel';
+import { guestInputs, readExcel, ROOM_INPUTS, saveExample, saveExcel, withBedding, type Sheet } from '../lib/excel';
 import { useEvent } from '../lib/session';
+import { useBeddingKinds } from './bookings';
 import { toast } from './toast';
 import { Button, Dialog, Notice, Segments, Switch, useAction } from './ui';
 
@@ -22,13 +23,15 @@ export function ExportButton({ name, sheets, disabled }: { name: string; sheets:
 }
 
 const KINDS = {
-  rooms: { inputs: ROOM_INPUTS, path: '/api/rooms/import', title: 'Add rooms from Excel', example: 'Example rooms' },
-  guests: { inputs: GUEST_INPUTS, path: '/api/bookings/import', title: 'Add guests from Excel', example: 'Example guests' },
+  rooms: { path: '/api/rooms/import', title: 'Add rooms from Excel', example: 'Example rooms' },
+  guests: { path: '/api/bookings/import', title: 'Add guests from Excel', example: 'Example guests' },
 };
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export function ImportDialog({ kind, onClose }: { kind: keyof typeof KINDS; onClose: () => void }) {
-  const { inputs, path, title, example } = KINDS[kind];
+  const { path, title, example } = KINDS[kind];
+  const beddingKinds = useBeddingKinds();
+  const inputs = kind === 'rooms' ? ROOM_INPUTS : guestInputs(beddingKinds);
   const one = kind === 'rooms' ? 'room' : 'guest';
   const [file, setFile] = useState('');
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
@@ -50,7 +53,7 @@ export function ImportDialog({ kind, onClose }: { kind: keyof typeof KINDS; onCl
   };
   const send = () => run(async () => {
     setFaults([]);
-    const done = await api<ImportResult>('POST', path, kind === 'rooms' ? { rows, update } : { rows, kind: arrival });
+    const done = await api<ImportResult>('POST', path, kind === 'rooms' ? { rows, update } : { rows: rows.map(withBedding), kind: arrival });
     if (done.errors.length) return setFaults(done.errors);
     refresh();
     toast([done.saved > 0 && `${many(done.saved, one)} added`, done.updated > 0 && `${many(done.updated, one)} changed`, done.skipped > 0 && `${many(done.skipped, one)} already here`].filter(Boolean).join(', '));

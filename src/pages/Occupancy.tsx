@@ -2,9 +2,9 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { amountDue, dueState, occupancyStatus, rupees } from '../../shared/rules';
+import { addUp, amountDue, dueState, occupancyStatus, rupees, beddingText } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
-import { beddingText, FOR, ForChip, MoveDialog, RoomGuests, type Move } from '../components/bookings';
+import { FOR, ForChip, MoveDialog, RoomGuests, useBeddingKinds, type Move } from '../components/bookings';
 import { Filter, Filters, SearchBox } from '../components/fields';
 import { Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
@@ -149,8 +149,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
     [n(g => g.gender === 'Male' && g.ageCategory !== 'Child'), 'men'], [n(g => g.gender === 'Female' && g.ageCategory !== 'Child'), 'women'],
     [children, children === 1 ? 'child' : 'children'],
   ].filter(([c]) => c).map(([c, label]) => `${c} ${c === 1 && label === 'men' ? 'man' : c === 1 && label === 'women' ? 'woman' : label}`);
-  const sum = (k: 'mattress' | 'pillow' | 'blanket') => r.guests.reduce((s, g) => s + g[k], 0);
-  const bedding = beddingText({ mattress: sum('mattress'), pillow: sum('pillow'), blanket: sum('blanket') });
+  const bedding = beddingText(addUp(r.guests.map(g => g.bedding)), useBeddingKinds());
 
   return (
     <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left card-press ${r.active ? '' : 'opacity-65'}`}>

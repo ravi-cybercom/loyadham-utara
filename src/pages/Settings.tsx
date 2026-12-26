@@ -2,10 +2,10 @@ import { lazy, Suspense, useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { upiLink } from '../../shared/rules';
-import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
+import type { AuditEntry, BeddingState, Settings as SettingsData } from '../../shared/types';
 import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
-import { Button, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
+import { Button, Confirm, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -19,6 +19,7 @@ export default function Settings() {
   const canEdit = useCan(ROUTES['PUT /api/settings']);
   const owner = useCan(ROUTES['GET /api/audit-logs']);
   const state = useApi<SettingsData>(canEdit ? '/api/settings' : null);
+  const stock = useApi<BeddingState>(useCan(ROUTES['GET /api/bedding']) && canEdit ? '/api/bedding' : null).data;
 
   return (
     <div className="max-w-3xl">
@@ -39,6 +40,11 @@ export default function Settings() {
           <Loaded state={state} rows={3}>{s => <>
             {owner && <Upi key={s.upi.id + s.upi.name} upi={s.upi} />}
             <ListEditor name="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} />
+            <ListEditor name="beddingKinds" title="Bedding" note="What you give guests in this event. With nothing here, bookings and check-in don’t ask about bedding." one="kind of bedding" items={s.beddingKinds}
+              empty="No bedding for this event" inUse={kind => {
+                const [out, had] = [(stock?.out[kind] ?? 0) + (stock?.missing[kind] ?? 0), stock?.stock[kind] ?? 0];
+                return out || had ? `${out} with guests or not returned, ${had} in stock. These numbers are kept, and show again if you add ${kind} again.` : '';
+              }} />
             <ListEditor name="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} />
           </>}</Loaded>
         )}
@@ -82,7 +88,11 @@ function Upi({ upi }: { upi: SettingsData['upi'] }) {
 }
 
 /** Each change saves at once, so there is no Save button to forget. */
-function ListEditor({ name, title, note, one, items }: { name: string; title: string; note: string; one: string; items: string[] }) {
+function ListEditor({ name, title, note, one, items, empty, inUse }: {
+  name: string; title: string; note: string; one: string; items: string[];
+  /** what an empty list says; without it, one entry must stay */ empty?: string; /** what to know before this one is removed */ inUse?: (item: string) => string;
+}) {
+  const [removing, setRemoving] = useState('');
   const [text, setText] = useState('');
   const { busy, error, setError, run } = useAction();
   const save = (value: string[], done: string) => run(async () => {
@@ -91,8 +101,9 @@ function ListEditor({ name, title, note, one, items }: { name: string; title: st
     refresh();
     toast(done);
   });
+  const remove = (item: string) => save(items.filter(i => i !== item), `${item} is removed`);
   const add = () => {
-    const value = text.trim();
+    const value = text.replace(/\s+/g, ' ').trim();
     if (!value) return;
     if (items.some(i => i.toLowerCase() === value.toLowerCase())) return setError(`${value} is already in the list`);
     void save([...items, value], `${value} is added`);
@@ -102,19 +113,21 @@ function ListEditor({ name, title, note, one, items }: { name: string; title: st
       <h2 className="text-[21px]">{title}</h2>
       <p className="mt-1 mb-4 text-muted">{note}</p>
       {error && <Notice tone="red">{error}</Notice>}
-      <ul className="mb-4 flex flex-wrap gap-2">
+      {!items.length && <p className="mb-4 rounded-[11px] bg-sunken px-4 py-3">{empty}</p>}
+      {items.length > 0 && <ul className="mb-4 flex flex-wrap gap-2">
         {items.map(item => (
           <li key={item} className="flex items-center rounded-full border border-(--line-strong) pl-4">
             {item}
-            <button className="grid size-10 place-items-center rounded-full text-muted hover:text-red disabled:opacity-40" disabled={busy || items.length === 1}
-              aria-label={`Remove ${item}`} onClick={() => save(items.filter(i => i !== item), `${item} is removed`)}><X size={16} aria-hidden /></button>
+            <button className="grid size-10 place-items-center rounded-full text-muted hover:text-red disabled:opacity-40" disabled={busy || (!empty && items.length === 1)}
+              aria-label={`Remove ${item}`} onClick={() => (inUse?.(item) ? setRemoving(item) : remove(item))}><X size={16} aria-hidden /></button>
           </li>
         ))}
-      </ul>
+      </ul>}
       <form className="flex gap-2" onSubmit={e => { e.preventDefault(); add(); }}>
         <input className="input" aria-label={`New ${one}`} placeholder={`New ${one}`} maxLength={30} value={text} onChange={e => setText(e.target.value)} />
         <Button type="submit" icon={Plus} busy={busy} disabled={!text.trim()}>Add</Button>
       </form>
+      {removing && <Confirm title={`Remove ${removing}?`} action="Remove" look="danger" onClose={() => setRemoving('')} onConfirm={async () => { await remove(removing); }}>{inUse?.(removing)}</Confirm>}
     </section>
   );
 }

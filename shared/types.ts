@@ -103,7 +103,8 @@ export interface Payment {
 export type PaidVia = 'Cash' | 'UPI';
 export interface Receipt { date: string; amount: number; via: PaidVia | ''; by: string }
 
-export interface Bedding { mattress: number; pillow: number; blanket: number }
+/** How many of each kind, by the name it has in Settings. A kind with none is left out. */
+export type Bedding = Record<string, number>;
 
 export interface Booking extends Payment {
   id: string;
@@ -121,9 +122,8 @@ export interface Booking extends Payment {
   daysStay: number;
   status: BookingStatus;
   bookingType: BookingType;
-  pillow: number;
-  blanket: number;
-  mattress: number;
+  /** what they were given */
+  bedding: Bedding;
   notes: string;
   /** the same for everyone who booked together; empty for one person */
   familyId: string;
@@ -148,13 +148,13 @@ export interface Dashboard {
 }
 
 /** Bedding that came in on one day. All of them together are the event's stock. */
-export interface BeddingLot extends Bedding { id: string; date: string; note: string; createdBy: string }
+export interface BeddingLot { id: string; date: string; items: Bedding; note: string; createdBy: string }
 
 /** Where the event's bedding is. */
 export interface BeddingState {
   /** the first one first */
   lots: BeddingLot[];
-  /** how many the event has; all zero until someone fills it in */
+  /** how many the event has; empty until someone fills it in */
   stock: Bedding;
   /** with guests who are staying */
   out: Bedding;
@@ -229,6 +229,8 @@ export interface Page<T> {
 export interface Settings {
   roomTypes: string[];
   maintCategories: string[];
+  /** the kinds of bedding that guests can get; none hides bedding in this event */
+  beddingKinds: string[];
   /** where guests pay by UPI; an empty id shows no QR code */
   upi: { id: string; name: string };
 }

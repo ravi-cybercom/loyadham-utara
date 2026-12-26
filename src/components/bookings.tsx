@@ -3,8 +3,8 @@ import { useMemo, useRef, useState } from 'react';
 import { BedDouble, Check, Clock, MessageCircle, TriangleAlert } from 'lucide-react';
 import { showDate, showNear } from '../../shared/dates';
 import { ROUTES } from '../../shared/access';
-import { addBedding, amountDue, beddingCount, beddingText, dueOut, dueState, NO_BEDDING, occupancyStatus, rupees } from '../../shared/rules';
-import type { BeddingState, Booking, RoomWithCounts } from '../../shared/types';
+import { addUp, amountDue, beddingCount, beddingText, dueOut, dueState, occupancyStatus, rupees, withOwn } from '../../shared/rules';
+import type { Bedding as Counts, BeddingState, Booking, RoomWithCounts, Settings } from '../../shared/types';
 import { api, HttpError } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
@@ -14,10 +14,8 @@ import { comesToo, FamilyList, leavesToo, roomsOf, useFamily } from './family';
 import { Drop } from './fields';
 import { NOT_PAID, PayChip, PayDialog, payBody, PaymentFields, payNote } from './payments';
 import { toast } from './toast';
-import { Bedding, Button, Chip, Confirm, Dialog, Field, NO_EXTRAS, Notice, Switch, useAction } from './ui';
+import { Bedding, Button, Chip, Confirm, Dialog, Field, Notice, Switch, useAction } from './ui';
 
-const THINGS = [['mattress', 'mattresses'], ['pillow', 'pillows'], ['blanket', 'blankets']] as const;
-export { beddingText };
 
 /** A line may break between these facts, never inside one. */
 export const Facts = ({ of }: { of: string[] }) => {
@@ -48,29 +46,30 @@ const dueOf = (all: Booking[]) => all.reduce((n, b) => n + amountDue(b), 0);
 const whom = (all: Booking[]) => (all.length === 1 ? all[0].guestName : `${all[0].guestName} and ${all.length - 1} ${all.length === 2 ? 'other' : 'others'}`);
 const areIs = (all: Booking[]) => (all.length === 1 ? 'is' : 'are');
 
+const NO_KINDS: string[] = [];
+/** The kinds of bedding that this event has, in the order of Settings */
+export const useBeddingKinds = () => useApi<Settings>('/api/settings').data?.beddingKinds ?? NO_KINDS;
+
 /** How much bedding is left to give, once someone has filled in how much there is. */
-export function useBeddingLeft() {
+export function useBeddingLeft(kinds: string[]) {
   const allowed = useCan(ROUTES['GET /api/bedding']);
-  const data = useApi<BeddingState>(allowed ? '/api/bedding' : null).data;
-  if (!data || !beddingCount(data.stock)) return undefined;
-  const left = THINGS.filter(([k]) => data.stock[k]).map(([one, many]) => {
-    const n = data.stock[one] - data.out[one] - data.missing[one];
-    return `${n} ${n === 1 ? one : many}`;
-  });
-  return `Left to give: ${left.join(', ')}`;
+  const data = useApi<BeddingState>(allowed && kinds.length ? '/api/bedding' : null).data;
+  const left = kinds.filter(k => data?.stock[k]).map(k => `${data!.stock[k] - (data!.out[k] ?? 0) - (data!.missing[k] ?? 0)} × ${k}`);
+  return left.length ? `Left to give: ${left.join(', ')}` : undefined;
 }
 
 export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
-  const [extras, setExtras] = useState(NO_EXTRAS);
+  const kinds = useBeddingKinds();
+  const [bedding, setBedding] = useState<Counts>({});
   const [pay, setPay] = useState(NOT_PAID);
   const family = useFamily(booking, comesToo);
-  const left = useBeddingLeft();
+  const left = useBeddingLeft(kinds);
   const due = dueOf(family.all);
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Check in ${whom(family.all)}`} note={`Room ${booking.roomNo}`} width={460} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/check-in`, { ...extras, ...payBody(pay), family: family.ids });
+        await api('POST', `/api/bookings/${booking.id}/check-in`, { bedding, ...payBody(pay), family: family.ids });
         refresh();
         toast(`${whom(family.all)} ${areIs(family.all)} checked in`);
         onClose();
@@ -81,7 +80,7 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
       <div className="space-y-4">
         <FamilyList family={family} onChange={() => setPay(NOT_PAID)} />
         {due > 0 ? <PaymentFields price={due} people={family.all.length} before={partOf(family.all)} note={payNote(booking)} value={pay} onChange={setPay} /> : booking.paid && <PayChip booking={booking} />}
-        <Bedding value={extras} onChange={setExtras} hint={left} />
+        <Bedding kinds={kinds} value={bedding} onChange={setBedding} hint={left} />
       </div>
     </Dialog>
   );
@@ -89,16 +88,17 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
 
 export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const family = useFamily(booking, leavesToo);
-  const given = family.all.reduce((sum, b) => addBedding(sum, b), NO_BEDDING);
+  const kinds = useBeddingKinds();
+  const given = addUp(family.all.map(b => b.bedding));
   const due = dueOf(family.all);
   const [pay, setPay] = useState(NOT_PAID);
   const [back, setBack] = useState(true);
-  const [missing, setMissing] = useState(NO_EXTRAS);
+  const [missing, setMissing] = useState<Counts>({});
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Check out ${whom(family.all)}?`} width={440} onClose={onClose}
       onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/check-out`, { ...payBody(pay), family: family.ids, missing: back ? NO_EXTRAS : missing });
+        await api('POST', `/api/bookings/${booking.id}/check-out`, { ...payBody(pay), family: family.ids, missing: back ? {} : missing });
         refresh();
         toast(`${whom(family.all)} ${areIs(family.all)} checked out`);
         onClose();
@@ -107,10 +107,10 @@ export function CheckOutDialog({ booking, onClose }: { booking: Booking; onClose
       {error && <Notice tone="red">{error}</Notice>}
       <div className="space-y-4">
         <p>{family.all.length > 1 ? `This frees ${family.all.length} beds in ${roomsOf(family.all)}.` : `This frees their bed in room ${booking.roomNo}.`}</p>
-        <FamilyList family={family} onChange={() => { setPay(NOT_PAID); setMissing(NO_EXTRAS); setBack(true); }} />
+        <FamilyList family={family} onChange={() => { setPay(NOT_PAID); setMissing({}); setBack(true); }} />
         {beddingCount(given) > 0 && <div className="space-y-3 rounded-[14px] border border-line p-4">
-          <Switch label="All bedding is back" hint={`They were given ${beddingText(given)}`} checked={back} onChange={on => { setBack(on); setMissing(on ? NO_EXTRAS : given); }} />
-          {!back && <Bedding title="Not returned" max={given} value={missing} onChange={setMissing} />}
+          <Switch label="All bedding is back" hint={`They were given ${beddingText(given, kinds)}`} checked={back} onChange={on => { setBack(on); setMissing(on ? {} : given); }} />
+          {!back && <Bedding title="Not returned" kinds={withOwn(kinds, given).filter(k => given[k])} max={given} value={missing} onChange={setMissing} />}
         </div>}
         {due > 0 && <div>
           {!pay.paid && <Notice tone="amber">{rupees(due)} is not paid yet. If they leave without paying, it stays on the not paid list.</Notice>}

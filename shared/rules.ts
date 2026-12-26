@@ -20,11 +20,10 @@ export class HttpError extends Error {
 
 const bad = (message: string) => new HttpError(400, message);
 
-export const NO_BEDDING: Bedding = { mattress: 0, pillow: 0, blanket: 0 };
-
 export const DEFAULT_SETTINGS: Settings = {
   roomTypes: ['General', 'VIP', 'NRI', 'Guest', 'Volunteer'],
   maintCategories: ['Electrical', 'Plumbing', 'Furniture', 'Cleaning', 'Other'],
+  beddingKinds: [],
   upi: { id: '', name: '' },
 };
 
@@ -125,34 +124,35 @@ function settleDates(b: BookingFields, now: string): BookingFields {
   return out;
 }
 
-export function newBooking(body: Body, now = today()): BookingFields {
+/** `kinds` are the kinds of bedding that the event has. */
+export function newBooking(body: Body, kinds: string[], now = today()): BookingFields {
   const bookingType = oneOf(body.bookingType, ['Walk-In', 'Reservation'] as const, 'Booking type', 'Walk-In');
   return checkBooking({
     ...body,
     bookingType,
     status: bookingType === 'Reservation' ? 'Reserved' : 'Checked In',
-  }, now);
+  }, kinds, now);
 }
 
 /**
  * Everyone on one form: they share the city, and the phone, room and days unless
  * someone has their own. The bedding and notes stay with the first.
  */
-export function familyBookings(body: Body, now = today()): BookingFields[] {
+export function familyBookings(body: Body, kinds: string[], now = today()): BookingFields[] {
   const people = body.people ?? [];
   if (!Array.isArray(people) || people.length >= MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
-  return [newBooking(body, now), ...people.map((p: Body) => newBooking({
-    ...body, guestName: p?.guestName, contact: p?.contact ?? body.contact, gender: p?.gender, ageCategory: p?.ageCategory, ...NO_BEDDING, notes: '',
+  return [newBooking(body, kinds, now), ...people.map((p: Body) => newBooking({
+    ...body, guestName: p?.guestName, contact: p?.contact ?? body.contact, gender: p?.gender, ageCategory: p?.ageCategory, bedding: {}, notes: '',
     roomNo: p?.roomNo || body.roomNo, estCheckIn: p?.estCheckIn || body.estCheckIn, estCheckOut: p?.estCheckOut ?? body.estCheckOut,
-  }, now))];
+  }, kinds, now))];
 }
 
-/** An edit: what the form sent, on top of what is stored. */
-export function editBooking(existing: Booking, body: Body, now = today()): BookingFields {
-  return checkBooking({ ...existing, ...body, bookingType: body.bookingType ?? existing.bookingType }, now, existing.contact);
+/** An edit: what the form sent, on top of what is stored. A kind of bedding they have stays, also when it left the list. */
+export function editBooking(existing: Booking, body: Body, kinds: string[], now = today()): BookingFields {
+  return checkBooking({ ...existing, ...body, bookingType: body.bookingType ?? existing.bookingType }, withOwn(kinds, existing.bedding), now, existing.contact);
 }
 
-function checkBooking(b: Body, now: string, contact?: string): BookingFields {
+function checkBooking(b: Body, kinds: string[], now: string, contact?: string): BookingFields {
   const guestName = cleanName(b.guestName);
   const roomNo = text(b.roomNo, 20);
   if (!guestName) throw bad('Please enter the guest’s name');
@@ -171,18 +171,10 @@ function checkBooking(b: Body, now: string, contact?: string): BookingFields {
     daysStay: 0,
     status: oneOf(b.status, BOOKING_STATUSES, 'Status', 'Checked In'),
     bookingType: oneOf(b.bookingType, ['Walk-In', 'Reservation'] as const, 'Booking type', 'Walk-In'),
-    pillow: count(b.pillow, 'Pillows'),
-    blanket: count(b.blanket, 'Blankets'),
-    mattress: count(b.mattress, 'Mattresses'),
+    bedding: checkBedding(b.bedding, kinds),
     notes: longText(b.notes, 500),
   }, now);
 }
-
-export const extras = (body: Body) => ({
-  pillow: count(body.pillow, 'Pillows'),
-  blanket: count(body.blanket, 'Blankets'),
-  mattress: count(body.mattress, 'Mattresses'),
-});
 
 // ── Payments ──────────────────────────────────────────────────────────────────
 export const unpaid = (price: number): Payment => ({ price, paid: false, amountPaid: 0, receipts: [], paidAt: '', paidBy: '', paidVia: '' });
@@ -246,10 +238,10 @@ export const amountDue = (b: Paying) => (b.paid || b.status === 'Cancelled' ? 0 
 export const discountOf = (b: Pick<Booking, 'price' | 'paid' | 'amountPaid'>) => (b.paid ? Math.max(0, b.price - b.amountPaid) : 0);
 
 // Moving a booking along: arrive, leave, cancel
-function arrive(b: Booking, body: Body): Partial<Booking> {
+function arrive(b: Booking, body: Body, kinds: string[]): Partial<Booking> {
   if (b.status !== 'Reserved') throw new HttpError(409, `${b.guestName} is already ${b.status.toLowerCase()}`);
   const now = today();
-  return { status: 'Checked In', checkIn: now, estCheckOut: b.estCheckOut && b.estCheckOut < now ? '' : b.estCheckOut, ...extras(body) };
+  return { status: 'Checked In', checkIn: now, estCheckOut: b.estCheckOut && b.estCheckOut < now ? '' : b.estCheckOut, bedding: checkBedding(body.bedding, kinds) };
 }
 
 function leave(b: Booking): Partial<Booking> {
@@ -272,7 +264,7 @@ export type Step = 'check_in' | 'check_out' | 'cancel' | 'take_payment' | 'beddi
  * Moves one booking, or a whole family at once. The first is the one that was pressed: bedding
  * belongs to it, and one payment is shared out among everyone who still owes.
  */
-export function moveAll(step: Step, all: Booking[], body: Body, by: string): Partial<Booking>[] {
+export function moveAll(step: Step, all: Booking[], body: Body, by: string, kinds: string[]): Partial<Booking>[] {
   const [lead] = all;
   const dues = all.map(amountDue);
   const paying = step === 'take_payment' || body.paid === true;
@@ -282,39 +274,58 @@ export function moveAll(step: Step, all: Booking[], body: Body, by: string): Par
     if (step === 'take_payment') throw new HttpError(409, `${lead.guestName} has nothing to pay`);
   }
   const payments = paying ? splitPayment(all.map(paymentOf), { ...body, paid: true }, by) : [];
-  const given = all.reduce((sum, b) => addBedding(sum, b), NO_BEDDING);
+  const given = addUp(all.map(b => b.bedding));
   return all.map((b, i) => ({
-    ...(step === 'check_in' ? arrive(b, i ? {} : body)
-      : step === 'check_out' ? { ...leave(b), owes: i ? NO_BEDDING : notReturned(body.missing, given) }
+    ...(step === 'check_in' ? arrive(b, i ? {} : body, kinds)
+      : step === 'check_out' ? { ...leave(b), owes: i ? {} : notReturned(body.missing, given) }
       : step === 'cancel' ? cancelled(b, body)
-      : step === 'bedding_back' ? { owes: NO_BEDDING } : {}),
+      : step === 'bedding_back' ? { owes: {} } : {}),
     ...(dues[i] ? payments[i] : {}),
   }));
 }
 
 // ── Bedding ───────────────────────────────────────────────────────────────────
-export const addBedding = (a: Bedding, b: Bedding): Bedding =>
-  ({ mattress: a.mattress + b.mattress, pillow: a.pillow + b.pillow, blanket: a.blanket + b.blanket });
-export const beddingCount = (b: Bedding) => b.mattress + b.pillow + b.blanket;
-/** "1 mattress, 2 pillows" */
-export const beddingText = (b: Bedding) => ([['mattress', 'mattresses'], ['pillow', 'pillows'], ['blanket', 'blankets']] as const)
-  .filter(([one]) => b[one] > 0).map(([one, many]) => `${b[one]} ${b[one] === 1 ? one : many}`).join(', ');
+const MAX_KINDS = 10;
+export const beddingCount = (b: Bedding) => Object.values(b).reduce((n, x) => n + x, 0);
 
-export function checkLot(body: Body, existing?: BeddingLot): Omit<BeddingLot, 'id' | 'createdBy'> {
+/** All of it together */
+export function addUp(list: Bedding[]): Bedding {
+  const sum: Bedding = {};
+  for (const b of list) for (const [kind, n] of Object.entries(b)) if (n) sum[kind] = (sum[kind] ?? 0) + n;
+  return sum;
+}
+
+/** The event's kinds, and after them those that only `b` still has: a kind can leave the list while guests have it. */
+export const withOwn = (kinds: string[], ...all: Bedding[]) => [...new Set([...kinds, ...all.flatMap(b => Object.keys(b).filter(k => b[k] > 0))])];
+
+/** "1 × Mattress, 2 × Pillow", in the order of Settings */
+export const beddingText = (b: Bedding, kinds: string[]) => withOwn(kinds, b).filter(k => b[k] > 0).map(k => `${b[k]} × ${k}`).join(', ');
+
+/** Counts for the kinds that are allowed, without the empty ones */
+function checkBedding(sent: unknown, kinds: string[], max?: number): Bedding {
+  const given = new Map<string, number>();
+  for (const [name, n] of Object.entries(sent && typeof sent === 'object' ? sent : {})) {
+    const amount = count(n, text(name, 30), max);
+    if (!amount) continue;
+    if (!kinds.includes(name)) throw bad(`${text(name, 30)} is no longer in this event’s bedding list. Please load the page again.`);
+    given.set(name, amount);
+  }
+  return Object.fromEntries(kinds.filter(k => given.has(k)).map(k => [k, given.get(k)!]));
+}
+
+export function checkLot(body: Body, kinds: string[], existing?: BeddingLot): Omit<BeddingLot, 'id' | 'createdBy'> {
   const b = { ...existing, ...body };
-  const lot = {
-    date: date(b.date, 'The date') || today(), note: text(b.note, 100),
-    mattress: count(b.mattress, 'Mattresses', 100_000), pillow: count(b.pillow, 'Pillows', 100_000), blanket: count(b.blanket, 'Blankets', 100_000),
-  };
-  if (!beddingCount(lot)) throw bad('Please enter how many came in');
+  const lot = { date: date(b.date, 'The date') || today(), note: text(b.note, 100), items: checkBedding(b.items, withOwn(kinds, existing?.items ?? {}), 100_000) };
+  if (!beddingCount(lot.items)) throw bad('Please enter how many came in');
   if (lot.date > today()) throw bad('Please choose today or an earlier day');
   return lot;
 }
-export const stockOf = (lots: Bedding[]) => lots.reduce<Bedding>((sum, l) => addBedding(sum, l), NO_BEDDING);
+export const stockOf = (lots: BeddingLot[]) => addUp(lots.map(l => l.items));
 
+/** What stays away can't be more than what they were given. */
 function notReturned(sent: unknown, given: Bedding): Bedding {
-  const b = extras((sent ?? {}) as Body);
-  return { mattress: Math.min(b.mattress, given.mattress), pillow: Math.min(b.pillow, given.pillow), blanket: Math.min(b.blanket, given.blanket) };
+  const b = (sent ?? {}) as Body;
+  return addUp(Object.entries(given).map(([kind, n]) => ({ [kind]: Math.min(n, count(b[kind], kind)) })));
 }
 
 export const takesBed = (status: BookingStatus) => status === 'Checked In' || status === 'Reserved';
@@ -558,9 +569,16 @@ export function checkSetting(body: Body, role: Role): { key: keyof Settings; val
     if (id && !UPI_ID.test(id)) throw bad('That UPI ID doesn’t look right. It’s like name@bank.');
     return { key, value: { id, name: id ? text(v.name, 50) : '' } };
   }
-  if (key !== 'roomTypes' && key !== 'maintCategories') throw bad('Unknown setting');
+  if (key !== 'roomTypes' && key !== 'maintCategories' && key !== 'beddingKinds') throw bad('Unknown setting');
   if (!Array.isArray(value)) throw bad('That setting must be a list');
   const list = [...new Set(value.map(v => text(v, 30)).filter(Boolean))].slice(0, 50);
+  if (key === 'beddingKinds') {
+    if (list.length > MAX_KINDS) throw bad(`An event can have at most ${MAX_KINDS} kinds of bedding`);
+    // The names are keys of an object later on
+    if (list.some(name => name in {})) throw bad('Please choose another name');
+    if (new Set(list.map(name => name.toLowerCase())).size < list.length) throw bad('Each kind of bedding needs a name of its own');
+    return { key, value: list };
+  }
   if (!list.length) throw bad('Keep at least one entry in the list');
   return { key, value: list };
 }
@@ -660,13 +678,13 @@ export function planRooms(rows: unknown, existing: Room[], update: boolean, gues
 export type NewBooking = BookingFields & Payment & { family: string };
 
 /** Checks every guest in the file against the rooms, counting the beds as they fill. */
-export function planGuests(rows: unknown, kind: unknown, rooms: RoomWithCounts[], by: string) {
+export function planGuests(rows: unknown, kind: unknown, rooms: RoomWithCounts[], by: string, kinds: string[]) {
   const bookingType = oneOf(kind, ['Walk-In', 'Reservation'] as const, 'Kind', 'Reservation');
   const beds = new Map(rooms.map(r => [r.number.toLowerCase(), { room: r, taken: r.checkedIn + r.reserved }]));
   const bookings: NewBooking[] = [];
   const errors = eachRow(rows, row => {
     const arriving = bookingType === 'Walk-In' ? { checkIn: row.arrive } : { estCheckIn: row.arrive };
-    const b = newBooking({ ...row, ...arriving, checkOut: '', estCheckOut: row.leave, bookingType });
+    const b = newBooking({ ...row, ...arriving, checkOut: '', estCheckOut: row.leave, bookingType }, kinds);
     const place = beds.get(b.roomNo.toLowerCase());
     if (!place) throw bad(`There is no room ${b.roomNo}`);
     checkFits(place.room, [b]);
