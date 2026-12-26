@@ -4,13 +4,13 @@ import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shar
 import { addDays, today } from '../../shared/dates';
 import {
   addBedding, amountDue, askOnce, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, paymentOf,
+  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, isFull, moveAll, paymentOf,
   needsRepair, NO_BEDDING, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
   takesBed, tidyCities, unpaid, type BookingFields, type Place, type Step,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
-  Account, AuditEntry, BeddingLot, BeddingState, Booking, EventDetails, EventInfo, GuestRequest, GuestSummary, ImportResult, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
+  Account, AuditEntry, BeddingLot, BeddingState, Booking, EventDetails, EventInfo, GuestRequest, ImportResult, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
@@ -311,41 +311,18 @@ const handlers: Record<RouteKey, Handler> = {
   'GET /api/reports': ({ data, query }) =>
     buildReport(data.bookings, new Map(data.rooms.map(r => [r.number, r.dormName])), reportRange(query)),
 
-  'GET /api/guests': ({ data, query }) => {
-    const q = guestSearch(query.q);
-    const people = new Map<string, GuestSummary>();
-    const rows = data.bookings
-      .filter(b => b.status !== 'Cancelled' && (!q || has(b.guestName, q) || has(b.contact, q) || has(b.city, q)))
-      .sort((a, b) => firstDay(b).localeCompare(firstDay(a)) || b.bookingId - a.bookingId);
-    for (const b of rows) {
-      const key = `${b.guestName.toLowerCase()}|${b.contact}`;
-      const seen = people.get(key);
-      if (seen) {
-        seen.stays++;
-        seen.paid += b.amountPaid;
-        seen.due += amountDue(b);
-      } else {
-        people.set(key, {
-          name: b.guestName, contact: b.contact, city: b.city, gender: b.gender, stays: 1,
-          lastStatus: b.status, lastRoom: b.roomNo, lastDate: firstDay(b), paid: b.amountPaid, due: amountDue(b),
-        });
-      }
-    }
-    return paged([...people.values()], query);
-  },
-
   'GET /api/bookings/active': ({ data }) => [...active(data)].reverse(),
   'GET /api/bookings': ({ data, query }) => {
     const f = bookingFilters(query);
     return paged(data.bookings.filter(b =>
-      (!f.room || same(b.roomNo, f.room)) && (!f.roomType || data.rooms.some(r => r.number === b.roomNo && r.type === f.roomType)) && (!f.name || has(b.guestName, f.name)) && (!f.city || same(b.city, f.city))
-      && (!f.contact || has(b.contact, f.contact)) && (!f.status || b.status === f.status)
+      (!f.room || same(b.roomNo, f.room)) && (!f.roomType || data.rooms.some(r => r.number === b.roomNo && r.type === f.roomType)) && (!f.q || has(b.guestName, f.q) || has(b.contact, f.q) || has(b.city, f.q)) && (!f.city || same(b.city, f.city))
+      && (!f.status || b.status === f.status)
       && (!f.payment || (f.payment === 'paid' ? b.paid : amountDue(b) > 0 && (f.payment === 'due' || b.amountPaid > 0)))
       && (!f.gender || b.gender === f.gender) && (!f.bookingType || b.bookingType === f.bookingType)
       && (!f.from || firstDay(b) >= f.from) && (!f.to || (firstDay(b) !== '' && firstDay(b) <= f.to)),
     ).sort((a, b) => firstDay(b).localeCompare(firstDay(a)) || b.bookingId - a.bookingId), query);
   },
-  'GET /api/bookings/choices': ({ data }) => historyChoices(data.bookings.map(b => b.city), data.bookings.map(b => b.roomNo)),
+  'GET /api/bookings/choices': ({ data }) => guestChoices(data.bookings.map(b => b.city), data.bookings.map(b => b.roomNo)),
   'POST /api/bookings': call => book(call, call.body)[0],
   'POST /api/bookings/import': (call): ImportResult => {
     const { bookings, errors } = planGuests(call.body.rows, call.body.kind, counted(call.data), call.user.email);
@@ -470,14 +447,14 @@ const handlers: Record<RouteKey, Handler> = {
 
   'GET /api/maintenance': ({ data }) => sortTickets(data.tickets),
   'POST /api/maintenance': call => {
-    const ticket = { id: newId(), ...checkTicket(call.body, call.user.email) };
+    const ticket = { id: newId(), ...checkTicket(call.body, call.user.name || call.user.email) };
     call.data.tickets.push(ticket);
     log(call, 'create_ticket', 'maintenance', ticket.id, ticket.roomNo);
     return ticket;
   },
   'PUT /api/maintenance/:id': call => {
     const ticket = find(call.data.tickets, call.id, 'ticket');
-    Object.assign(ticket, checkTicket(call.body, call.user.email, ticket));
+    Object.assign(ticket, checkTicket(call.body, call.user.name || call.user.email, ticket));
     log(call, 'update_ticket', 'maintenance', ticket.id, ticket.roomNo);
     return ticket;
   },
@@ -558,6 +535,7 @@ const handlers: Record<RouteKey, Handler> = {
     log(call, 'update_settings', 'settings', key);
     return { key, value };
   },
+  'GET /api/names': ({ store, data }) => Object.fromEntries(store.people.filter(p => p.name && memberIn(p, data)).map(p => [p.email, p.name])),
   'GET /api/audit-logs': ({ store, data }) => [...data.audit, ...store.audit].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 200),
   'POST /api/errorlogs': () => ({ success: true }),
   'GET /api/errorlogs': () => [],

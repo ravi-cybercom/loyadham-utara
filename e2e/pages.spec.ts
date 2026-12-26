@@ -4,7 +4,7 @@ import { choose, open, signInAs, watch } from './helpers';
 
 const PAGES: [path: string, heading: string | RegExp][] = [
   ['/', 'Today'], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
-  ['/bookings?tab=requests', 'Bookings'], ['/services', 'Services'], ['/services?tab=bedding', 'Services'], ['/history', 'History'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
+  ['/bookings?tab=requests', 'Bookings'], ['/services', 'Services'], ['/services?tab=bedding', 'Services'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
   ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'], ['/events', 'Events'],
 ];
 
@@ -149,13 +149,9 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await page.getByRole('dialog').getByRole('combobox', { name: 'Priority' }).click();
   await panel('dropdown', page.getByRole('listbox'));
   await close();
-  await open(page, '/history', 'History');
+  await open(page, '/guests', 'Guests');
   await page.getByRole('button', { name: /^Edit / }).first().click();
   await shot('edit-booking');
-  await close();
-  await open(page, '/guests', 'Guests');
-  await page.locator('td.lead button').first().click();
-  await shot('guest');
   await close();
   await open(page, '/rooms', 'Rooms');
   await page.getByRole('button', { name: 'Add room' }).click();

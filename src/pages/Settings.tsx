@@ -9,6 +9,7 @@ import { Button, Loaded, Notice, PageHead, Segments, TextField, useAction } from
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
+import { useWho } from '../lib/who';
 import { useTheme, type Theme } from '../lib/theme';
 
 const Qr = lazy(() => import('../components/Qr'));
@@ -131,6 +132,7 @@ const WORDS: Record<string, string> = {
 };
 
 function Log() {
+  const who = useWho();
   const [open, setOpen] = useState(false);
   const state = useApi<AuditEntry[]>(open ? '/api/audit-logs' : null);
   return (
@@ -145,7 +147,7 @@ function Log() {
             <ul className="divide-y divide-line">
               {list.map(l => (
                 <li key={l.id} className="px-5 py-3">
-                  <div className="[overflow-wrap:anywhere]"><strong>{l.userEmail || 'Someone'}</strong> {WORDS[l.action] ?? l.action.replaceAll('_', ' ')}{l.label && `: ${l.label}`}</div>
+                  <div className="[overflow-wrap:anywhere]"><strong>{l.userEmail ? who(l.userEmail) : 'Someone'}</strong> {WORDS[l.action] ?? l.action.replaceAll('_', ' ')}{l.label && `: ${l.label}`}</div>
                   <div className="text-[14px] text-muted">{new Date(l.timestamp).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
                 </li>
               ))}

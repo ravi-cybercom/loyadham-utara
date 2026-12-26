@@ -1,18 +1,20 @@
-// Changing anything about one booking, from History or wherever the guest is shown.
+// Changing anything about one booking, from Guests or wherever the guest is shown.
 import { useState } from 'react';
 import { AGES, BOOKING_STATUSES, GENDERS } from '../../shared/rules';
 import type { Booking, RoomWithCounts } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
-import { RoomPicker, useForceable } from './bookings';
+import { useWho } from '../lib/who';
+import { Facts, RoomPicker, useForceable } from './bookings';
 import { CityField } from './city';
 import { DateField, SelectField } from './fields';
-import { NOT_PAID, type Pay, payBody, PaymentFields, payLine, payNote } from './payments';
+import { NOT_PAID, type Pay, payBody, PaymentFields, payLines, payNote } from './payments';
 import { toast } from './toast';
 import { Bedding, Button, Dialog, Notice, PhoneField, TextArea, TextField } from './ui';
 
 export default function EditDialog({ booking, onClose }: { booking: Booking; onClose: () => void }) {
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
+  const who = useWho();
   const [form, setForm] = useState(booking);
   const [pay, setPay] = useState<Pay>(booking.paid || booking.amountPaid
     ? { paid: true, amount: String(booking.amountPaid), via: booking.paidVia, rest: booking.paid ? 'discount' : 'later' } : NOT_PAID);
@@ -49,8 +51,11 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
         <Bedding value={form} onChange={extras => set(extras)} />
         <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
-      {payLine(booking) && <p className="mt-4 text-[14px] text-muted">Paid {payLine(booking)}</p>}
-      <p className="mt-4 text-[14px] text-muted">Added by {booking.createdBy || 'unknown'}{booking.updatedBy && booking.updatedBy !== booking.createdBy ? `, last changed by ${booking.updatedBy}` : ''}</p>
+      <ul className="mt-4 list-disc space-y-1 pl-5 text-[14px] text-muted [overflow-wrap:anywhere]" aria-label="Who did what">
+        {payLines(booking, who).map((line, i) => <li key={i}><Facts of={line} /></li>)}
+        <li>{booking.createdBy ? `Added by ${who(booking.createdBy)}` : 'Added by someone unknown'}</li>
+        {booking.updatedBy && booking.updatedBy !== booking.createdBy && <li>{`Last changed by ${who(booking.updatedBy)}`}</li>}
+      </ul>
       {save.question}
     </Dialog>
   );

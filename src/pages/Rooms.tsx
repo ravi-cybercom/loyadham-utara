@@ -91,7 +91,7 @@ export default function Rooms() {
           await api('DELETE', `/api/rooms/${deleting.id}`);
           refresh();
           toast(`Room ${deleting.number} is deleted`);
-        }}>Past stays in this room stay in History. To stop using it for a while, close it instead.</Confirm>
+        }}>Past stays in this room stay in Guests. To stop using it for a while, close it instead.</Confirm>
       )}
     </>
   );

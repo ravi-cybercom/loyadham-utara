@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { watch } from './helpers';
 
-const PAGES = ['/', '/occupancy', '/bookings', '/bookings?tab=reservations', '/bookings?tab=requests', '/services', '/services?tab=bedding', '/history', '/guests',
+const PAGES = ['/', '/occupancy', '/bookings', '/bookings?tab=reservations', '/bookings?tab=requests', '/services', '/services?tab=bedding', '/guests',
   '/reports', '/room-details', '/rooms', '/staff', '/users', '/settings', '/events'];
 
 /** Remembers every text on the screen that has a word of its own in English: names and other test data don't count. */
@@ -101,14 +101,11 @@ test('every page in Gujarati', async ({ page }, info) => {
   await shot('bedding');
   await page.getByRole('button', { name: 'લોટ 2 કાઢી નાખો' }).click();
   await shot('delete-lot');
-  await go('/history');
+  await go('/guests');
   await page.getByRole('button', { name: /નું બુકિંગ સુધારો$/ }).first().click();
   await shot('edit-booking');
   await page.getByRole('button', { name: /નું બુકિંગ કાઢી નાખો$/ }).first().click();
   await shot('delete-booking');
-  await go('/guests');
-  await page.locator('td.lead button').first().click();
-  await shot('guest');
   await go('/rooms');
   await page.getByRole('button', { name: 'રૂમ ઉમેરો' }).click();
   await shot('room-form');
@@ -156,7 +153,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await go('/reports');
   await check('reports-part');
-  await go('/history');
+  await go('/guests');
   await page.getByRole('button', { name: 'આશા પટેલ નું બુકિંગ સુધારો' }).click();
   await shot('edit-part');
   await go('/bookings?tab=requests');

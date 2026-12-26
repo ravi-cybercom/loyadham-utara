@@ -217,20 +217,7 @@ export interface StaffMember {
   joinDate: string;
 }
 
-export interface GuestSummary {
-  name: string;
-  contact: string;
-  city: string;
-  gender: Gender;
-  stays: number;
-  lastStatus: BookingStatus;
-  lastRoom: string;
-  lastDate: string;
-  paid: number;
-  due: number;
-}
-
-export interface HistoryChoices { cities: string[]; rooms: string[] }
+export interface GuestChoices { cities: string[]; rooms: string[] }
 
 export interface Page<T> {
   data: T[];

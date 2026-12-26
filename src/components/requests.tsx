@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
+import { useWho } from '../lib/who';
 import { whatsApp } from '../lib/whatsapp';
 import { useForceable } from './bookings';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
@@ -91,6 +92,7 @@ const Each = ({ of: { people, contact } }: { of: GuestRequest }) => (
 
 function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApprove: () => void; onRefuse: () => void }) {
   const event = useEvent();
+  const who = useWho();
   const [first, ...others] = r.people;
   return (
     <li className="border-b border-line px-5 py-4 last:border-0">
@@ -104,7 +106,7 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
         ? <p className="text-[14px] text-muted">Arrives {showNear(r.arrive)}{r.leave && `, leaves ${showNear(r.leave)}`}{r.roomType && `, would like ${r.roomType}`}</p>
         : <Each of={r} />}
       {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{r.notes}</p>}
-      <p className="text-[13px] text-muted">Sent {showDate(r.createdAt.slice(0, 10))}{r.handledBy && `, answered by ${r.handledBy}`}</p>
+      <p className="text-[13px] text-muted">Sent {showDate(r.createdAt.slice(0, 10))}{r.handledBy && `, answered by ${who(r.handledBy)}`}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <a className="btn btn-quiet btn-small" href={`tel:${r.contact.replace(/[^\d+]/g, '')}`}><Phone size={15} aria-hidden />{r.contact}</a>
         {r.status === 'Refused' && <a className="btn btn-quiet btn-small" target="_blank" rel="noopener noreferrer"

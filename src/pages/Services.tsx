@@ -16,6 +16,7 @@ import {
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
+import { useWho } from '../lib/who';
 
 type Show = 'open' | TicketStatus;
 
@@ -93,6 +94,7 @@ function Repairs({ tabs }: { tabs: ReactNode }) {
 function TicketDialog({ ticket, onClose }: { ticket?: Ticket; onClose: () => void }) {
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
   const settings = useApi<Settings>('/api/settings').data;
+  const who = useWho();
   const [form, setForm] = useState(() => ticket ?? {
     roomNo: '', category: '', description: '', priority: 'Medium', status: 'Reported', reportedBy: '', assignedTo: '', startDate: '', endDate: '', comments: '',
   });
@@ -119,7 +121,7 @@ function TicketDialog({ ticket, onClose }: { ticket?: Ticket; onClose: () => voi
         <TextArea label="What’s wrong?" wide required maxLength={500} value={form.description} onChange={e => set({ description: e.target.value })} />
         <SelectField label="Priority" options={PRIORITIES} value={form.priority} onChange={v => set({ priority: v })} hint="High and Critical mark the room" />
         <SelectField label="Status" options={TICKET_STATUSES} value={form.status} onChange={v => set({ status: v })} />
-        <TextField label="Reported by" maxLength={100} value={form.reportedBy} onChange={e => set({ reportedBy: e.target.value })} hint={ticket ? undefined : 'Your email if left empty'} />
+        <TextField label="Reported by" maxLength={100} value={ticket && form.reportedBy === ticket.reportedBy ? who(form.reportedBy) : form.reportedBy} onChange={e => set({ reportedBy: e.target.value })} hint={ticket ? undefined : 'Your name if left empty'} />
         <TextField label="Assigned to" maxLength={100} value={form.assignedTo} onChange={e => set({ assignedTo: e.target.value })} />
         <DateField label="Work started" value={form.startDate} onChange={v => set({ startDate: v })} />
         <DateField label="Work finished" min={form.startDate} value={form.endDate} onChange={v => set({ endDate: v })} />

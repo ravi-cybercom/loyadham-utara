@@ -5,7 +5,7 @@ export const PERMISSIONS: { key: Permission; label: string }[] = [
   { key: 'bookings', label: 'Bookings' },
   { key: 'services', label: 'Services' },
   { key: 'rooms', label: 'Rooms' },
-  { key: 'history', label: 'History and guests' },
+  { key: 'history', label: 'Guests' },
   { key: 'reports', label: 'Reports' },
   { key: 'details', label: 'Room details' },
   { key: 'events', label: 'Events' },
@@ -47,6 +47,9 @@ export const ROUTES = {
 
   'POST /api/events/:id/copy': { roles: OWNER, global: true },
 
+  // Who the email addresses on bookings and payments belong to
+  'GET /api/names': {},
+
   'GET /api/dashboard': { any: ['occupancy', 'details'] },
 
   'GET /api/rooms': {},
@@ -78,7 +81,6 @@ export const ROUTES = {
   'POST /api/requests/:id/approve': { any: ['bookings'] },
   'POST /api/requests/:id/refuse': { any: ['bookings'] },
 
-  'GET /api/guests': { any: ['history'] },
   'GET /api/reports': { any: ['reports'] },
 
   'GET /api/maintenance': { any: ['services'] },

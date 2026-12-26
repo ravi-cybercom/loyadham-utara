@@ -20,7 +20,7 @@ const THINGS = [['mattress', 'mattresses'], ['pillow', 'pillows'], ['blanket', '
 export { beddingText };
 
 /** A line may break between these facts, never inside one. */
-const Facts = ({ of }: { of: string[] }) => {
+export const Facts = ({ of }: { of: string[] }) => {
   const facts = of.filter(Boolean);
   return facts.map((f, i) => <span key={i}><span className="whitespace-nowrap">{f}{i < facts.length - 1 && ','}</span> </span>);
 };
@@ -133,7 +133,7 @@ export function CancelDialog({ booking, onClose }: { booking: Booking; onClose: 
       toast(several ? 'The reservations are cancelled' : 'The reservation is cancelled');
     }}>
       <div className="space-y-4">
-        <p>{several ? `${family.all.length} beds in ${roomsOf(family.all)} become free. The bookings stay in History as cancelled.` : `The bed in room ${booking.roomNo} becomes free. The booking stays in History as cancelled.`}</p>
+        <p>{several ? `${family.all.length} beds in ${roomsOf(family.all)} become free. The bookings stay in Guests as cancelled.` : `The bed in room ${booking.roomNo} becomes free. The booking stays in Guests as cancelled.`}</p>
         <FamilyList family={family} />
         {paid > 0 && <div className="border-t border-line pt-3">
           <Switch label={`Give back ${rupees(paid)}`} hint={refunded ? 'It no longer counts as money received' : 'Off: you keep the money, and it stays in the reports'} checked={refunded} onChange={setRefunded} />
