@@ -4,6 +4,7 @@ import { isDate, today } from '../../shared/dates';
 import type { Booking, GuestSummary, Page, Report, RoomWithCounts, RoomWithGuests, StaffMember } from '../../shared/types';
 import { amountDue } from '../../shared/rules';
 import { api, HttpError } from './api';
+import type { Who } from './who';
 
 type Value = string | number | Date | undefined;
 /** `[heading, width, value]` */
@@ -48,16 +49,16 @@ export const ROOM_COLUMNS: Column<RoomWithCounts>[] = [
 ];
 const ROOM_COUNTS: Column<RoomWithCounts>[] = [['Guests staying', 15, r => r.checkedIn], ['Reserved', 11, r => r.reserved]];
 
-const BOOKING_COLUMNS: Column<Booking>[] = [
+const bookingColumns = (who: Who): Column<Booking>[] => [
   ['Booking', 10, b => b.bookingId], ['Guest name', 26, b => b.guestName], ['Gender', 10, b => t(b.gender)], ['Age group', 11, b => t(b.ageCategory)], ['City', 16, b => b.city], ['Phone', 16, b => b.contact],
   ['Room number', 14, b => b.roomNo], ['Status', 13, b => t(b.status)], ['Kind', 13, b => t(b.bookingType === 'Walk-In' ? 'Walk-in' : b.bookingType)],
   ['Arrives on', 13, b => day(b.estCheckIn)], ['Checked in', 13, b => day(b.checkIn)], ['Leaves on', 13, b => day(b.estCheckOut)], ['Checked out', 13, b => day(b.checkOut)],
-  ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.receipts.length ? b.amountPaid : undefined)], ['Still to pay', 13, b => amountDue(b)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy],
+  ['Price', 10, b => b.price], ['Amount paid', 13, b => (b.receipts.length ? b.amountPaid : undefined)], ['Still to pay', 13, b => amountDue(b)], ['Paid by', 10, b => b.paidVia], ['Paid on', 13, b => day(b.paidAt)], ['Taken by', 24, b => b.paidBy && who(b.paidBy)],
   ['Mattress', 10, b => b.mattress], ['Pillow', 9, b => b.pillow], ['Blanket', 9, b => b.blanket], ['Notes', 30, b => b.notes],
 ];
 
 export const roomSheet = (rooms: RoomWithCounts[]) => sheet('Rooms', [...ROOM_COLUMNS, ...ROOM_COUNTS], rooms);
-export const bookingSheet = (list: Booking[]) => sheet('Bookings', BOOKING_COLUMNS, list);
+export const bookingSheet = (list: Booking[], who: Who) => sheet('Bookings', bookingColumns(who), list);
 export const guestSheet = (list: GuestSummary[]) => sheet<GuestSummary>('Guests', [
   ['Guest name', 26, g => g.name], ['Gender', 10, g => t(g.gender)], ['City', 16, g => g.city], ['Phone', 16, g => g.contact], ['Stays', 8, g => g.stays],
   ['Last room', 14, g => g.lastRoom], ['Last date', 13, g => day(g.lastDate)], ['Last status', 13, g => t(g.lastStatus)], ['Paid', 10, g => g.paid], ['Not paid yet', 13, g => g.due],

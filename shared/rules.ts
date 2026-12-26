@@ -426,7 +426,7 @@ export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], money
 }
 
 // ── Services ──────────────────────────────────────────────────────────────────
-export function checkTicket(body: Body, userEmail: string, existing?: Ticket, now = today()): Omit<Ticket, 'id'> {
+export function checkTicket(body: Body, user: string, existing?: Ticket, now = today()): Omit<Ticket, 'id'> {
   const b = { ...existing, ...body };
   const roomNo = text(b.roomNo, 20);
   const description = longText(b.description, 500);
@@ -441,7 +441,7 @@ export function checkTicket(body: Body, userEmail: string, existing?: Ticket, no
     category: text(b.category, 50) || 'Other',
     description,
     priority: oneOf(b.priority, PRIORITIES, 'Priority', 'Medium'),
-    reportedBy: text(b.reportedBy, 100) || userEmail,
+    reportedBy: text(b.reportedBy, 100) || user,
     assignedTo: text(b.assignedTo, 100),
     status: oneOf(b.status, TICKET_STATUSES, 'Status', 'Reported'),
     startDate,

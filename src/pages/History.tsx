@@ -15,6 +15,7 @@ import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { allPages, bookingSheet } from '../lib/excel';
 import { useCan } from '../lib/session';
+import { useWho } from '../lib/who';
 import { familyOf } from '../lib/whatsapp';
 
 const NONE = { name: '', room: '', roomType: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
@@ -23,6 +24,7 @@ export default function History() {
   const [filters, setFilters] = useState(NONE);
   const [page, setPage] = useState(1);
   const slow = useDebounced(filters);
+  const who = useWho();
   const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`, true);
   const choices = useApi<HistoryChoices>('/api/bookings/choices').data;
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
@@ -45,7 +47,7 @@ export default function History() {
   return (
     <>
       <PageHead title="History" note={state.data && `${state.data.total} booking${state.data.total === 1 ? '' : 's'}${found ? ' found' : ''}`}>
-        {!!state.data?.total && <ExportButton name="bookings" sheets={async () => [bookingSheet(await allPages(n => `/api/bookings${query({ ...filters, page: n, pageSize: 200 })}`))]} />}
+        {!!state.data?.total && <ExportButton name="bookings" sheets={async () => [bookingSheet(await allPages(n => `/api/bookings${query({ ...filters, page: n, pageSize: 200 })}`), who)]} />}
       </PageHead>
       <SearchBox label="Find by guest’s name" className="mb-3" value={filters.name} onChange={name => set({ name })} />
       <Filters count={count} onClear={() => { setFilters(f => ({ ...NONE, name: f.name })); setPage(1); }} className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">

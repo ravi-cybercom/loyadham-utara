@@ -269,6 +269,37 @@ test('lifts a room under the pointer', async ({ page }, info) => {
   await page.screenshot({ path: `screens/${info.project.name}/tile.jpg`, type: 'jpeg', scale: 'css' });
 });
 
+test('lists what was paid line by line, with names', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/rooms', 'Rooms');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await dialog(page).getByLabel('Room number').fill('Bullet-1');
+  await dialog(page).getByText('Charge for this room').click();
+  await dialog(page).getByLabel('Price per guest').fill('100');
+  await dialog(page).getByRole('button', { name: 'Save room' }).click();
+  await expect(page.getByRole('row', { name: /Bullet-1/ })).toBeVisible();
+  await open(page, '/bookings', 'Bookings');
+  await pickRoom(page, 'bullet1', 'Bullet-1');
+  await page.getByLabel('Guest’s name').fill('Bullet Guest');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/Bullet Guest is checked in/)).toBeVisible();
+  await open(page, '/occupancy', 'Occupancy');
+  const pay = async (amount: string, rest: string, save: string) => {
+    await dialog(page).getByRole('button', { name: /not paid$/ }).click();
+    await dialog(page).getByLabel('Amount received').fill(amount);
+    await dialog(page).getByRole('button', { name: rest }).click();
+    await dialog(page).getByRole('button', { name: save }).click();
+    await expect(dialog(page)).toContainText('Room Bullet-1');
+  };
+  await page.getByRole('button', { name: /^Bullet-1/ }).click();
+  await pay('34', 'They pay later', 'Save part payment');
+  await pay('0', 'Discount', 'Mark as paid');
+  await dialog(page).getByRole('button', { name: 'Edit Bullet Guest’s booking' }).click();
+  const lines = dialog(page).getByRole('list', { name: 'Who did what' }).getByRole('listitem');
+  await expect(lines).toHaveText([/^₹34 by cash, [\d/]+, taken by Test Owner$/, /^₹66 discount, [\d/]+, given by Test Owner$/, 'Added by Test Owner']);
+  await page.screenshot({ path: `screens/${test.info().project.name}/bullets.jpg`, type: 'jpeg', scale: 'css' });
+});
+
 test('shows the date beside Today', async ({ page }) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/', 'Today');
@@ -337,7 +368,7 @@ test('takes a part of the price now and the rest at check-out', async ({ page })
   await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Part Payer');
   await page.getByRole('button', { name: 'Edit Part Payer’s booking' }).click();
   await expect(dialog(page).getByLabel('Amount received')).toHaveValue('500');
-  await expect(dialog(page)).toContainText(/Paid ₹200, by cash, .*; ₹300, by UPI/);
+  await expect(dialog(page).getByRole('list', { name: 'Who did what' }).getByRole('listitem')).toHaveText([/^₹200 by cash, .*, taken by Test Owner$/, /^₹300 by UPI, .*, taken by Test Owner$/, 'Added by Test Owner']);
 });
 
 test('finds bookings by room, room type and city, a page at a time', async ({ page }) => {

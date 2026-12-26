@@ -7,6 +7,7 @@ import type { Booking, PaidVia, Settings } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
+import type { Who } from '../lib/who';
 import { FamilyList, useFamily } from './family';
 import { toast } from './toast';
 import { Button, Chip, Dialog, Field, Notice, Segments, Switch, useAction } from './ui';
@@ -24,13 +25,14 @@ export function PayChip({ booking: b, onPay }: { booking: Booking; /** makes the
   </>;
 }
 
-/** Who took the money and when, each time it came in, and the discount */
-export const payLine = (b: Booking) => [
-  ...b.receipts.map(r => [
-    b.receipts.length > 1 && rupees(r.amount), r.via && `by ${r.via === 'UPI' ? 'UPI' : 'cash'}`, `${showDate(r.date)}${r.by ? ` by ${r.by}` : ''}`,
-  ].filter(Boolean).join(', ')),
-  discountOf(b) > 0 && `${rupees(discountOf(b))} discount`,
-].filter(Boolean).join('; ');
+/** Each time money came in and the discount, with the day and who did it */
+export const payLines = (b: Booking, who: Who) => [
+  // A receipt of nothing only marks when the rest became a discount
+  ...b.receipts.filter(r => r.amount > 0).map(r => [
+    r.via ? `${rupees(r.amount)} by ${r.via === 'UPI' ? 'UPI' : 'cash'}` : `${rupees(r.amount)} paid`, r.date && showDate(r.date), r.by && `taken by ${who(r.by)}`,
+  ]),
+  ...(discountOf(b) > 0 ? [[`${rupees(discountOf(b))} discount`, b.paidAt && showDate(b.paidAt), b.paidBy && `given by ${who(b.paidBy)}`]] : []),
+].map(line => line.filter(Boolean).join(', '));
 
 /** What a form holds about a payment. The amount stays text while they type. */
 export type Rest = 'later' | 'discount';

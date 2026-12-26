@@ -97,6 +97,9 @@ export const GU: Record<string, string> = {
 
   Receipt: 'રસીદ',
 
+  // ── Who did what
+  '{n} by cash': '{1} રોકડથી', '{n} by UPI': '{1} UPIથી', 'taken by {a}': 'લેનાર {1}', 'given by {a}': 'આપનાર {1}', 'Last changed by {a}': 'છેલ્લે બદલનાર {1}', 'Added by someone unknown': 'ઉમેરનાર અજાણ', 'Who did what': 'કોણે શું કર્યું',
+
   // ── Bedding in lots
   'Add stock': 'સ્ટોક ઉમેરો', 'Edit stock': 'સ્ટોક સુધારો', Stock: 'સ્ટોક', 'Stock added': 'ઉમેરેલો સ્ટોક', 'What you had at first, and each time more came in': 'શરૂઆતમાં જે હતું તે, અને પછી દરેક વખતે આવેલું', 'No stock added yet': 'હજી સ્ટોક ઉમેર્યો નથી', 'Add what you have now. When more comes, add it as the next lot.': 'હાલ જે છે તે ઉમેરો. વધુ આવે ત્યારે તેને નવા લોટ તરીકે ઉમેરો.',
   'First stock': 'પહેલો સ્ટોક', 'Lot {n}': 'લોટ {1}', '{n} in all': 'કુલ {1}', Note: 'નોંધ', 'Note (optional)': 'નોંધ (જરૂરી નથી)', 'Came in on': 'આવ્યાની તારીખ', 'Only what came in this time. It is added to what you have.': 'ફક્ત આ વખતે આવેલું લખો. તે હાલના સ્ટોકમાં ઉમેરાશે.', 'Everything you have now, also what guests have': 'હાલ જે છે તે બધું, મહેમાનો પાસે છે તે પણ',
@@ -120,7 +123,7 @@ export const GU: Record<string, string> = {
   // ── History and guests
   '{n} booking(s) found': '{1} બુકિંગ મળ્યાં', 'Find by guest’s name': 'મહેમાનના નામથી શોધો', 'Arrived from': 'આગમન ક્યારથી', 'Arrived until': 'આગમન ક્યાં સુધી', 'Any city': 'કોઈ પણ શહેર', 'Any status': 'કોઈ પણ સ્થિતિ', 'Any kind': 'કોઈ પણ પ્રકાર', 'Any gender': 'સ્ત્રી/પુરુષ બધાં', 'Any payment': 'કોઈ પણ પેમેન્ટ', 'No. {n}': 'નં. {1}', 'still here': 'હજી અહીં છે',
   'Edit {a}’s booking': '{1} નું બુકિંગ સુધારો', 'Delete {a}’s booking': '{1}નું બુકિંગ કાઢી નાખો', 'Delete {a}’s booking?': '{1}નું બુકિંગ કાઢી નાખવું છે?', 'Delete booking': 'બુકિંગ કાઢી નાખો', 'No booking matches': 'આવું કોઈ બુકિંગ નથી', 'No bookings yet': 'હજી કોઈ બુકિંગ નથી', 'The booking is deleted': 'બુકિંગ કાઢી નાખ્યું', 'The booking is updated': 'બુકિંગ સુધારાયું',
-  'Booking {n}, room {a}. It leaves History and the reports.': 'બુકિંગ {1}, રૂમ {2}. તે ઇતિહાસ અને રિપોર્ટમાંથી નીકળી જશે.', 'Booking {n}, room {a}. It leaves History and the reports, with the {n} that was paid.': 'બુકિંગ {1}, રૂમ {2}. મળેલા {3} સાથે તે ઇતિહાસ અને રિપોર્ટમાંથી નીકળી જશે.', 'Booking {n}': 'બુકિંગ {1}', 'Added by {a}': 'ઉમેરનાર {1}', 'last changed by {a}': 'છેલ્લે બદલનાર {1}',
+  'Booking {n}, room {a}. It leaves History and the reports.': 'બુકિંગ {1}, રૂમ {2}. તે ઇતિહાસ અને રિપોર્ટમાંથી નીકળી જશે.', 'Booking {n}, room {a}. It leaves History and the reports, with the {n} that was paid.': 'બુકિંગ {1}, રૂમ {2}. મળેલા {3} સાથે તે ઇતિહાસ અને રિપોર્ટમાંથી નીકળી જશે.', 'Booking {n}': 'બુકિંગ {1}', 'Added by {a}': 'ઉમેરનાર {1}', 
   'Everyone who has stayed or booked, taken from the bookings': 'રોકાયેલા કે બુકિંગ કરાવનાર બધા, બુકિંગ પરથી', 'Name, phone or city': 'નામ, ફોન કે શહેર', 'No guest matches': 'આવા કોઈ મહેમાન નથી', 'No guests yet': 'હજી કોઈ મહેમાન નથી', Stays: 'રોકાણ', 'Last room': 'છેલ્લો રૂમ', 'Last status': 'છેલ્લી સ્થિતિ', 'Last date': 'છેલ્લી તારીખ',
 
   // ── Reports
@@ -157,7 +160,7 @@ export const GU: Record<string, string> = {
 
   // ── Services: repairs and bedding
   'Kind of service': 'સેવાનો પ્રકાર', Repairs: 'રિપેર', Bedding: 'પાથરણું', 'New ticket': 'નવી ટિકિટ', 'Repairs and cleaning for the rooms': 'રૂમનું રિપેર અને સફાઈ', 'Show tickets': 'ટિકિટ બતાવો', 'All open': 'બધી બાકી', Reported: 'નોંધાયેલી', 'In process': 'કામ ચાલુ', 'In Process': 'કામ ચાલુ', Completed: 'પૂરું', 'Nothing needs fixing': 'કંઈ રિપેર કરવાનું નથી', 'No tickets here': 'અહીં કોઈ ટિકિટ નથી', 'Not assigned': 'કોઈને સોંપેલ નથી', 'Reported {a}': 'નોંધાયું {1}', 'Edit the ticket for {a}': '{1}ની ટિકિટ સુધારો', 'Delete the ticket for {a}': '{1}ની ટિકિટ કાઢી નાખો', 'Delete this ticket?': 'આ ટિકિટ કાઢી નાખવી છે?', 'The ticket is deleted': 'ટિકિટ કાઢી નાખી', 'The ticket is updated': 'ટિકિટ સુધારાઈ', 'The ticket is added': 'ટિકિટ ઉમેરાઈ', 'Edit ticket': 'ટિકિટ સુધારો', 'Save ticket': 'ટિકિટ સેવ કરો',
-  'What’s wrong?': 'શું તકલીફ છે?', Priority: 'અગત્ય', Low: 'ઓછી', Medium: 'મધ્યમ', High: 'ઊંચી', Critical: 'ગંભીર', 'High and Critical mark the room': 'ઊંચી અને ગંભીર રૂમ પર દેખાશે', 'Reported by': 'નોંધાવનાર', 'Your email if left empty': 'ખાલી રાખો તો તમારો ઈમેલ', 'Assigned to': 'કોને સોંપ્યું', 'Work started': 'કામ શરૂ', 'Work finished': 'કામ પૂરું', Comments: 'ટિપ્પણી', Electrical: 'ઇલેક્ટ્રિક', Plumbing: 'પ્લમ્બિંગ', Furniture: 'ફર્નિચર', Cleaning: 'સફાઈ', General: 'જનરલ',
+  'What’s wrong?': 'શું તકલીફ છે?', Priority: 'અગત્ય', Low: 'ઓછી', Medium: 'મધ્યમ', High: 'ઊંચી', Critical: 'ગંભીર', 'High and Critical mark the room': 'ઊંચી અને ગંભીર રૂમ પર દેખાશે', 'Reported by': 'નોંધાવનાર', 'Your name if left empty': 'ખાલી રાખો તો તમારું નામ', 'Assigned to': 'કોને સોંપ્યું', 'Work started': 'કામ શરૂ', 'Work finished': 'કામ પૂરું', Comments: 'ટિપ્પણી', Electrical: 'ઇલેક્ટ્રિક', Plumbing: 'પ્લમ્બિંગ', Furniture: 'ફર્નિચર', Cleaning: 'સફાઈ', General: 'જનરલ',
   'Mattresses, pillows and blankets': 'ગાદલાં, ઓશીકાં અને ધાબળા', 'more given than you have': 'છે તેના કરતાં વધુ અપાયાં', 'left of {n}': '{1}માંથી બાકી', 'with guests': 'મહેમાનો પાસે', '{n} with guests, {n} not returned': '{1} મહેમાનો પાસે, {2} પાછાં નથી આવ્યાં', '{n} not returned': '{1} પાછાં નથી આવ્યાં',
   'Guests who left without giving everything back': 'બધું પાછું આપ્યા વગર ગયેલા મહેમાનો', 'Everything has come back': 'બધું પાછું આવી ગયું છે', 'Mark as returned': 'પાછું મળ્યું', '{a} back from {a}': '{2} પાસેથી {1} પાછું મળ્યું',
 

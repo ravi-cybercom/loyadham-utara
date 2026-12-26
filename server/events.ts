@@ -131,6 +131,12 @@ const ACCOUNTS = `
     FROM event_users m JOIN events e ON e.id = m.event_id WHERE m.user_id = u.id), '[]') AS events
   FROM users u`;
 
+/** Everyone who can work in this event: their name by their email */
+export async function names(event: string): Promise<Record<string, string>> {
+  const { rows } = await getPool().query(`SELECT email, name FROM users WHERE name <> '' AND (role = 'Owner' OR id IN (SELECT user_id FROM event_users WHERE event_id = $1))`, [event]);
+  return Object.fromEntries(rows.map(r => [r.email, r.name]));
+}
+
 const toAccount = (r: Row): Account => ({
   id: r.id, email: r.email, name: r.name, owner: r.role === 'Owner', forceChangePw: r.force_change_pw,
   events: r.role === 'Owner' ? [] : r.events,

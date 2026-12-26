@@ -230,6 +230,13 @@ describe.each(backends)('%s', (name, make) => {
     expect((await api.call('owner', 'PUT', `/api/bookings/${crypto.randomUUID()}`, {})).status).toBe(404);
   });
 
+  it('tells whose names the emails belong to, and only of this event', async () => {
+    const names = await ok('desk', 'GET', '/api/names');
+    expect(names).toMatchObject({ 'owner@example.org': 'owner', 'desk@example.org': 'desk' });
+    expect(JSON.stringify(names)).not.toMatch(/password|hash/i);
+    expect((await api.call(null, 'GET', '/api/names')).status).toBe(401);
+  });
+
   it('keeps one spelling for each city', async () => {
     const at = async (city: string) => (await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'CT-1', guestName: 'Speller', city }))).city;
     await ok('editor', 'POST', '/api/rooms', { number: 'CT-1', capacity: 9 });
@@ -430,7 +437,7 @@ describe.each(backends)('%s', (name, make) => {
 
   it('tracks repairs and flags the room', async () => {
     const t = await ok('desk', 'POST', '/api/maintenance', { roomNo: 'T-10', description: 'Leak', priority: 'High', category: 'Plumbing' });
-    expect(t).toMatchObject({ status: 'Reported', dateReported: now, reportedBy: 'desk@example.org' });
+    expect(t).toMatchObject({ status: 'Reported', dateReported: now, reportedBy: 'desk' });
     const flag = async () => (await ok('owner', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === 'T-10').needsRepair;
     expect(await flag()).toBe(true);
     await ok('desk', 'PUT', `/api/maintenance/${t.id}`, { status: 'Completed', assignedTo: 'Yash' });

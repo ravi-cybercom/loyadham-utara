@@ -47,6 +47,9 @@ export const ROUTES = {
 
   'POST /api/events/:id/copy': { roles: OWNER, global: true },
 
+  // Who the email addresses on bookings and payments belong to
+  'GET /api/names': {},
+
   'GET /api/dashboard': { any: ['occupancy', 'details'] },
 
   'GET /api/rooms': {},

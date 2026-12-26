@@ -145,7 +145,7 @@ route('GET /api/maintenance', async ({ event }) => {
 });
 
 route('POST /api/maintenance', async ({ user, event, body }) => {
-  const t = checkTicket(body, user.email);
+  const t = checkTicket(body, user.name || user.email);
   const { rows } = await getPool().query(
     `INSERT INTO maintenance_tickets (date_reported, room_no, category, description, priority, reported_by, assigned_to, status, start_date, end_date, comments, event_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
@@ -159,7 +159,7 @@ route('PUT /api/maintenance/:id', ({ user, event, id, body }) => tx(async db => 
   const { rows: found } = await db.query('SELECT * FROM maintenance_tickets WHERE id = $1 AND event_id = $2 FOR UPDATE', [id, event]);
   if (!found.length) throw missing('ticket');
   const before = toTicket(found[0]);
-  const t = checkTicket(body, user.email, before);
+  const t = checkTicket(body, user.name || user.email, before);
   const { rows } = await db.query(
     `UPDATE maintenance_tickets SET date_reported=$1, room_no=$2, category=$3, description=$4, priority=$5, reported_by=$6,
        assigned_to=$7, status=$8, start_date=$9, end_date=$10, comments=$11, updated_at=NOW() WHERE id=$12 RETURNING *`,
@@ -225,6 +225,8 @@ route('PUT /api/settings', ({ user, event, body }) => {
   const { key, value } = checkSetting(body, user.role);
   return events.saveSetting(user, event, key, value);
 });
+
+route('GET /api/names', ({ event }) => events.names(event));
 
 route('GET /api/audit-logs', async ({ event }) => {
   const { rows } = await getPool().query(`

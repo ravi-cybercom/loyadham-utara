@@ -470,14 +470,14 @@ const handlers: Record<RouteKey, Handler> = {
 
   'GET /api/maintenance': ({ data }) => sortTickets(data.tickets),
   'POST /api/maintenance': call => {
-    const ticket = { id: newId(), ...checkTicket(call.body, call.user.email) };
+    const ticket = { id: newId(), ...checkTicket(call.body, call.user.name || call.user.email) };
     call.data.tickets.push(ticket);
     log(call, 'create_ticket', 'maintenance', ticket.id, ticket.roomNo);
     return ticket;
   },
   'PUT /api/maintenance/:id': call => {
     const ticket = find(call.data.tickets, call.id, 'ticket');
-    Object.assign(ticket, checkTicket(call.body, call.user.email, ticket));
+    Object.assign(ticket, checkTicket(call.body, call.user.name || call.user.email, ticket));
     log(call, 'update_ticket', 'maintenance', ticket.id, ticket.roomNo);
     return ticket;
   },
@@ -558,6 +558,7 @@ const handlers: Record<RouteKey, Handler> = {
     log(call, 'update_settings', 'settings', key);
     return { key, value };
   },
+  'GET /api/names': ({ store, data }) => Object.fromEntries(store.people.filter(p => p.name && memberIn(p, data)).map(p => [p.email, p.name])),
   'GET /api/audit-logs': ({ store, data }) => [...data.audit, ...store.audit].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 200),
   'POST /api/errorlogs': () => ({ success: true }),
   'GET /api/errorlogs': () => [],
