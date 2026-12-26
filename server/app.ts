@@ -60,7 +60,6 @@ route('DELETE /api/events/:id', ({ user, id, body }) => events.remove(user, id, 
 
 route('GET /api/dashboard', ({ event }) => bookings.dashboard(event));
 route('GET /api/reports', ({ event, query }) => bookings.report(event, query));
-route('GET /api/guests', ({ event, query }) => bookings.guests(event, query));
 
 route('GET /api/bookings/active', ({ event }) => bookings.active(event));
 route('GET /api/bookings/choices', ({ event }) => bookings.choices(event));

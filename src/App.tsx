@@ -15,7 +15,6 @@ const pages: Record<string, ComponentType> = {
   '/occupancy': lazy(() => import('./pages/Occupancy')),
   '/bookings': lazy(() => import('./pages/Bookings')),
   '/services': lazy(() => import('./pages/Services')),
-  '/history': lazy(() => import('./pages/History')),
   '/guests': lazy(() => import('./pages/Guests')),
   '/reports': lazy(() => import('./pages/Reports')),
   '/room-details': lazy(() => import('./pages/RoomDetails')),
@@ -70,6 +69,8 @@ export default function App() {
         <Route element={<SignedIn><Layout /></SignedIn>}>
           {NAV.map(({ to }) => <Route key={to} path={to} element={<Page path={to} />} />)}
         </Route>
+        {/* the name of the Guests page until December 2026 */}
+        <Route path="/history" element={<Navigate to="/guests" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </HashRouter>

@@ -58,15 +58,15 @@ test('takes a reservation, confirms one arrival and cancels another', async ({ p
   await dialog(page).getByRole('button', { name: 'Cancel reservation' }).click();
   await expect(page.getByRole('button', { name: 'Check in Cancelling Guest' })).toHaveCount(0);
 
-  await open(page, '/history', 'History');
-  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Cancelling');
+  await open(page, '/guests', 'Guests');
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('Cancelling');
   await expect(page.getByText('1 booking found')).toBeVisible();
   await expect(page.locator('tbody')).toContainText('Cancelled');
 });
 
 test('edits and deletes a past booking', async ({ page }) => {
   await signInAs(page, 'Test Editor');
-  await open(page, '/history', 'History');
+  await open(page, '/guests', 'Guests');
   await showFilters(page);
   await choose(page, 'Status', 'Checked Out');
   await expect(page.getByText(/bookings found/)).toBeVisible();
@@ -76,7 +76,7 @@ test('edits and deletes a past booking', async ({ page }) => {
   await dialog(page).getByLabel('City').fill('');
   await dialog(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('The booking is updated')).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Renamed');
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('Renamed');
   await expect(page.getByText('1 booking found')).toBeVisible();
   await page.getByRole('button', { name: 'Delete Renamed Guest’s booking' }).click();
   await dialog(page).getByRole('button', { name: 'Delete booking' }).click();
@@ -208,8 +208,8 @@ test('charges for a room, with a discount, from check-in to the report', async (
   await expect(page.getByText('Owing Guest paid ₹1,500')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Take payment from Owing Guest' })).toHaveCount(0);
 
-  await open(page, '/history', 'History');
-  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Discount Guest');
+  await open(page, '/guests', 'Guests');
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('Discount Guest');
   await expect(page.getByText('1 booking found')).toBeVisible();
   await expect(page.locator('tbody')).toContainText('Paid ₹1,200');
   await open(page, '/reports', 'Reports');
@@ -296,8 +296,30 @@ test('lists what was paid line by line, with names', async ({ page }) => {
   await pay('0', 'Discount', 'Mark as paid');
   await dialog(page).getByRole('button', { name: 'Edit Bullet Guest’s booking' }).click();
   const lines = dialog(page).getByRole('list', { name: 'Who did what' }).getByRole('listitem');
-  await expect(lines).toHaveText([/^₹34 by cash, [\d/]+, taken by Test Owner$/, /^₹66 discount, [\d/]+, given by Test Owner$/, 'Added by Test Owner']);
+  await expect(lines).toHaveText([/^₹34 by cash, [\d/]+, taken by Test Owner\s*$/, /^₹66 discount, [\d/]+, given by Test Owner\s*$/, 'Added by Test Owner']);
   await page.screenshot({ path: `screens/${test.info().project.name}/bullets.jpg`, type: 'jpeg', scale: 'css' });
+});
+
+test('opens a guest from any place on their row', async ({ page, isMobile }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/guests', 'Guests');
+  const row = page.locator('tbody tr').filter({ hasText: 'Checked In' }).first();
+  await expect(row.locator('td[data-label=Days]')).toHaveText(/^[1-9]\d*$/);
+  if (!isMobile) {
+    const color = () => row.evaluate(e => getComputedStyle(e).backgroundColor);
+    const before = await color();
+    await row.locator('td[data-label=Room]').hover();
+    await expect.poll(color).not.toBe(before);
+    await page.screenshot({ path: `screens/${test.info().project.name}/guest-row.jpg`, type: 'jpeg', scale: 'css' });
+  }
+  await row.locator('td[data-label=Room]').click();
+  await expect(dialog(page).getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Its buttons still do their own work
+  await row.getByRole('button', { name: /^Delete / }).click();
+  await expect(dialog(page)).toContainText('It leaves Guests and the reports');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
 });
 
 test('shows the date beside Today', async ({ page }) => {
@@ -364,16 +386,16 @@ test('takes a part of the price now and the rest at check-out', async ({ page })
 
   await open(page, '/reports', 'Reports');
   await expect.poll(async () => Number((await page.getByRole('region', { name: 'Still to receive' }).getByRole('row', { name: /^At check-out/ }).getByRole('cell').nth(2).innerText()).replace(/\D/g, ''))).toBe(before - 300);
-  await open(page, '/history', 'History');
-  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Part Payer');
+  await open(page, '/guests', 'Guests');
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('Part Payer');
   await page.getByRole('button', { name: 'Edit Part Payer’s booking' }).click();
   await expect(dialog(page).getByLabel('Amount received')).toHaveValue('500');
-  await expect(dialog(page).getByRole('list', { name: 'Who did what' }).getByRole('listitem')).toHaveText([/^₹200 by cash, .*, taken by Test Owner$/, /^₹300 by UPI, .*, taken by Test Owner$/, 'Added by Test Owner']);
+  await expect(dialog(page).getByRole('list', { name: 'Who did what' }).getByRole('listitem')).toHaveText([/^₹200 by cash, .*, taken by Test Owner\s*$/, /^₹300 by UPI, .*, taken by Test Owner\s*$/, 'Added by Test Owner']);
 });
 
 test('finds bookings by room, room type and city, a page at a time', async ({ page }) => {
   await signInAs(page, 'Test Owner');
-  await open(page, '/history', 'History');
+  await open(page, '/guests', 'Guests');
   const top = page.getByRole('navigation', { name: 'Pages of this list' });
   await expect(top).toContainText(/Page 1 of \d+, \d+ in all/);
   await expect(top.getByRole('button', { name: 'Previous' })).toBeDisabled();
@@ -408,10 +430,9 @@ test('finds bookings by room, room type and city, a page at a time', async ({ pa
   await expect(page.getByText(/bookings? found/)).toBeVisible();
   await expect.poll(async () => (await page.locator('td[data-label=Room]').allInnerTexts()).every(n => n.startsWith('G-1'))).toBe(true);
 
-  await open(page, '/guests', 'Guests');
-  await expect(top).toContainText(/Page 1 of \d+, \d+ in all/);
-  await top.getByRole('button', { name: 'Next' }).click();
-  await expect(top).toContainText('Page 2 of');
+  // The old address of this page still works
+  await page.goto('./#/history');
+  await expect(page).toHaveURL(/#\/guests$/);
 });
 
 test('a press outside a popup closes it', async ({ page }) => {
@@ -548,7 +569,7 @@ test('copies the rooms into a new event', async ({ page }) => {
   await expect(page.getByRole('row', { name: /^G-101/ })).toContainText('₹');
   await open(page, '/staff', 'Staff');
   await expect(page.getByText('Ketan Bhatt')).toBeVisible();
-  await open(page, '/history', 'History');
+  await open(page, '/guests', 'Guests');
   await expect(page.getByText('No bookings yet')).toBeVisible();
 });
 
@@ -581,8 +602,8 @@ test('takes rooms and guests from Excel, and gives lists back', async ({ page })
   await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Excel Asha');
   await expect(page.getByRole('button', { name: 'Check in Excel Asha' })).toBeVisible();
 
-  await open(page, '/history', 'History');
-  await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Excel');
+  await open(page, '/guests', 'Guests');
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('Excel');
   await expect(page.getByText('2 bookings found')).toBeVisible();
   const saved = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
@@ -761,7 +782,7 @@ test('makes an event, keeps its data apart, and deletes it', async ({ page }) =>
   await dialog(page).getByLabel('Room number').fill('A-101');
   await dialog(page).getByRole('button', { name: 'Save room' }).click();
   await expect(page.getByText('1 room, 4 beds')).toBeVisible();
-  for (const [path, heading, empty] of [['/history', 'History', 'No bookings yet'], ['/guests', 'Guests', 'No guests yet'], ['/staff', 'Staff', 'No staff yet'],
+  for (const [path, heading, empty] of [['/guests', 'Guests', 'No bookings yet'], ['/staff', 'Staff', 'No staff yet'],
     ['/services', 'Services', 'Nothing needs fixing'], ['/room-details', 'Room details', 'No one is staying right now'], ['/reports', 'Reports', 'No one came or left in these dates'],
     ['/bookings', 'Bookings', 'No one is checked in']] as const) {
     await open(page, path, heading);

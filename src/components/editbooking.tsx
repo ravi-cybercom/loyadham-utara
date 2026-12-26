@@ -1,11 +1,11 @@
-// Changing anything about one booking, from History or wherever the guest is shown.
+// Changing anything about one booking, from Guests or wherever the guest is shown.
 import { useState } from 'react';
 import { AGES, BOOKING_STATUSES, GENDERS } from '../../shared/rules';
 import type { Booking, RoomWithCounts } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useWho } from '../lib/who';
-import { RoomPicker, useForceable } from './bookings';
+import { Facts, RoomPicker, useForceable } from './bookings';
 import { CityField } from './city';
 import { DateField, SelectField } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payLines, payNote } from './payments';
@@ -52,7 +52,7 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
         <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
       <ul className="mt-4 list-disc space-y-1 pl-5 text-[14px] text-muted [overflow-wrap:anywhere]" aria-label="Who did what">
-        {payLines(booking, who).map((line, i) => <li key={i}>{line}</li>)}
+        {payLines(booking, who).map((line, i) => <li key={i}><Facts of={line} /></li>)}
         <li>{booking.createdBy ? `Added by ${who(booking.createdBy)}` : 'Added by someone unknown'}</li>
         {booking.updatedBy && booking.updatedBy !== booking.createdBy && <li>{`Last changed by ${who(booking.updatedBy)}`}</li>}
       </ul>

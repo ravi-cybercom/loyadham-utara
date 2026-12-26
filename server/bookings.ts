@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   addBedding, askOnce, beddingText, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkPayment, checkRoomChange, checkRoomCanTake, editBooking, familyBookings,
-  HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type Step,
+  HttpError, guestChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
-import type { BeddingLot, BeddingState, Booking, GuestSummary, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
+import type { BeddingLot, BeddingState, Booking, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
 import { audit, getPool, toBooking, toLot, toRoom, toRoomWithCounts, tx, type Db } from './db.js';
 
 type Body = Record<string, unknown>;
@@ -275,9 +275,8 @@ function where(event: string, query: Query) {
   };
   if (f.room) add('LOWER(room_no) = LOWER(?)', f.room);
   if (f.roomType) add('room_no IN (SELECT number FROM rooms WHERE event_id = $1 AND type = ?)', f.roomType);
-  if (f.name) add('guest_name ILIKE ?', like(f.name));
+  if (f.q) add('(guest_name ILIKE ? OR contact ILIKE ? OR city ILIKE ?)', like(f.q));
   if (f.city) add('LOWER(city) = LOWER(?)', f.city);
-  if (f.contact) add('contact ILIKE ?', like(f.contact));
   if (f.status) add('status = ?', f.status);
   if (f.gender) add('gender = ?', f.gender);
   if (f.bookingType) add('booking_type = ?', f.bookingType);
@@ -304,36 +303,7 @@ export async function search(event: string, query: Query): Promise<Page<Booking>
 
 export async function choices(event: string) {
   const { rows } = await getPool().query(`SELECT DISTINCT city, room_no FROM bookings WHERE event_id = $1 AND ${LIVE} ORDER BY city, room_no`, [event]);
-  return historyChoices(rows.map(r => r.city), rows.map(r => r.room_no));
-}
-
-/** One line per guest, taken from their bookings. */
-export async function guests(event: string, query: Query): Promise<Page<GuestSummary>> {
-  const { page, pageSize, offset } = paging(query);
-  const q = guestSearch(query.q);
-  const { rows } = await getPool().query(
-    `WITH g AS (
-       SELECT DISTINCT ON (LOWER(guest_name), contact)
-         guest_name, contact, city, gender, status, room_no, COALESCE(check_in, est_check_in) AS last_date,
-         COUNT(*) OVER (PARTITION BY LOWER(guest_name), contact)::int AS stays,
-         SUM(amount_paid) OVER (PARTITION BY LOWER(guest_name), contact)::int AS paid_sum,
-         SUM(CASE WHEN ${OWES} THEN GREATEST(0, price - amount_paid) ELSE 0 END) OVER (PARTITION BY LOWER(guest_name), contact)::int AS due_sum
-       FROM bookings
-       WHERE event_id = $5 AND ${LIVE} AND status <> 'Cancelled'
-         AND ($1 = '' OR guest_name ILIKE $2 OR contact ILIKE $2 OR city ILIKE $2)
-       ORDER BY LOWER(guest_name), contact, COALESCE(check_in, est_check_in) DESC NULLS LAST, booking_id DESC
-     )
-     SELECT *, COUNT(*) OVER ()::int AS total FROM g ORDER BY last_date DESC NULLS LAST, guest_name LIMIT $3 OFFSET $4`,
-    [q, like(q), pageSize, offset, event]);
-  const total = rows[0]?.total ?? 0;
-  return {
-    data: rows.map(r => ({
-      name: r.guest_name, contact: r.contact, city: r.city, gender: r.gender, stays: r.stays,
-      lastStatus: r.status, lastRoom: r.room_no, lastDate: r.last_date ?? '',
-      paid: r.paid_sum, due: r.due_sum,
-    })),
-    total, page, pages: Math.max(1, Math.ceil(total / pageSize)),
-  };
+  return guestChoices(rows.map(r => r.city), rows.map(r => r.room_no));
 }
 
 export async function report(event: string, query: Query) {

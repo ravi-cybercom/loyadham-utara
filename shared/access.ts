@@ -5,7 +5,7 @@ export const PERMISSIONS: { key: Permission; label: string }[] = [
   { key: 'bookings', label: 'Bookings' },
   { key: 'services', label: 'Services' },
   { key: 'rooms', label: 'Rooms' },
-  { key: 'history', label: 'History and guests' },
+  { key: 'history', label: 'Guests' },
   { key: 'reports', label: 'Reports' },
   { key: 'details', label: 'Room details' },
   { key: 'events', label: 'Events' },
@@ -81,7 +81,6 @@ export const ROUTES = {
   'POST /api/requests/:id/approve': { any: ['bookings'] },
   'POST /api/requests/:id/refuse': { any: ['bookings'] },
 
-  'GET /api/guests': { any: ['history'] },
   'GET /api/reports': { any: ['reports'] },
 
   'GET /api/maintenance': { any: ['services'] },

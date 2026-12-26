@@ -1,5 +1,5 @@
 import {
-  BarChart3, BedDouble, CalendarCheck, CalendarRange, ClipboardList, Contact, History, LayoutGrid, Settings, Sun, UserCog, Users, Wrench,
+  BarChart3, BedDouble, CalendarCheck, CalendarRange, ClipboardList, Contact, LayoutGrid, Settings, Sun, UserCog, Users, Wrench,
 } from 'lucide-react';
 import { can, ROUTES, type Rule } from '../shared/access';
 import type { User } from '../shared/types';
@@ -12,8 +12,7 @@ export const NAV: NavItem[] = [
   { to: '/occupancy', label: 'Occupancy', icon: LayoutGrid, rule: { any: ['occupancy'] }, group: 'Front desk' },
   { to: '/bookings', label: 'Bookings', icon: CalendarCheck, rule: ROUTES['GET /api/bookings/active'], group: 'Front desk' },
   { to: '/services', label: 'Services', icon: Wrench, rule: ROUTES['GET /api/maintenance'], group: 'Front desk' },
-  { to: '/history', label: 'History', icon: History, rule: ROUTES['GET /api/bookings'], group: 'Records' },
-  { to: '/guests', label: 'Guests', icon: Users, rule: ROUTES['GET /api/guests'], group: 'Records' },
+  { to: '/guests', label: 'Guests', icon: Users, rule: ROUTES['GET /api/bookings'], group: 'Records' },
   { to: '/reports', label: 'Reports', icon: BarChart3, rule: ROUTES['GET /api/reports'], group: 'Records' },
   { to: '/room-details', label: 'Room details', icon: ClipboardList, rule: { any: ['details'] }, group: 'Records' },
   { to: '/rooms', label: 'Rooms', icon: BedDouble, rule: { any: ['rooms'] }, group: 'Set up' },

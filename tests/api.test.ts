@@ -121,7 +121,6 @@ describe.each(backends)('%s', (name, make) => {
       'GET /api/dashboard': ['owner', 'editor', 'desk', 'viewer'],
       'GET /api/bookings/active': ['owner', 'editor', 'desk'],
       'GET /api/bookings': ['owner', 'editor'],
-      'GET /api/guests': ['owner', 'editor'],
       'GET /api/reports': ['owner', 'editor', 'viewer'],
       'GET /api/maintenance': ['owner', 'editor', 'desk'],
       'GET /api/staff': ['owner', 'editor'],
@@ -244,7 +243,7 @@ describe.each(backends)('%s', (name, make) => {
     expect(await at(' NEWGAAM ')).toBe('Newgaam');
     expect(await at('ahmedabad')).toBe('Ahmedabad'); // one of the usual cities, though nobody came from it yet
     await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'CT-1', guestName: 'Speller', city: 'newgaam', arrive: now }] });
-    const list = (await ok('editor', 'GET', '/api/bookings?name=Speller')).data as { id: string; city: string }[];
+    const list = (await ok('editor', 'GET', '/api/bookings?q=Speller')).data as { id: string; city: string }[];
     expect(list.filter(b => b.city === 'Newgaam')).toHaveLength(3);
     const id = list.find(b => b.city === 'Newgaam')!.id;
     expect((await ok('editor', 'PUT', `/api/bookings/${id}`, { city: 'NewGaam' })).city).toBe('NewGaam');
@@ -261,7 +260,7 @@ describe.each(backends)('%s', (name, make) => {
       people: [{ guestName: 'Phone Same', gender: 'Male' }, { guestName: 'Phone Own', gender: 'Male', contact: '98222 33344' }, { guestName: 'Phone None', gender: 'Male', contact: '' }] }));
     const list = (await ok('editor', 'GET', '/api/bookings?city=Phoneville')).data as { guestName: string; contact: string }[];
     expect(Object.fromEntries(list.map(b => [b.guestName, b.contact]))).toEqual({ 'Phone One': '9811122233', 'Phone Same': '9811122233', 'Phone Own': '9822233344', 'Phone None': '' });
-    expect((await ok('editor', 'GET', '/api/guests?q=%2B91%2098222%2033344')).data).toEqual([expect.objectContaining({ name: 'Phone Own' })]);
+    expect((await ok('editor', 'GET', '/api/bookings?q=%2B91%2098222%2033344')).data).toEqual([expect.objectContaining({ guestName: 'Phone Own' })]);
     expect((await api.call('editor', 'PUT', `/api/bookings/${lead.id}`, { contact: '12' })).status).toBe(400);
     expect((await ok('editor', 'PUT', `/api/bookings/${lead.id}`, { contact: '' })).contact).toBe('');
   });
@@ -283,16 +282,16 @@ describe.each(backends)('%s', (name, make) => {
     expect(await total('city=Navsari&roomType=Nothing')).toBe(0);
   });
 
-  it('searches history and lists guests', async () => {
+  it('searches the guests', async () => {
     await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'Find Me', city: 'Anand', roomNo: 'T-10' }));
     const second = await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'find me', city: 'Anand', roomNo: 'T-10' }));
-    const found = await ok('editor', 'GET', '/api/bookings?name=FIND&city=ANAND&pageSize=1');
+    const found = await ok('editor', 'GET', '/api/bookings?q=FIND&city=ANAND&pageSize=1');
     expect(found).toMatchObject({ total: 2, pages: 2, page: 1 });
     expect(found.data).toHaveLength(1);
-    expect((await ok('editor', 'GET', '/api/bookings?name=%25')).total).toBe(0);
+    expect((await ok('editor', 'GET', '/api/bookings?q=%25')).total).toBe(0);
     expect((await ok('editor', 'GET', `/api/bookings?from=${addDays(now, 1)}`)).data.every((b: { estCheckIn: string }) => b.estCheckIn > now)).toBe(true);
-    const list = await ok('editor', 'GET', '/api/guests?q=find');
-    expect(list).toMatchObject({ total: 1, data: [{ stays: 2, lastRoom: 'T-10', lastStatus: 'Checked In' }] });
+    // One box for the name, the phone and the city
+    expect((await ok('editor', 'GET', '/api/bookings?q=anan')).data.map((b: { guestName: string }) => b.guestName)).toEqual(expect.arrayContaining(['Find Me', 'find me']));
     await ok('desk', 'POST', `/api/bookings/${second.id}/check-out`);
   });
 
@@ -356,10 +355,10 @@ describe.each(backends)('%s', (name, make) => {
       // Leaving without paying is still owed, and can be paid afterwards
       const owes = await book({ guestName: 'Left Owing' });
       expect(await ok('desk', 'POST', `/api/bookings/${owes.id}/check-out`, { paid: false })).toMatchObject({ status: 'Checked Out', paid: false, price: 500 });
-      expect((await ok('editor', 'GET', '/api/bookings?payment=due&name=Left')).total).toBe(1);
+      expect((await ok('editor', 'GET', '/api/bookings?payment=due&q=Left')).total).toBe(1);
       expect((await pays(owes.id)).body.paid).toBe(true);
-      expect((await ok('editor', 'GET', '/api/bookings?payment=due&name=Left')).total).toBe(0);
-      expect((await ok('editor', 'GET', '/api/bookings?payment=paid&name=Left')).total).toBe(1);
+      expect((await ok('editor', 'GET', '/api/bookings?payment=due&q=Left')).total).toBe(0);
+      expect((await ok('editor', 'GET', '/api/bookings?payment=paid&q=Left')).total).toBe(1);
     });
 
     it('keeps or gives back the money of a cancelled reservation', async () => {
@@ -380,7 +379,6 @@ describe.each(backends)('%s', (name, make) => {
       expect((await mine()).coming.find((c: { status: string }) => c.status === 'Checked In')).toEqual({ status: 'Checked In', guests: 1, part: 1, price: 500, paid: 200, due: 300 });
       const total = async (payment: string) => (await ok('editor', 'GET', `/api/bookings?city=parttown&payment=${payment}`)).total;
       expect([await total('part'), await total('due'), await total('paid')]).toEqual([1, 1, 0]);
-      expect((await ok('editor', 'GET', '/api/guests?q=Parttown')).data[0]).toMatchObject({ paid: 200, due: 300 });
       // Another edit leaves the payment alone, and nothing taken is nothing paid
       expect(await ok('editor', 'PUT', `/api/bookings/${b.id}`, { notes: 'Late bus', paid: true, amountPaid: 200, paidVia: 'Cash', rest: 'later' })).toMatchObject({ paid: false, amountPaid: 200 });
       expect((await pays(b.id, { amountPaid: 0, rest: 'later' })).body).toMatchObject({ paid: false, amountPaid: 200 });
@@ -425,7 +423,7 @@ describe.each(backends)('%s', (name, make) => {
       const contact = '11223 34455';
       await book({ guestName: 'Two Stays', contact, paid: true, amountPaid: 550 });
       await book({ guestName: 'Two Stays', contact });
-      expect((await ok('editor', 'GET', '/api/guests?q=Two')).data[0]).toMatchObject({ stays: 2, paid: 550, due: 600 });
+      expect((await ok('editor', 'GET', '/api/bookings?q=1122334455')).total).toBe(2);
       const { money, daily } = await ok('owner', 'GET', '/api/reports');
       expect(daily.at(-1)).toMatchObject({ date: today(), collected: (await ok('desk', 'GET', '/api/dashboard')).collected });
       const find = async (who: Who) => (await ok(who, 'GET', '/api/events')).find((e: { id: string }) => e.id === main);
@@ -497,7 +495,7 @@ describe.each(backends)('%s', (name, make) => {
     it('starts empty and shares nothing with another event', async () => {
       other = (await ok('owner', 'POST', '/api/events', NEW)).id;
       for (const path of ['/api/rooms', '/api/bookings/active', '/api/maintenance', '/api/staff']) expect(await ok('owner', 'GET', path, undefined, other), path).toEqual([]);
-      for (const path of ['/api/bookings', '/api/guests']) expect((await ok('owner', 'GET', path, undefined, other)).total, path).toBe(0);
+      expect((await ok('owner', 'GET', '/api/bookings', undefined, other)).total).toBe(0);
       expect((await ok('owner', 'GET', '/api/reports', undefined, other)).totals).toEqual({ checkIns: 0, checkOuts: 0, pending: 0 });
       expect((await ok('owner', 'GET', '/api/dashboard', undefined, other)).rooms).toEqual([]);
       expect((await ok('owner', 'GET', '/api/settings', undefined, other)).roomTypes).toContain('VIP');
@@ -508,7 +506,7 @@ describe.each(backends)('%s', (name, make) => {
       const mine = await ok('owner', 'POST', '/api/bookings', guest({ roomNo: 'SAME-1' }));
       const theirs = await ok('owner', 'POST', '/api/bookings', guest({ roomNo: 'SAME-1', guestName: 'Only Here' }), other);
       expect((await ok('owner', 'GET', '/api/bookings', undefined, other)).data.map((b: { id: string }) => b.id)).toEqual([theirs.id]);
-      expect((await ok('owner', 'GET', '/api/bookings?name=Only')).total).toBe(0);
+      expect((await ok('owner', 'GET', '/api/bookings?q=Only')).total).toBe(0);
       expect((await ok('owner', 'GET', '/api/audit-logs', undefined, other)).some((l: { entityId: string }) => l.entityId === mine.id)).toBe(false);
     });
 

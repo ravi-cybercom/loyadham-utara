@@ -32,7 +32,7 @@ export const payLines = (b: Booking, who: Who) => [
     r.via ? `${rupees(r.amount)} by ${r.via === 'UPI' ? 'UPI' : 'cash'}` : `${rupees(r.amount)} paid`, r.date && showDate(r.date), r.by && `taken by ${who(r.by)}`,
   ]),
   ...(discountOf(b) > 0 ? [[`${rupees(discountOf(b))} discount`, b.paidAt && showDate(b.paidAt), b.paidBy && `given by ${who(b.paidBy)}`]] : []),
-].map(line => line.filter(Boolean).join(', '));
+];
 
 /** What a form holds about a payment. The amount stays text while they type. */
 export type Rest = 'later' | 'discount';

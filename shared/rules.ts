@@ -5,7 +5,7 @@ import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import { CITIES } from './cities.js';
 import type {
   Bedding, BeddingLot, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestPage, Role,
-  Asking, Coming, GuestRequest, HistoryChoices, ImportResult, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Ticket,
+  Asking, Coming, GuestRequest, GuestChoices, ImportResult, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Ticket,
 } from './types.js';
 
 export class HttpError extends Error {
@@ -795,12 +795,16 @@ export function paging(query: Record<string, unknown>) {
 export function bookingFilters(query: Record<string, unknown>) {
   const q = (key: string) => text(query[key], 100);
   return {
-    room: q('room'), name: q('name'), city: q('city'), contact: q('contact'),
+    room: q('room'), q: guestSearch(query.q), city: q('city'),
     status: q('status'), roomType: q('roomType'), gender: q('gender'), bookingType: q('bookingType'),
     from: date(query.from, 'The start date'), to: date(query.to, 'The end date'),
     payment: oneOf(query.payment, ['paid', 'part', 'due', ''], 'Payment', ''),
   };
 }
+
+/** How many days someone stayed, the first and the last counted; until today for who is still here. Null for who hasn't come. */
+export const stayDays = (b: Pick<Booking, 'checkIn' | 'checkOut' | 'status'>, now = today()): number | null =>
+  (b.checkIn && b.status !== 'Reserved' && b.status !== 'Cancelled' ? Math.max(1, daysBetween(b.checkIn, b.checkOut || now) + 1) : null);
 
 // ── City names ────────────────────────────────────────────────────────────────
 const lower = (s: string) => s.trim().toLowerCase();
@@ -855,8 +859,8 @@ function eachOnce(all: string[]): string[] {
   return [...seen.values()];
 }
 
-/** What the lists in History offer: every city guests came from and every room they had, each once. */
-export function historyChoices(cities: string[], rooms: string[]): HistoryChoices {
+/** What the lists on the Guests page offer: every city guests came from and every room they had, each once. */
+export function guestChoices(cities: string[], rooms: string[]): GuestChoices {
   const once = (all: string[]) => eachOnce(all).sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
   return { cities: once(cities), rooms: once(rooms) };
 }
