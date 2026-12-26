@@ -38,7 +38,7 @@ export default function Occupancy() {
 
   return (
     <>
-      <PageHead title="Occupancy" note="Press a room to see who is in it" />
+      <PageHead title="Occupancy" />
       <Loaded state={state} rows={8}>{data => <Grid data={data} filters={filters} change={change} onOpen={setOpen} />}</Loaded>
       {room && !move && (
         <Dialog title={`Room ${room.number}`} width={1080} onClose={() => setOpen(null)}
