@@ -518,7 +518,7 @@ test('an event can only be looked at after its last day', async ({ page }) => {
     for (const name of names) await expect(main.getByRole('button', { name }).first(), `${path} ${name}`).toBeDisabled();
   };
   await off('/', 'Today', ['New booking', /^Check out /]);
-  await off('/bookings', 'Bookings', ['Import', 'Check in', /^Check out /, 'Add a family member']);
+  await off('/bookings', 'Bookings', ['Import', /^Check in$/, /^Check out /, 'Add a family member']);
   await expect(page.getByLabel('Guest’s name')).toBeDisabled();
   await shot('over-bookings');
   await off('/services', 'Services', ['New ticket', /^Edit the ticket/, /^Delete the ticket/]);
