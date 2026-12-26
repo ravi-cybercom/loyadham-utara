@@ -379,6 +379,113 @@ test('marks an important guest and their room, and asks before anyone else is ad
   await shot('badge-guests');
 });
 
+test('changes many guests at once, for Owners only', async ({ page }) => {
+  const phone = test.info().project.name === 'phone';
+  const shot = (name: string) => page.screenshot({ path: `screens/${test.info().project.name}/${name}.jpg`, type: 'jpeg', scale: 'css' });
+  await signInAs(page, 'Test Owner');
+  await open(page, '/guests', 'Guests');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mass action' }).click();
+  const bar = page.getByRole('form', { name: 'Mass action' });
+  const everyone = page.getByRole('checkbox', { name: 'Select everyone on this page' });
+  await expect(bar.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+  // The box for all of them, then a few by hand
+  await everyone.check();
+  await expect(bar).toContainText('50 guests selected');
+  await expect(page.getByRole('row').getByRole('checkbox', { checked: true })).toHaveCount(phone ? 50 : 51);
+  await bar.getByRole('button', { name: /^Select all 1\d\d$/ }).click();
+  await expect(bar).toContainText(/1\d\d guests selected/);
+  await bar.getByRole('button', { name: 'Select none' }).click();
+  await expect(everyone).not.toBeChecked();
+
+  // Everyone in a room gets a badge, and loses it again
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('');
+  await showFilters(page);
+  await page.getByRole('combobox', { name: 'Room', exact: true }).fill('A-102');
+  await page.getByRole('option', { name: /^A-102/ }).click();
+  await choose(page.getByRole('main'), 'Status', 'Checked In');
+  await expect(page.getByText('3 bookings found')).toBeVisible();
+  await everyone.check();
+  await choose(bar, 'Action', 'Badge');
+  await expect(bar.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await choose(bar, 'Badge', 'Speaker');
+  await expect(bar).toContainText('3 guests will change');
+  await shot('mass-badge');
+  await bar.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('3 guests got the badge Speaker')).toBeVisible();
+  await expect(page.getByRole('row').getByText('Speaker')).toHaveCount(3);
+  await expect(bar).toContainText('Tick the guests to change');
+
+  // A press on the row ticks it too, and one alone without a badge is asked about
+  const rows = page.getByRole('row').filter({ has: page.getByRole('checkbox', { name: /^Select (?!everyone)/ }) });
+  await rows.first().getByText(/^No\. \d+/).click();
+  await expect(rows.first().getByRole('checkbox')).toBeChecked();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await choose(bar, 'Action', 'Badge');
+  await choose(bar, 'Badge', 'None');
+  await bar.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog(page)).toContainText('Share the room with this guest?');
+  await dialog(page).getByRole('button', { name: 'Add anyway' }).click();
+  await expect(page.getByText('1 guest without a badge now')).toBeVisible();
+
+  // Out with one date; those who aren't staying are left alone
+  await everyone.check();
+  await choose(bar, 'Action', 'Check in');
+  await expect(bar).toContainText('3 guests without a reservation stay as they are');
+  await expect(bar.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await choose(bar, 'Action', 'Check out');
+  await expect(bar.getByLabel('Check-out date', { exact: true })).not.toHaveValue('');
+  await expect(bar).toContainText('3 guests will be checked out on');
+  await shot('mass-check-out');
+  await bar.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('3 guests checked out')).toBeVisible();
+  await expect(page.getByText('0 bookings found')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Close mass action' }).click();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('menuitem', { name: 'Switch test user' }).click();
+  await signInAs(page, 'Test Editor');
+  await open(page, '/guests', 'Guests');
+  await expect(page.getByRole('button', { name: /^Edit / }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mass action' })).toHaveCount(0);
+});
+
+test('leaves badges and payments out of Room details, its Excel file and its print', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/room-details', 'Room details');
+  const list = page.getByRole('main').getByRole('table');
+  const heads = async () => {
+    const file = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Excel' }).click();
+    return (await readSheet(await (await file).path()))[0];
+  };
+  const show = page.getByRole('group', { name: 'Show in the list' });
+  await expect(list.getByText('VIP', { exact: true }).and(page.locator('[translate=no]')).first()).toBeVisible();
+  await expect(list.getByText(/^₹500 not paid$/).filter({ visible: true }).first()).toBeVisible();
+  expect(await heads()).toEqual(expect.arrayContaining(['Badge', 'Price', 'Amount paid', 'Still to pay']));
+  await page.screenshot({ path: `screens/${test.info().project.name}/room-details-all.jpg`, type: 'jpeg', scale: 'css' });
+
+  await show.getByRole('button', { name: 'Payment' }).click();
+  await expect(list.getByText(/not paid$/)).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Payment' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Any payment' })).toHaveCount(0);
+  const without = await heads();
+  expect(without).toContain('Badge');
+  for (const head of ['Price', 'Amount paid', 'Still to pay']) expect(without).not.toContain(head);
+
+  await show.getByRole('button', { name: 'Badge' }).click();
+  await expect(list.locator('[translate=no]')).toHaveCount(0);
+  expect(await heads()).not.toContain('Badge');
+  await page.screenshot({ path: `screens/${test.info().project.name}/room-details-less.jpg`, type: 'jpeg', scale: 'css' });
+  // It stays that way on this device
+  await page.reload();
+  await expect(show.getByRole('button', { name: 'Payment' })).toHaveAttribute('aria-pressed', 'false');
+  await show.getByRole('button', { name: 'Payment' }).click();
+  await expect(list.getByText(/not paid$/).first()).toBeAttached();
+});
+
 test('opens the account menu from the top right, by mouse and by keyboard', async ({ page }) => {
   await signInAs(page, 'Test Editor');
   await open(page, '/guests', 'Guests');

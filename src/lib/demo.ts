@@ -3,8 +3,8 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  addUp, amountDue, askOnce, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, moveAll, noUses, renameKind, roomQuestions, paymentOf,
+  addUp, amountDue, askOnce, badgeQuestion, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkMass, checkPassword, checkPayment, checkPlaces,
+  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, massChanges, massQuestions, moveAll, noUses, renameKind, roomQuestions, paymentOf,
   needsRepair, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
   takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type ListKey, type Place, type Step, type UsedBy, type Uses,
 } from '../../shared/rules';
@@ -360,6 +360,15 @@ const handlers: Record<RouteKey, Handler> = {
     }
     return { ...nothingSaved([]), saved: bookings.length };
   },
+  'POST /api/bookings/mass': call => {
+    const { data, body } = call;
+    const m = checkMass(body, data.settings.badges);
+    const before = data.bookings.filter(b => m.ids.includes(b.id));
+    const after = massChanges(m, before);
+    if (m.action === 'badge' && body.force !== true) askOnce(massQuestions(before, after, active(data)));
+    for (const b of after) change(call, find(data.bookings, b.id, 'booking'), m.action === 'badge' ? 'update_booking' : m.action, b);
+    return { saved: after.length, skipped: m.ids.length - after.length };
+  },
   'POST /api/bookings/:id/check-in': move('check_in'),
   'POST /api/bookings/:id/check-out': move('check_out'),
   'POST /api/bookings/:id/cancel': move('cancel'),
@@ -395,9 +404,13 @@ const handlers: Record<RouteKey, Handler> = {
     const edited = editBooking(before, body, data.settings);
     const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], cities(data))[0];
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
-    const claim = movesIn || (takesBed(b.status) && !b.badge !== !before.badge) ? claimBed(data, b.roomNo, [{ ...b, familyId: before.familyId }], id) : null;
-    if (claim && body.force !== true) askOnce(claim.questions.filter(q => movesIn || q.code === 'ROOM_KEPT'));
-    const room = movesIn ? claim!.room : null;
+    const who = [{ ...b, familyId: before.familyId }];
+    const claim = movesIn ? claimBed(data, b.roomNo, who, id) : null;
+    if (body.force !== true) {
+      askOnce(claim ? claim.questions : takesBed(b.status) && !b.badge !== !before.badge
+        ? badgeQuestion(b.roomNo, active(data).filter(x => x.roomNo === b.roomNo && x.id !== id), who) : []);
+    }
+    const room = claim?.room;
     const here = data.rooms.find(r => r.number === b.roomNo);
     if (!movesIn && here && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) checkFits(here, [b]);
     return change(call, before, 'update_booking', { ...b, ...checkPayment(room ? inRoomFor(paymentOf(before), room.price) : paymentOf(before), body, call.user.email) });

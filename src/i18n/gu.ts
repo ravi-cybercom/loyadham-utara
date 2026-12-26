@@ -120,6 +120,19 @@ export const GU: Record<string, string> = {
   'Used by {a}': 'વપરાય છે: {1}', 'Not used yet': 'હજી વપરાયું નથી', 'One must stay in the list': 'યાદીમાં એક રહેવું જોઈએ', 'Rename {a}': '{1}નું નામ બદલો', 'New name for {a}': '{1} માટે નવું નામ', 'Save the new name of {a}': '{1}નું નવું નામ સેવ કરો', 'Keep the old name': 'જૂનું નામ રાખો', '{a} is now called {a}': '{1}નું નામ હવે {2} છે',
   'added to the lists in Settings': 'સેટિંગ્સની યાદીમાં ઉમેર્યું', 'renamed in Settings': 'સેટિંગ્સમાં નામ બદલ્યું', 'removed from the lists in Settings': 'સેટિંગ્સની યાદીમાંથી કાઢ્યું',
 
+  'Show in the list': 'યાદીમાં બતાવો', Show: 'બતાવો',
+
+  // ── One change for many guests
+  'Mass action': 'એકસાથે ફેરફાર', 'Close mass action': 'એકસાથે ફેરફાર બંધ કરો', Action: 'કામ', 'Choose an action': 'કામ પસંદ કરો', 'Choose a badge': 'બેજ પસંદ કરો', None: 'કોઈ નહીં', 'Check-out date': 'ચેક આઉટ તારીખ',
+  'Tick the guests to change': 'જે મહેમાનો બદલવા હોય તેમના પર ટિક કરો', '{n} guest(s) selected': '{1} મહેમાન પસંદ કર્યા', '{n} guest(s) will change': '{1} મહેમાન બદલાશે',
+  '{n} guest(s) will be checked in on {a}': '{2}ના રોજ {1} મહેમાન ચેક ઇન થશે', '{n} guest(s) will be checked in': '{1} મહેમાન ચેક ઇન થશે', '{n} guest(s) will be checked out on {a}': '{2}ના રોજ {1} મહેમાન ચેક આઉટ થશે', '{n} guest(s) will be checked out': '{1} મહેમાન ચેક આઉટ થશે',
+  '{n} guest(s) without a reservation stay as they are': 'રિઝર્વેશન વગરના {1} મહેમાન જેમ છે તેમ રહેશે', '{n} guest(s) not staying now stay as they are': 'હમણાં રોકાયેલા નથી એવા {1} મહેમાન જેમ છે તેમ રહેશે', '{n} guest(s) already set that way': '{1} મહેમાન પાસે તે પહેલેથી છે',
+  '{n} guest(s) got the badge {a}': '{1} મહેમાનને {2} બેજ મળ્યો', '{n} guest(s) without a badge now': '{1} મહેમાન પાસે હવે બેજ નથી', '{n} guest(s) checked in': '{1} મહેમાન ચેક ઇન થયા', '{n} guest(s) checked out': '{1} મહેમાન ચેક આઉટ થયા',
+  'What isn’t paid stays on the not paid list': 'બાકી રકમ બાકીની યાદીમાં રહેશે', 'Their bedding counts as given back': 'તેમનું પાથરણું પાછું આવ્યું ગણાશે',
+  'Select everyone on this page': 'આ પેજ પરના બધાને પસંદ કરો', 'Everyone on this page': 'આ પેજ પરના બધા', 'Select all {n}': 'બધા {1} પસંદ કરો', 'Select none': 'પસંદગી કાઢો', 'Select {a}': '{1} ને પસંદ કરો',
+  'Please choose what to do': 'શું કરવું છે તે પસંદ કરો', 'Please select at least one guest': 'ઓછામાં ઓછા એક મહેમાન પસંદ કરો', 'Please select at most {n} guests at once': 'એકસાથે વધુમાં વધુ {1} મહેમાન પસંદ કરો', 'Please choose a date': 'તારીખ પસંદ કરો',
+  'These guests have that already': 'આ મહેમાનો પાસે તે પહેલેથી છે', 'None of these guests has a reservation to check in': 'આમાંથી કોઈનું ચેક ઇન કરવાનું રિઝર્વેશન નથી', 'None of these guests is staying now': 'આમાંથી કોઈ હમણાં રોકાયેલા નથી', 'These guests arrived after that day: {a}': 'આ મહેમાનો તે દિવસ પછી આવ્યા હતા: {1}',
+
   // ── Badges of important guests
   Badge: 'બેજ', badge: 'બેજ', 'No badge': 'બેજ નથી', 'Any badge': 'કોઈ પણ બેજ', 'Guest badges': 'મહેમાનના બેજ', 'New badge': 'નવો બેજ', 'No badges for this event': 'આ ઇવેન્ટ માટે બેજ નથી',
   'Marks for important guests in this event, such as VIP. Their room shows the badge, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere.': 'આ ઇવેન્ટના ખાસ મહેમાનો માટેની નિશાની, જેમ કે VIP. તેમના રૂમ પર બેજ દેખાશે, અને બેજ વગરની વ્યક્તિને તેમાં ઉમેરતાં પહેલાં પૂછવામાં આવશે. અહીં કંઈ ન હોય તો બેજ ક્યાંય દેખાશે નહીં.',

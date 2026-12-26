@@ -67,6 +67,7 @@ route('GET /api/bookings/choices', ({ event }) => bookings.choices(event));
 route('GET /api/bookings', ({ event, query }) => bookings.search(event, query));
 route('POST /api/bookings', ({ user, event, body }) => bookings.create(user, event, body), 201);
 route('POST /api/bookings/import', ({ user, event, body }) => bookings.importGuests(user, event, body));
+route('POST /api/bookings/mass', ({ user, event, body }) => bookings.mass(user, event, body));
 route('POST /api/bookings/:id/check-in', ({ user, event, id, body }) => bookings.checkIn(user, event, id, body));
 route('POST /api/bookings/:id/check-out', ({ user, event, id, body }) => bookings.checkOut(user, event, id, body));
 route('POST /api/bookings/:id/cancel', ({ user, event, id, body }) => bookings.cancel(user, event, id, body));

@@ -24,6 +24,8 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 - **Rooms for men and for women:** a room is for anyone, only men or only women. Nobody else gets a bed there, except children, who can stay with either parent.
 - **Bedding:** **Services > Bedding** shows how many of each kind are left, each lot of stock that came in, and who left without giving theirs back. **Settings > Bedding** holds the kinds for the open event, like Mattress or Pillow. With none there, nobody is asked about bedding in that event. A new event starts with none, unless it is copied from another.
 - **Badges:** **Settings > Guest badges** holds marks for important guests, like VIP. A guest with one stands out in every list, their room shows it on **Occupancy**, and the site asks before someone without a badge gets a bed there. With no badges in the list, nothing about them shows.
+- **Room details:** **Badge** and **Payment** can be switched off there. The Excel file and the printed list then leave them out too.
+- **Mass action:** on **Guests**, an Owner can tick many guests and give them a badge, check them in or check them out with one date. Nobody else sees the button.
 - **Lists in Settings:** room types, badges, bedding and service kinds belong to the open event. A new name for an entry shows everywhere it was used. An entry goes only when no room, booking, ticket or lot of stock uses it.
 - **WhatsApp:** opens a chat with the receipt already written. Someone still presses Send there; nothing is sent by itself.
 - **Excel:** every list has an **Excel** button to save it. Rooms and guests can also come in from a file, all of it or none when a row has a fault.

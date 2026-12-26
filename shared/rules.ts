@@ -288,6 +288,49 @@ export function moveAll(step: Step, all: Booking[], body: Body, by: string, kind
   }));
 }
 
+// ── One change for many guests ────────────────────────────────────────────────
+export type MassAction = 'badge' | 'check_in' | 'check_out';
+/** Who the change is for: a check-in for reservations, a check-out for guests who are staying */
+export const massFits = (action: MassAction, b: Pick<Booking, 'status' | 'badge'>, badge = '') =>
+  (action === 'badge' ? b.badge !== badge : b.status === (action === 'check_in' ? 'Reserved' : 'Checked In'));
+
+export interface Mass { action: MassAction; badge: string; date: string; ids: string[] }
+export function checkMass(body: Body, badges: string[]): Mass {
+  const action = oneOf(body.action, ['badge', 'check_in', 'check_out'] as const, 'The action', '' as MassAction);
+  if (!action) throw bad('Please choose what to do');
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)))] : [];
+  if (!ids.length) throw bad('Please select at least one guest');
+  if (ids.length > MAX_ROWS) throw bad(`Please select at most ${MAX_ROWS} guests at once`);
+  const day = action === 'badge' ? '' : date(body.date, 'The date');
+  if (action !== 'badge' && !day) throw bad('Please choose a date');
+  if (day > today()) throw bad('Please choose today or an earlier day');
+  return { action, ids, date: day, badge: action === 'badge' ? oneIn(badges, body.badge, 'badges', '') : '' };
+}
+
+/** The selected guests as they become. Those the change isn't for are left out. */
+export function massChanges(mass: Mass, selected: Booking[]): Booking[] {
+  const { action, badge, date: day } = mass;
+  const fit = selected.filter(b => massFits(action, b, badge));
+  if (!fit.length) {
+    throw new HttpError(409, action === 'badge' ? 'These guests have that already' : action === 'check_in' ? 'None of these guests has a reservation to check in' : 'None of these guests is staying now');
+  }
+  if (action === 'badge') return fit.map(b => ({ ...b, badge }));
+  if (action === 'check_in') {
+    return fit.map(b => ({ ...b, status: 'Checked In' as const, checkIn: day, estCheckOut: b.estCheckOut && b.estCheckOut < day ? '' : b.estCheckOut }));
+  }
+  const late = fit.filter(b => b.checkIn > day);
+  if (late.length) throw bad(`These guests arrived after that day: ${few(late.map(b => b.guestName))}`);
+  return fit.map(b => ({ ...b, status: 'Checked Out' as const, checkIn: b.checkIn || day, checkOut: day, daysStay: daysBetween(b.checkIn || day, day) }));
+}
+
+/** What to ask when badges come or go: `active` is everyone who has a bed, as it was. */
+export function massQuestions(before: Booking[], after: Booking[], active: Booking[]): Question[] {
+  const had = new Map(before.map(b => [b.id, b]));
+  const changed = after.filter(b => takesBed(b.status) && !b.badge !== !had.get(b.id)!.badge);
+  const ids = new Set(after.map(b => b.id));
+  return byRoom(changed).flatMap(([roomNo, who]) => badgeQuestion(roomNo, active.filter(b => b.roomNo === roomNo && !ids.has(b.id)), who));
+}
+
 // ── Bedding ───────────────────────────────────────────────────────────────────
 export const beddingCount = (b: Bedding) => Object.values(b).reduce((n, x) => n + x, 0);
 
@@ -350,17 +393,24 @@ export function roomQuestions(room: Pick<Room, 'number' | 'capacity' | 'active'>
       ? `Room ${room.number} has ${Math.max(0, room.capacity - here.length)} free beds for ${who.length} people`
       : `Room ${room.number} is full (${here.length} of ${room.capacity} beds taken)` });
   }
-  const others = here.filter(h => !h.familyId || h.familyId !== who[0]?.familyId);
+  return [...ask, ...badgeQuestion(room.number, here, who)];
+}
+
+/** Whether these people would mix guests with a badge and without one who aren't one family */
+export function badgeQuestion(roomNo: string, here: InRoom[], who: InRoom[]): Question[] {
+  const theirFamilies = new Set(who.map(w => w.familyId).filter(Boolean));
+  const others = here.filter(h => !h.familyId || !theirFamilies.has(h.familyId));
   const important = others.filter(h => h.badge);
   const families = new Set(important.map(h => h.familyId));
   const general = others.filter(h => !h.badge && !(h.familyId && families.has(h.familyId)));
   const theirs = who.filter(w => w.badge);
   if (important.length && !theirs.length) {
-    ask.push({ code: 'ROOM_KEPT', text: `Room ${room.number} is for ${withBadges(important)}. Without a badge: ${few(who.map(w => w.guestName))}` });
-  } else if (general.length && theirs.length) {
-    ask.push({ code: 'ROOM_KEPT', text: `${withBadges(theirs)} would share room ${room.number} with guests without a badge: ${few(general.map(g => g.guestName))}` });
+    return [{ code: 'ROOM_KEPT', text: `Room ${roomNo} is for ${withBadges(important)}. Without a badge: ${few(who.map(w => w.guestName))}` }];
   }
-  return ask;
+  if (general.length && theirs.length) {
+    return [{ code: 'ROOM_KEPT', text: `${withBadges(theirs)} would share room ${roomNo} with guests without a badge: ${few(general.map(g => g.guestName))}` }];
+  }
+  return [];
 }
 /** "Asha Patel, Kiran Shah, Mina Shah +2" */
 const few = (names: string[]) => names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '');

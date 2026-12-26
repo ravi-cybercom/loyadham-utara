@@ -112,6 +112,16 @@ test('every page in Gujarati', async ({ page }, info) => {
   await collect(page);
   await page.keyboard.press('Escape');
   await go('/guests');
+  await page.getByRole('button', { name: 'એકસાથે ફેરફાર' }).click();
+  if (info.project.name !== 'phone') await page.getByRole('columnheader').getByRole('checkbox').check();
+  else await page.getByText('આ પેજ પરના બધા').click();
+  for (const option of ['ચેક આઉટ', 'ચેક ઇન', 'બેજ']) {
+    await page.getByRole('combobox', { name: 'કામ' }).click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+    await collect(page);
+  }
+  await check('mass-action');
+  await page.getByRole('button', { name: 'એકસાથે ફેરફાર બંધ કરો' }).click();
   await page.getByRole('button', { name: /નું બુકિંગ સુધારો$/ }).first().click();
   await shot('edit-booking');
   await page.getByRole('button', { name: /નું બુકિંગ કાઢી નાખો$/ }).first().click();
