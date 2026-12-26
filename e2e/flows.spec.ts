@@ -226,7 +226,7 @@ test('takes a part of the price now and the rest at check-out', async ({ page })
   await open(page, '/reports', 'Reports');
   const coming = page.getByRole('region', { name: 'Still to receive' }).getByRole('row', { name: /^At check-out/ });
   await expect(coming).toContainText('₹200');
-  const before = Number((await coming.getByRole('cell').last().innerText()).replace(/\D/g, ''));
+  const before = Number((await coming.getByRole('cell').nth(2).innerText()).replace(/\D/g, ''));
 
   await open(page, '/bookings', 'Bookings');
   await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Part Payer');
@@ -242,7 +242,7 @@ test('takes a part of the price now and the rest at check-out', async ({ page })
   await expect(page.getByText('Part Payer is checked out')).toBeVisible();
 
   await open(page, '/reports', 'Reports');
-  await expect.poll(async () => Number((await page.getByRole('region', { name: 'Still to receive' }).getByRole('row', { name: /^At check-out/ }).getByRole('cell').last().innerText()).replace(/\D/g, ''))).toBe(before - 300);
+  await expect.poll(async () => Number((await page.getByRole('region', { name: 'Still to receive' }).getByRole('row', { name: /^At check-out/ }).getByRole('cell').nth(2).innerText()).replace(/\D/g, ''))).toBe(before - 300);
   await open(page, '/history', 'History');
   await page.getByRole('searchbox', { name: 'Find by guest’s name' }).fill('Part Payer');
   await page.getByRole('button', { name: 'Edit Part Payer’s booking' }).click();
