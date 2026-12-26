@@ -73,6 +73,9 @@ route('POST /api/bookings/:id/cancel', ({ user, event, id, body }) => bookings.c
 route('POST /api/bookings/:id/payment', ({ user, event, id, body }) => bookings.pay(user, event, id, body));
 route('POST /api/bookings/:id/bedding-back', ({ user, event, id }) => bookings.beddingBack(user, event, id, {}));
 route('GET /api/bedding', ({ event }) => bookings.bedding(event));
+route('POST /api/bedding', ({ user, event, body }) => bookings.addLot(user, event, body));
+route('PUT /api/bedding/:id', ({ user, event, id, body }) => bookings.changeLot(user, event, id, body));
+route('DELETE /api/bedding/:id', ({ user, event, id }) => bookings.removeLot(user, event, id));
 route('PUT /api/bookings/:id', ({ user, event, id, body }) => bookings.update(user, event, id, body));
 route('DELETE /api/bookings/:id', ({ user, event, id }) => bookings.remove(user, event, id));
 

@@ -3,18 +3,18 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  addBedding, amountDue, askOnce, beddingCount, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkPassword, checkPayment, checkPlaces,
+  addBedding, amountDue, askOnce, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkPassword, checkPayment, checkPlaces,
   checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, paymentOf,
-  needsRepair, NO_BEDDING, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment,
-  takesBed, unpaid, type BookingFields, type Place, type Step,
+  needsRepair, NO_BEDDING, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
+  takesBed, tidyCities, unpaid, type BookingFields, type Place, type Step,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
-  Account, AuditEntry, BeddingState, Booking, EventDetails, EventInfo, GuestRequest, GuestSummary, ImportResult, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
+  Account, AuditEntry, BeddingLot, BeddingState, Booking, EventDetails, EventInfo, GuestRequest, GuestSummary, ImportResult, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v8';
+const KEY = 'utara-test-data-v9';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -25,6 +25,7 @@ interface Data extends EventInfo {
   tickets: Ticket[];
   staff: StaffMember[];
   settings: Settings;
+  lots: BeddingLot[];
   requests: GuestRequest[];
   requestOpen: boolean;
   requestToken: string;
@@ -44,7 +45,7 @@ const newId = () => crypto.randomUUID();
 const fixedId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const emptyEvent = (id: string, info: Omit<EventInfo, 'id'>): Data =>
-  ({ id, ...info, members: {}, rooms: [], bookings: [], tickets: [], staff: [], settings: structuredClone(DEFAULT_SETTINGS), requests: [], requestOpen: false, requestToken: '', audit: [] });
+  ({ id, ...info, members: {}, rooms: [], bookings: [], tickets: [], staff: [], settings: structuredClone(DEFAULT_SETTINGS), lots: [], requests: [], requestOpen: false, requestToken: '', audit: [] });
 
 function fresh(): Store {
   const now = new Date().toISOString();
@@ -66,7 +67,7 @@ function fresh(): Store {
     })),
     tickets: sample.tickets.map(t => ({ id: newId(), ...t })),
     staff: sample.staff.map(s => ({ id: newId(), ...s })),
-    settings: { ...structuredClone(DEFAULT_SETTINGS), bedding: sample.bedding },
+    lots: sample.lots.map(l => ({ id: newId(), createdBy: 'test data', ...l })),
   };
   const next: Data = {
     ...emptyEvent(fixedId(102), { name: 'Youth shibir', place: 'Surat', startDate: addDays(today(), 40), endDate: addDays(today(), 45), notes: '' }),
@@ -135,6 +136,7 @@ interface Call { store: Store; data: Data; person: Person; user: User; id: strin
 type Handler = (call: Call) => unknown;
 
 const missing = (what: string) => new HttpError(404, `That ${what} no longer exists`);
+const sortLots = (lots: BeddingLot[]) => lots.map((l, i) => ({ l, i })).sort((a, b) => a.l.date.localeCompare(b.l.date) || a.i - b.i).map(x => x.l);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const has = (value: string, part: string) => value.toLowerCase().includes(part.toLowerCase());
 
@@ -211,8 +213,14 @@ function add(call: Call, fields: BookingFields, payment: Payment, familyId: stri
   return b;
 }
 
+function cities(data: Data): string[] {
+  const uses = new Map<string, number>();
+  for (const b of data.bookings) if (b.city) uses.set(b.city, (uses.get(b.city) ?? 0) + 1);
+  return [...uses].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c);
+}
+
 function book(call: Call, body: Call['body']): Booking[] {
-  const all = familyBookings(body);
+  const all = tidyCities(familyBookings(body), cities(call.data));
   const rooms = new Map<string, Room>();
   const full: string[] = [];
   for (const [roomNo, who] of byRoom(all)) {
@@ -236,6 +244,7 @@ function copyInto(store: Store, user: User, to: Data, from: unknown, staff: bool
   to.rooms.push(...rooms);
   // The demo always has settings, so only fresh events take them over
   if (JSON.stringify(to.settings) === JSON.stringify(DEFAULT_SETTINGS)) to.settings = structuredClone(source.settings);
+  if (source.lots.length && !to.lots.length) to.lots = [{ id: newId(), date: today(), note: '', createdBy: user.email, ...stockOf(source.lots) }];
   const people = staff ? source.staff.filter(p => !to.staff.some(x => x.name.toLowerCase() === p.name.toLowerCase())).map(p => ({ ...p, id: newId() })) : [];
   to.staff.push(...people);
   log({ data: to, user }, 'copy_event', 'events', to.id, source.name);
@@ -342,7 +351,7 @@ const handlers: Record<RouteKey, Handler> = {
     const { bookings, errors } = planGuests(call.body.rows, call.body.kind, counted(call.data), call.user.email);
     if (errors.length) return nothingSaved(errors);
     const families = new Map<string, string>();
-    for (const { family, ...b } of bookings) {
+    for (const { family, ...b } of tidyCities(bookings, cities(call.data))) {
       if (family && !families.has(family)) families.set(family, newId());
       add(call, b, paymentOf(b), families.get(family) ?? '');
     }
@@ -354,16 +363,34 @@ const handlers: Record<RouteKey, Handler> = {
   'POST /api/bookings/:id/payment': move('take_payment'),
   'POST /api/bookings/:id/bedding-back': call => move('bedding_back')({ ...call, body: {} }),
   'GET /api/bedding': ({ data }): BeddingState => ({
-    stock: data.settings.bedding,
+    lots: sortLots(data.lots), stock: stockOf(data.lots),
     out: data.bookings.filter(b => b.status === 'Checked In').reduce<BeddingState['out']>(addBedding, NO_BEDDING),
     missing: data.bookings.map(b => b.owes).reduce(addBedding, NO_BEDDING),
     guests: data.bookings.filter(b => beddingCount(b.owes) > 0).sort((a, b) => b.checkOut.localeCompare(a.checkOut) || a.bookingId - b.bookingId),
   }),
+  'POST /api/bedding': call => {
+    const lot = { id: newId(), createdBy: call.user.email, ...checkLot(call.body) };
+    call.data.lots.push(lot);
+    log(call, 'add_bedding', 'bedding', lot.id, beddingText(lot));
+    return lot;
+  },
+  'PUT /api/bedding/:id': call => {
+    const lot = find(call.data.lots, call.id, 'stock');
+    Object.assign(lot, checkLot(call.body, lot));
+    log(call, 'update_bedding', 'bedding', lot.id, beddingText(lot));
+    return lot;
+  },
+  'DELETE /api/bedding/:id': call => {
+    const lot = remove(call.data.lots, call.id, 'stock');
+    log(call, 'delete_bedding', 'bedding', lot.id, beddingText(lot));
+    return { success: true };
+  },
   'PUT /api/bookings/:id': call => {
     const { data, body, id } = call;
     const before = find(data.bookings, id, 'booking');
     checkEdit(body.updatedAt, before.updatedAt);
-    const b = editBooking(before, body);
+    const edited = editBooking(before, body);
+    const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], cities(data))[0];
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
     const room = movesIn ? claimBed(data, b.roomNo, body.force === true, [b], id) : null;
     const here = data.rooms.find(r => r.number === b.roomNo);

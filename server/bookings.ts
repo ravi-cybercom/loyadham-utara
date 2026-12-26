@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
-  addBedding, askOnce, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkPayment, checkRoomChange, checkRoomCanTake, editBooking, familyBookings,
-  HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
+  addBedding, askOnce, beddingText, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkPayment, checkRoomChange, checkRoomCanTake, editBooking, familyBookings,
+  HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
-import type { BeddingState, Booking, GuestSummary, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
-import { audit, getPool, toBooking, toRoom, toRoomWithCounts, tx, type Db } from './db.js';
+import type { BeddingLot, BeddingState, Booking, GuestSummary, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
+import { audit, getPool, toBooking, toLot, toRoom, toRoomWithCounts, tx, type Db } from './db.js';
 
 type Body = Record<string, unknown>;
 type Query = Record<string, unknown>;
@@ -88,9 +88,15 @@ async function insert(db: Db, event: string, user: User, b: BookingFields, pay: 
   return saved;
 }
 
+/** The cities guests of this event came from, the most used spelling first */
+async function cities(db: Db, event: string): Promise<string[]> {
+  const { rows } = await db.query(`SELECT city FROM bookings WHERE event_id = $1 AND ${LIVE} AND city <> '' GROUP BY city ORDER BY COUNT(*) DESC, city`, [event]);
+  return rows.map(r => r.city);
+}
+
 /** Books everyone on the form, in the rooms they were given: all of them or no one. */
 export async function createIn(db: Db, user: User, event: string, body: Body): Promise<Booking[]> {
-  const all = familyBookings(body);
+  const all = tidyCities(familyBookings(body), await cities(db, event));
   const rooms = new Map<string, Room>();
   const full: string[] = [];
   for (const [roomNo, who] of byRoom(all)) {
@@ -119,7 +125,7 @@ export const importGuests = (user: User, event: string, body: Body): Promise<Imp
   if (errors.length) return nothingSaved(errors);
   const ids = new Map(rooms.map(r => [r.number, r.id]));
   const families = new Map<string, string>();
-  for (const b of bookings) {
+  for (const b of tidyCities(bookings, await cities(db, event))) {
     if (b.family && !families.has(b.family)) families.set(b.family, randomUUID());
     await insert(db, event, user, b, b, ids.get(b.roomNo)!, families.get(b.family) ?? null);
   }
@@ -136,7 +142,9 @@ export async function update(user: User, event: string, id: string, body: Body):
   return tx(async db => {
     const before = await lockBooking(db, event, id);
     checkEdit(body.updatedAt, before.updatedAt);
-    const b = editBooking(before, body);
+    const edited = editBooking(before, body);
+    // Someone who only puts the capital letters right must be able to
+    const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], await cities(db, event))[0];
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
     const room = movesIn ? await claimBed(db, event, b.roomNo, body.force === true, [b], id) : null;
     if (!movesIn && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) {
@@ -194,19 +202,52 @@ export const pay = move('take_payment');
 export const beddingBack = move('bedding_back');
 
 export async function bedding(event: string): Promise<BeddingState> {
-  const [stock, { rows }] = await Promise.all([
-    getPool().query(`SELECT value FROM settings WHERE event_id = $1 AND key = 'bedding'`, [event]),
+  const [came, { rows }] = await Promise.all([
+    getPool().query('SELECT * FROM bedding_lots WHERE event_id = $1 ORDER BY date, created_at', [event]),
     getPool().query(
       `SELECT * FROM bookings WHERE event_id = $1 AND ${LIVE} AND (status = 'Checked In' OR owes_mattress + owes_pillow + owes_blanket > 0)
        ORDER BY check_out DESC NULLS LAST, booking_id`, [event]),
   ]);
   const all = rows.map(toBooking);
+  const lots = came.rows.map(toLot);
   const add = (list: BeddingState['out'][]) => list.reduce(addBedding, NO_BEDDING);
   return {
-    stock: stock.rows[0]?.value ?? NO_BEDDING, out: add(all.filter(b => b.status === 'Checked In')), missing: add(all.map(b => b.owes)),
+    lots, stock: stockOf(lots), out: add(all.filter(b => b.status === 'Checked In')), missing: add(all.map(b => b.owes)),
     guests: all.filter(b => b.owes.mattress + b.owes.pillow + b.owes.blanket > 0),
   };
 }
+
+async function findLot(db: Db, event: string, id: string) {
+  const { rows } = await db.query('SELECT * FROM bedding_lots WHERE id = $1 AND event_id = $2 FOR UPDATE', [id, event]);
+  if (!rows.length) throw new HttpError(404, 'That stock is no longer in the list');
+  return toLot(rows[0]);
+}
+/** What the activity list calls it */
+const named = (lot: BeddingLot) => ({ ...lot, name: beddingText(lot) });
+
+export const addLot = (user: User, event: string, body: Body) => tx(async db => {
+  const l = checkLot(body);
+  const { rows } = await db.query(
+    'INSERT INTO bedding_lots (event_id, date, mattress, pillow, blanket, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+    [event, l.date, l.mattress, l.pillow, l.blanket, l.note, user.email]);
+  const lot = toLot(rows[0]);
+  await audit(db, event, user.email, 'add_bedding', 'bedding', lot.id, null, named(lot));
+  return lot;
+});
+export const changeLot = (user: User, event: string, id: string, body: Body) => tx(async db => {
+  const before = await findLot(db, event, id);
+  const l = checkLot(body, before);
+  const { rows } = await db.query('UPDATE bedding_lots SET date=$1, mattress=$2, pillow=$3, blanket=$4, note=$5 WHERE id=$6 RETURNING *', [l.date, l.mattress, l.pillow, l.blanket, l.note, id]);
+  const lot = toLot(rows[0]);
+  await audit(db, event, user.email, 'update_bedding', 'bedding', id, named(before), named(lot));
+  return lot;
+});
+export const removeLot = (user: User, event: string, id: string) => tx(async db => {
+  const before = await findLot(db, event, id);
+  await db.query('DELETE FROM bedding_lots WHERE id = $1', [id]);
+  await audit(db, event, user.email, 'delete_bedding', 'bedding', id, named(before), null);
+  return { success: true };
+});
 
 /** Guests who are in the room and haven't paid owe its new price. */
 export const repriceRoom = (db: Db, event: string, room: Room) => db.query(

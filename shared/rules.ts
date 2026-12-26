@@ -2,8 +2,9 @@
 // occupancy and reports are counted. Shared by the server and the test version.
 import { addDays, daysBetween, isDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
+import { CITIES } from './cities.js';
 import type {
-  Bedding, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestPage, Role,
+  Bedding, BeddingLot, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestPage, Role,
   Asking, Coming, GuestRequest, HistoryChoices, ImportResult, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Ticket,
 } from './types.js';
 
@@ -25,7 +26,6 @@ export const DEFAULT_SETTINGS: Settings = {
   roomTypes: ['General', 'VIP', 'NRI', 'Guest', 'Volunteer'],
   maintCategories: ['Electrical', 'Plumbing', 'Furniture', 'Cleaning', 'Other'],
   upi: { id: '', name: '' },
-  bedding: NO_BEDDING,
 };
 
 export const GENDERS = ['Male', 'Female', 'Other'] as const;
@@ -296,6 +296,21 @@ export function moveAll(step: Step, all: Booking[], body: Body, by: string): Par
 export const addBedding = (a: Bedding, b: Bedding): Bedding =>
   ({ mattress: a.mattress + b.mattress, pillow: a.pillow + b.pillow, blanket: a.blanket + b.blanket });
 export const beddingCount = (b: Bedding) => b.mattress + b.pillow + b.blanket;
+/** "1 mattress, 2 pillows" */
+export const beddingText = (b: Bedding) => ([['mattress', 'mattresses'], ['pillow', 'pillows'], ['blanket', 'blankets']] as const)
+  .filter(([one]) => b[one] > 0).map(([one, many]) => `${b[one]} ${b[one] === 1 ? one : many}`).join(', ');
+
+export function checkLot(body: Body, existing?: BeddingLot): Omit<BeddingLot, 'id' | 'createdBy'> {
+  const b = { ...existing, ...body };
+  const lot = {
+    date: date(b.date, 'The date') || today(), note: text(b.note, 100),
+    mattress: count(b.mattress, 'Mattresses', 100_000), pillow: count(b.pillow, 'Pillows', 100_000), blanket: count(b.blanket, 'Blankets', 100_000),
+  };
+  if (!beddingCount(lot)) throw bad('Please enter how many came in');
+  if (lot.date > today()) throw bad('Please choose today or an earlier day');
+  return lot;
+}
+export const stockOf = (lots: Bedding[]) => lots.reduce<Bedding>((sum, l) => addBedding(sum, l), NO_BEDDING);
 
 function notReturned(sent: unknown, given: Bedding): Bedding {
   const b = extras((sent ?? {}) as Body);
@@ -543,10 +558,6 @@ export function checkSetting(body: Body, role: Role): { key: keyof Settings; val
     if (id && !UPI_ID.test(id)) throw bad('That UPI ID doesn’t look right. It’s like name@bank.');
     return { key, value: { id, name: id ? text(v.name, 50) : '' } };
   }
-  if (key === 'bedding') {
-    const v = (value ?? {}) as Body;
-    return { key, value: { mattress: count(v.mattress, 'Mattresses', 100_000), pillow: count(v.pillow, 'Pillows', 100_000), blanket: count(v.blanket, 'Blankets', 100_000) } };
-  }
   if (key !== 'roomTypes' && key !== 'maintCategories') throw bad('Unknown setting');
   if (!Array.isArray(value)) throw bad('That setting must be a list');
   const list = [...new Set(value.map(v => text(v, 30)).filter(Boolean))].slice(0, 50);
@@ -791,12 +802,61 @@ export function bookingFilters(query: Record<string, unknown>) {
   };
 }
 
+// ── City names ────────────────────────────────────────────────────────────────
+const lower = (s: string) => s.trim().toLowerCase();
+
+/** How many letters differ, up to `most` + 1 */
+function lettersApart(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Known cities that are spelled nearly like this one: "Ahmdabad" finds Ahmedabad. */
+export function likeCity(typed: string, known: string[]): string[] {
+  const q = lower(typed);
+  const all = [...known, ...CITIES];
+  if (q.length < 4 || all.some(c => lower(c) === q)) return [];
+  const most = q.length < 7 ? 1 : 2;
+  return eachOnce(all).filter(c => lettersApart(q, lower(c), most) <= most);
+}
+
+/** What to offer while someone types a city: the event's own first, then the usual ones. */
+export function suggestCities(typed: string, known: string[]): string[] {
+  const q = lower(typed);
+  const all = eachOnce([...known, ...CITIES]);
+  if (!q) return all;
+  if (all.some(c => c === typed)) return [];
+  const starts = all.filter(c => lower(c).startsWith(q));
+  const like = q.length < 4 ? [] : all.filter(c => lettersApart(q, lower(c).slice(0, q.length), 1) <= 1);
+  return [...new Set([...starts, ...likeCity(typed, known), ...like, ...all.filter(c => lower(c).includes(q))])].slice(0, 8);
+}
+
+/** One spelling for each city: "surat " becomes the "Surat" that is there already. `known` has the most used first. */
+export function tidyCities<T extends { city: string }>(rows: T[], known: string[]): T[] {
+  const names = new Map<string, string>();
+  for (const c of [...known, ...CITIES]) if (!names.has(lower(c))) names.set(lower(c), c);
+  return rows.map(r => {
+    const key = lower(r.city);
+    if (key && !names.has(key)) names.set(key, r.city);
+    return { ...r, city: names.get(key) ?? r.city };
+  });
+}
+
+/** Each name once, whatever its capital letters, in the order they came */
+function eachOnce(all: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const x of all) if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x);
+  return [...seen.values()];
+}
+
 /** What the lists in History offer: every city guests came from and every room they had, each once. */
 export function historyChoices(cities: string[], rooms: string[]): HistoryChoices {
-  const once = (all: string[]) => {
-    const seen = new Map<string, string>();
-    for (const x of all) if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x);
-    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
-  };
+  const once = (all: string[]) => eachOnce(all).sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
   return { cities: once(cities), rooms: once(rooms) };
 }

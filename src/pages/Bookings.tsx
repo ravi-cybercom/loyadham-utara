@@ -8,12 +8,13 @@ import { GuestRow, MoveDialog, useBeddingLeft, useForceable, WhatsAppLink, type 
 import { ImportDialog } from '../components/excel';
 import { DateField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, payBody, PaymentFields, payNote } from '../components/payments';
+import { CityField } from '../components/city';
 import { roomsOf } from '../components/family';
 import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
 import RequestList, { shareOut } from '../components/requests';
 import { toast } from '../components/toast';
-import { Bedding, Button, Count, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, PhoneField, Segments, TextArea, TextField } from '../components/ui';
+import { Bedding, Button, Count, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -123,7 +124,7 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
         </div>
         <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => { set({ gender: v }); setPicked(true); }} />
         <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
-        <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
+        <CityField value={form.city} onChange={city => set({ city })} />
         <PhoneField value={form.contact} onChange={contact => set({ contact })} />
         {walkIn
           ? <DateField label="Check-in date" required max={today()} value={form.checkIn} onChange={v => set({ checkIn: v })} />

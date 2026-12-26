@@ -235,23 +235,32 @@ export function PickField({ label, all, none, value, options, onChange }: { labe
 }
 
 // ── Free text with suggestions ────────────────────────────────────────────────
-export function SuggestField({ label, hint, wide, value, options, maxLength, onChange }: Own & { value: string; options: readonly string[]; maxLength?: number; onChange: (v: string) => void }) {
+export function SuggestField({ label, hint, wide, value, options = [], suggest, maxLength, onChange }: Own & {
+  value: string; options?: readonly string[]; /** in place of the options that hold what they typed; Enter takes the first that starts with it */ suggest?: (typed: string) => string[];
+  maxLength?: number; onChange: (v: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
-  const found = options.filter(o => o !== value && (options.includes(value) || o.toLowerCase().includes(value.trim().toLowerCase())));
+  const found = suggest ? suggest(value) : options.filter(o => o !== value && (options.includes(value) || o.toLowerCase().includes(value.trim().toLowerCase())));
   const shown = open && found.length > 0;
   const pick = (v: string) => { onChange(v); setOpen(false); };
   useEffect(() => {
     if (shown && at >= 0) document.getElementById(`${input.current?.id}-${at}`)?.scrollIntoView({ block: 'nearest' });
   }, [shown, at]);
   return (
-    <Field {...{ label, hint, wide }}>{id => (
+    <Field {...{ label, wide }} hint={!shown && hint}>{id => (
       <div onBlur={leaving(() => setOpen(false))}>
         <input ref={input} id={id} className="input" role="combobox" aria-expanded={shown} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off"
           aria-activedescendant={shown && at >= 0 ? `${id}-${at}` : undefined} maxLength={maxLength} value={value}
           onClick={() => { setAt(-1); setOpen(true); }}
-          onChange={e => { onChange(e.target.value); setAt(-1); setOpen(true); }}
+          onChange={e => {
+            const typed = e.target.value;
+            onChange(typed);
+            const q = typed.trim().toLowerCase();
+            setAt(q && suggest?.(typed)[0]?.toLowerCase().startsWith(q) ? 0 : -1);
+            setOpen(true);
+          }}
           onKeyDown={e => {
             if (e.key === 'ArrowDown') { e.preventDefault(); if (shown) setAt(i => Math.min(found.length - 1, i + 1)); else setOpen(true); }
             else if (e.key === 'ArrowUp' && shown) { e.preventDefault(); setAt(i => Math.max(-1, i - 1)); }

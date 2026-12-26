@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { showDays, today } from '../../shared/dates';
 import { AGES } from '../../shared/rules';
 import type { RequestPage } from '../../shared/types';
+import { CityField } from '../components/city';
 import { DateField, SelectField } from '../components/fields';
 import { ALL_SAME, CHOOSE, ownPhone, People, type Member } from '../components/people';
 import SignInFrame from '../components/SignInFrame';
@@ -58,7 +59,7 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       <SelectField label="Gender" options={CHOOSE} value={gender} onChange={v => set({ gender: v })} />
       <SelectField label="Age group" options={AGES} value={ageCategory} onChange={v => set({ ageCategory: v })} />
       <PhoneField required autoComplete="tel" value={form.contact} onChange={contact => set({ contact })} />
-      <TextField label="City" maxLength={50} autoComplete="address-level2" value={form.city} onChange={e => set({ city: e.target.value })} />
+      <CityField value={form.city} onChange={city => set({ city })} />
       <DateField label="Arrives on" required min={today()} max={page.endDate} value={form.arrive} onChange={v => set({ arrive: v })} />
       <DateField label="Leaves on" min={form.arrive || today()} value={form.leave} onChange={v => set({ leave: v })} />
       <People choose people={people} days={{ arrive: form.arrive, leave: form.leave }} same={same} onChange={setPeople} onSame={setSame} max={page.endDate} />

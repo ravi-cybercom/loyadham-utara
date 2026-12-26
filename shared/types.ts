@@ -147,8 +147,13 @@ export interface Dashboard {
   collectedUpi: number;
 }
 
+/** Bedding that came in on one day. All of them together are the event's stock. */
+export interface BeddingLot extends Bedding { id: string; date: string; note: string; createdBy: string }
+
 /** Where the event's bedding is. */
 export interface BeddingState {
+  /** the first one first */
+  lots: BeddingLot[];
   /** how many the event has; all zero until someone fills it in */
   stock: Bedding;
   /** with guests who are staying */
@@ -239,7 +244,6 @@ export interface Settings {
   maintCategories: string[];
   /** where guests pay by UPI; an empty id shows no QR code */
   upi: { id: string; name: string };
-  bedding: Bedding;
 }
 
 export interface AuditEntry {

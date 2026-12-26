@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { permissionSet } from '../shared/access.js';
-import type { Booking, GuestRequest, Room, RoomWithCounts, StaffMember, Ticket, User } from '../shared/types.js';
+import type { BeddingLot, Booking, GuestRequest, Room, RoomWithCounts, StaffMember, Ticket, User } from '../shared/types.js';
 
 // Dates stay plain YYYY-MM-DD text; turning them into Date objects shifts days.
 pg.types.setTypeParser(1082, value => value);
@@ -191,6 +191,20 @@ const SCHEMA = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
+  -- Bedding as it came in, a lot at a time
+  CREATE TABLE IF NOT EXISTS bedding_lots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    date DATE NOT NULL DEFAULT CURRENT_DATE,
+    mattress INTEGER NOT NULL DEFAULT 0,
+    pillow INTEGER NOT NULL DEFAULT 0,
+    blanket INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_bedding_event ON bedding_lots(event_id, date);
+
   CREATE TABLE IF NOT EXISTS maintenance_tickets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     date_reported DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -302,6 +316,14 @@ async function addEvents(db: pg.PoolClient) {
   `);
 }
 
+/** The stock used to be one count in the settings. It becomes the event's first lot. */
+const LOTS = `
+  WITH old AS (DELETE FROM settings WHERE key = 'bedding' RETURNING event_id, value, updated_at)
+  INSERT INTO bedding_lots (event_id, date, mattress, pillow, blanket)
+  SELECT event_id, (updated_at AT TIME ZONE 'Asia/Kolkata')::date, (value->>'mattress')::int, (value->>'pillow')::int, (value->>'blanket')::int FROM old
+  WHERE (value->>'mattress')::int + (value->>'pillow')::int + (value->>'blanket')::int > 0
+`;
+
 let ready: Promise<void> | undefined;
 
 /** Creates missing tables, once per server start. */
@@ -310,6 +332,7 @@ export function prepareDatabase(): Promise<void> {
     await client.query('SELECT pg_advisory_xact_lock(724108)');
     await client.query(SCHEMA);
     await addEvents(client);
+    await client.query(LOTS);
     await client.query(LOCK);
   }).catch(e => {
     ready = undefined;
@@ -338,6 +361,8 @@ export const toRoomWithCounts = (r: Row): RoomWithCounts => ({
   reserved: Number(r.reserved),
   needsRepair: r.needs_repair,
 });
+
+export const toLot = (r: Row): BeddingLot => ({ id: r.id, date: r.date, mattress: r.mattress, pillow: r.pillow, blanket: r.blanket, note: r.note, createdBy: r.created_by });
 
 export const toBooking = (r: Row): Booking => ({
   id: r.id,

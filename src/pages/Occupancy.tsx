@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BedDouble, Clock, DoorClosed, IndianRupee, Plus, TriangleAlert, Wrench } from 'lucide-react';
+import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { amountDue, dueState, occupancyStatus, rupees } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
@@ -149,7 +149,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
   const taken = r.guests.length;
   const status = occupancyStatus(taken, r.capacity);
   const due = r.guests.map(g => dueState(g, today));
-  const owing = r.guests.filter(g => amountDue(g) > 0).length;
+  const owing = r.guests.reduce((sum, g) => sum + amountDue(g), 0);
   const n = (f: (g: RoomWithGuests['guests'][number]) => boolean) => r.guests.filter(f).length;
   const children = n(g => g.ageCategory === 'Child');
   const people = [
@@ -173,7 +173,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
       {(due.some(Boolean) || r.needsRepair || owing > 0) && (
         <span className="mt-auto flex flex-wrap gap-1.5 pt-1">
           {due.includes('overdue') ? <Chip tone="red" icon={TriangleAlert}>Late</Chip> : due.includes('today') && <Chip tone="amber" icon={Clock}>Due today</Chip>}
-          {owing > 0 && <Chip tone="amber" icon={IndianRupee}>{owing} not paid</Chip>}
+          {owing > 0 && <Chip tone="amber">{rupees(owing)} not paid</Chip>}
           {r.needsRepair && <Chip tone="grey" icon={Wrench}>Repair</Chip>}
         </span>
       )}

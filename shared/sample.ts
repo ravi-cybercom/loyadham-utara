@@ -1,7 +1,7 @@
 // Made-up rooms and guests, for trying the site out. No real people.
 import { addDays, today } from './dates.js';
 import { newBooking, unpaid, type BookingFields } from './rules.js';
-import type { Bedding, EventInfo, Payment, Room, StaffMember, Ticket } from './types.js';
+import type { Bedding, BeddingLot, EventInfo, Payment, Room, StaffMember, Ticket } from './types.js';
 
 /** Small seeded random generator, so every reset gives the same test data. */
 function random(seed: number) {
@@ -29,7 +29,7 @@ const ROOMS: [dorm: string, prefix: string, type: string, beds: number, perFloor
 export interface Sample {
   rooms: Omit<Room, 'id'>[];
   bookings: (BookingFields & Payment & { owes?: Bedding })[];
-  bedding: Bedding;
+  lots: Omit<BeddingLot, 'id' | 'createdBy'>[];
   tickets: Omit<Ticket, 'id'>[];
   staff: Omit<StaffMember, 'id'>[];
 }
@@ -137,7 +137,11 @@ export function sampleData(now = today()): Sample {
   return {
     rooms,
     bookings: [{ ...paying[0], owes: { mattress: 0, pillow: 1, blanket: 1 } }, ...paying.slice(1)],
-    bedding: { mattress: 60, pillow: 90, blanket: 80 },
+    lots: [
+      { date: addDays(now, -30), mattress: 40, pillow: 60, blanket: 50, note: '' },
+      { date: addDays(now, -12), mattress: 20, pillow: 20, blanket: 30, note: 'Bought in Surat' },
+      { date: addDays(now, -3), mattress: 0, pillow: 10, blanket: 0, note: '' },
+    ],
     tickets: [
       ticket('A-205', 'Plumbing', 'Water leaking from the bathroom pipe', 'High', 'In Process', 2, 'Maintenance team'),
       ticket('G-101', 'Electrical', 'Ceiling fan not working', 'Medium', 'Reported', 1),
