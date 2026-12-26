@@ -1,6 +1,6 @@
 import { can, ROUTES, type RouteKey, type Rule } from '../shared/access.js';
 import {
-  checkRoom, checkSetting, checkStaff, checkTicket, HttpError, nothingSaved, planRooms, sortRooms, sortTickets,
+  checkRoom, checkStaff, checkTicket, HttpError, nothingSaved, planRooms, sortRooms, sortTickets,
 } from '../shared/rules.js';
 import type { ImportResult, Room, User } from '../shared/types.js';
 import { audit, getPool, prepareDatabase, toRoom, toStaff, toTicket, tx, type Db } from './db.js';
@@ -8,6 +8,7 @@ import { changePassword, login, userFromHeader } from './auth.js';
 import * as bookings from './bookings.js';
 import * as events from './events.js';
 import * as requests from './requests.js';
+import * as settings from './settings.js';
 
 type Body = Record<string, unknown>;
 interface Input { id: string; eventId?: string; body: Body; query: Record<string, string>; authorization?: string; address: string }
@@ -107,12 +108,13 @@ async function changeRoom(db: Db, user: User, event: string, before: Room, r: Ro
   return after;
 }
 
-route('POST /api/rooms', ({ user, event, body }) => addRoom(getPool(), user, event, checkRoom(body)), 201);
+route('POST /api/rooms', ({ user, event, body }) => tx(async db => addRoom(db, user, event, checkRoom(body, (await settings.heldSettings(db, event)).roomTypes))), 201);
 
 route('POST /api/rooms/import', ({ user, event, body }): Promise<ImportResult> => tx(async db => {
+  const { roomTypes } = await settings.heldSettings(db, event);
   const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 ORDER BY id FOR UPDATE', [event]);
   const before = new Map(rows.map(r => [r.id as string, toRoom(r)]));
-  const plan = planRooms(body.rows, [...before.values()], body.update === true, await bookings.sleepers(db, event));
+  const plan = planRooms(body.rows, [...before.values()], body.update === true, await bookings.sleepers(db, event), roomTypes);
   if (plan.errors.length) return nothingSaved(plan.errors);
   for (const r of plan.add) await addRoom(db, user, event, r);
   for (const r of plan.change) await changeRoom(db, user, event, before.get(r.id)!, r);
@@ -120,10 +122,11 @@ route('POST /api/rooms/import', ({ user, event, body }): Promise<ImportResult> =
 }));
 
 route('PUT /api/rooms/:id', ({ user, event, id, body }) => tx(async db => {
+  const { roomTypes } = await settings.heldSettings(db, event);
   const { rows: found } = await db.query('SELECT * FROM rooms WHERE id = $1 AND event_id = $2 FOR UPDATE', [id, event]);
   if (!found.length) throw missing('room');
   const before = toRoom(found[0]);
-  return changeRoom(db, user, event, before, checkRoom(body, before));
+  return changeRoom(db, user, event, before, checkRoom(body, roomTypes, before));
 }));
 
 route('DELETE /api/rooms/:id', ({ user, event, id }) => tx(async db => {
@@ -143,22 +146,23 @@ route('GET /api/maintenance', async ({ event }) => {
   return sortTickets(rows.map(toTicket));
 });
 
-route('POST /api/maintenance', async ({ user, event, body }) => {
-  const t = checkTicket(body, user.name || user.email);
-  const { rows } = await getPool().query(
+route('POST /api/maintenance', ({ user, event, body }) => tx(async db => {
+  const t = checkTicket(body, user.name || user.email, (await settings.heldSettings(db, event)).maintCategories);
+  const { rows } = await db.query(
     `INSERT INTO maintenance_tickets (date_reported, room_no, category, description, priority, reported_by, assigned_to, status, start_date, end_date, comments, event_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
     [t.dateReported, t.roomNo, t.category, t.description, t.priority, t.reportedBy, t.assignedTo, t.status, t.startDate || null, t.endDate || null, t.comments, event]);
   const ticket = toTicket(rows[0]);
-  await audit(getPool(), event, user.email, 'create_ticket', 'maintenance', ticket.id, null, ticket);
+  await audit(db, event, user.email, 'create_ticket', 'maintenance', ticket.id, null, ticket);
   return ticket;
-}, 201);
+}), 201);
 
 route('PUT /api/maintenance/:id', ({ user, event, id, body }) => tx(async db => {
+  const { maintCategories } = await settings.heldSettings(db, event);
   const { rows: found } = await db.query('SELECT * FROM maintenance_tickets WHERE id = $1 AND event_id = $2 FOR UPDATE', [id, event]);
   if (!found.length) throw missing('ticket');
   const before = toTicket(found[0]);
-  const t = checkTicket(body, user.name || user.email, before);
+  const t = checkTicket(body, user.name || user.email, maintCategories, before);
   const { rows } = await db.query(
     `UPDATE maintenance_tickets SET date_reported=$1, room_no=$2, category=$3, description=$4, priority=$5, reported_by=$6,
        assigned_to=$7, status=$8, start_date=$9, end_date=$10, comments=$11, updated_at=NOW() WHERE id=$12 RETURNING *`,
@@ -219,11 +223,9 @@ route('DELETE /api/users/:id', ({ user, event, id }) => events.removeUser(user, 
 route('DELETE /api/accounts/:id', ({ user, id }) => events.deleteAccount(user, id));
 
 // ── Settings and logs ─────────────────────────────────────────────────────────
-route('GET /api/settings', ({ event }) => events.settings(event));
-route('PUT /api/settings', ({ user, event, body }) => {
-  const { key, value } = checkSetting(body, user.role);
-  return events.saveSetting(user, event, key, value);
-});
+route('GET /api/settings', ({ event }) => settings.settings(event));
+route('GET /api/settings/uses', ({ event }) => settings.uses(event));
+route('PUT /api/settings', ({ user, event, body }) => settings.save(user, event, body));
 
 route('GET /api/names', ({ event }) => events.names(event));
 

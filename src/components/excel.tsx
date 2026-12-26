@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { refresh } from '../lib/data';
 import { guestInputs, readExcel, ROOM_INPUTS, saveExample, saveExcel, withBedding, type Sheet } from '../lib/excel';
 import { useEvent } from '../lib/session';
+import { useBadges } from './badge';
 import { useBeddingKinds } from './bookings';
 import { toast } from './toast';
 import { Button, Dialog, Notice, Segments, Switch, useAction } from './ui';
@@ -31,7 +32,8 @@ const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export function ImportDialog({ kind, onClose }: { kind: keyof typeof KINDS; onClose: () => void }) {
   const { path, title, example } = KINDS[kind];
   const beddingKinds = useBeddingKinds();
-  const inputs = kind === 'rooms' ? ROOM_INPUTS : guestInputs(beddingKinds);
+  const badges = useBadges();
+  const inputs = kind === 'rooms' ? ROOM_INPUTS : guestInputs(beddingKinds, badges);
   const one = kind === 'rooms' ? 'room' : 'guest';
   const [file, setFile] = useState('');
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);

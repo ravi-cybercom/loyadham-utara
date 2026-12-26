@@ -8,7 +8,7 @@ import { PayChip } from '../components/payments';
 import { ExportButton } from '../components/excel';
 import PrintHead from '../components/PrintHead';
 import { Filter } from '../components/fields';
-import { BookingChip, Button, Count, Empty, Loaded, PageHead, Scroll } from '../components/ui';
+import { Badge, BookingChip, Button, Count, Empty, Loaded, PageHead, Scroll } from '../components/ui';
 import { useApi } from '../lib/data';
 import { roomGuestSheet } from '../lib/excel';
 import { print } from '../lib/print';
@@ -20,17 +20,18 @@ const WIDE = 'max-sm:hidden';
 
 export default function RoomDetails() {
   const state = useApi<Dashboard>('/api/dashboard');
-  const [f, setF] = useState({ dorm: '', type: '', city: '', status: '', payment: '' });
+  const [f, setF] = useState({ dorm: '', type: '', city: '', badge: '', status: '', payment: '' });
   const set = (patch: Partial<typeof f>) => setF(old => ({ ...old, ...patch }));
 
   const rooms = useMemo(() => state.data?.rooms.filter(r => r.guests.length) ?? [], [state.data]);
   const shown = useMemo(() => rooms
     .filter(r => (!f.dorm || r.dormName === f.dorm) && (!f.type || r.type === f.type))
-    .map(r => ({ ...r, guests: r.guests.filter(g => (!f.city || g.city === f.city) && (!f.status || g.status === f.status)
+    .map(r => ({ ...r, guests: r.guests.filter(g => (!f.city || g.city === f.city) && (!f.badge || g.badge === f.badge) && (!f.status || g.status === f.status)
       && (!f.payment || (f.payment === 'Paid' ? g.paid : amountDue(g) > 0))) }))
     .filter(r => r.guests.length), [rooms, f]);
   const guests = shown.reduce((n, r) => n + r.guests.length, 0);
   const buildings = group(shown);
+  const badges = unique(rooms.flatMap(r => r.badges));
   const charges = rooms.some(r => r.guests.some(g => g.price > 0 || g.paid));
 
   return (
@@ -39,11 +40,12 @@ export default function RoomDetails() {
         <ExportButton name="guests by room" sheets={() => [roomGuestSheet(shown)]} disabled={!guests} />
         <Button icon={Printer} onClick={() => print()} disabled={!guests}>Print the list</Button>
       </PageHead>
-      <PrintHead title="Guests by room" note={[f.dorm, f.type, f.city, f.status, f.payment].filter(Boolean).join(', ') || `${guests} guests`} />
+      <PrintHead title="Guests by room" note={[f.dorm, f.type, f.city, f.badge, f.status, f.payment].filter(Boolean).join(', ') || `${guests} guests`} />
       <div className="no-print mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Filter all="All buildings" value={f.dorm} options={unique(rooms.map(r => r.dormName))} onChange={dorm => set({ dorm })} />
         <Filter all="All types" value={f.type} options={unique(rooms.map(r => r.type))} onChange={type => set({ type })} />
         <Filter all="All cities" value={f.city} options={unique(rooms.flatMap(r => r.guests.map(g => g.city)))} onChange={city => set({ city })} />
+        {badges.length > 0 && <Filter all="Any badge" value={f.badge} options={badges} onChange={badge => set({ badge })} />}
         <Filter all="Staying and reserved" value={f.status} options={['Checked In', 'Reserved']} onChange={status => set({ status })} />
         {charges && <Filter all="Any payment" value={f.payment} options={['Paid', 'Not paid']} onChange={payment => set({ payment })} />}
       </div>
@@ -61,7 +63,7 @@ export default function RoomDetails() {
                     {r.guests.map((g, i) => (
                       <tr key={g.id}>
                         {i === 0 && <td rowSpan={r.guests.length} className="align-top font-semibold">{r.number}<div className="text-[13px] font-normal text-muted">{r.type}</div><ForChip room={r} /></td>}
-                        <td>{g.guestName}<div className="text-[13px] text-muted sm:hidden">{[g.gender, g.city].filter(Boolean).join(' · ')}<div>{g.contact}</div></div></td>
+                        <td><span className="flex flex-wrap items-center gap-x-2 gap-y-1">{g.guestName}<Badge name={g.badge} /></span><div className="text-[13px] text-muted sm:hidden">{[g.gender, g.city].filter(Boolean).join(' · ')}<div>{g.contact}</div></div></td>
                         <td className={WIDE}>{g.city || '–'}</td><td className={WIDE}>{g.ageCategory === 'Child' ? `${g.gender}, child` : g.gender}</td>
                         <td className={`whitespace-nowrap ${WIDE}`}>{g.contact || '–'}</td>
                         <td><BookingChip status={g.status} />{charges && <div className="mt-1 sm:hidden"><PayChip booking={g} /></div>}</td>

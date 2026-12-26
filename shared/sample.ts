@@ -30,6 +30,7 @@ export interface Sample {
   rooms: Omit<Room, 'id'>[];
   bookings: (BookingFields & Payment & { owes?: Bedding })[];
   beddingKinds: string[];
+  badges: string[];
   lots: Omit<BeddingLot, 'id' | 'createdBy'>[];
   tickets: Omit<Ticket, 'id'>[];
   staff: Omit<StaffMember, 'id'>[];
@@ -40,6 +41,8 @@ export const SAMPLE_EVENT = (now = today()): Omit<EventInfo, 'id'> =>
   ({ name: 'Test event', place: 'Loyadham', startDate: addDays(now, -32), endDate: addDays(now, 8), notes: '' });
 
 const KINDS = ['Mattress', 'Pillow', 'Blanket'];
+const BADGES = ['VIP', 'Speaker'];
+const LISTS = { beddingKinds: KINDS, badges: BADGES };
 
 export function sampleData(now = today()): Sample {
   const next = random(108);
@@ -85,7 +88,7 @@ export function sampleData(now = today()): Sample {
     const checkIn = addDays(checkOut, -between(1, 4));
     const room = pick(rooms.filter(r => r.active));
     bookings.push({
-      ...newBooking({ ...person(room), roomNo: room.number, checkIn, bookingType: 'Walk-In', bedding: { Pillow: 1, Blanket: 1 } }, KINDS, now),
+      ...newBooking({ ...person(room), roomNo: room.number, checkIn, bookingType: 'Walk-In', bedding: { Pillow: 1, Blanket: 1 } }, LISTS, now),
       status: 'Checked Out', checkOut, estCheckOut: checkOut, daysStay: Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000),
     });
   }
@@ -98,11 +101,11 @@ export function sampleData(now = today()): Sample {
       const reserved = i > 0 && next() < 0.2;
       const base = { ...person(room), roomNo: room.number };
       bookings.push(reserved
-        ? newBooking({ ...base, bookingType: 'Reservation', estCheckIn: addDays(now, between(0, 4)), estCheckOut: addDays(now, between(5, 8)) }, KINDS, now)
+        ? newBooking({ ...base, bookingType: 'Reservation', estCheckIn: addDays(now, between(0, 4)), estCheckOut: addDays(now, between(5, 8)) }, LISTS, now)
         : newBooking({
           ...base, bookingType: 'Walk-In', checkIn: addDays(now, -between(0, 3)), estCheckOut: addDays(now, between(1, 5)),
           bedding: { Mattress: next() < 0.3 ? 1 : 0, Pillow: 1, Blanket: next() < 0.8 ? 1 : 0 },
-        }, KINDS, now));
+        }, LISTS, now));
     }
   }
   // Something for each alert
@@ -115,7 +118,12 @@ export function sampleData(now = today()): Sample {
   const reserved = bookings.filter(b => b.status === 'Reserved');
   if (reserved[0]) reserved[0].estCheckIn = addDays(now, -1);
   if (reserved[1]) reserved[1].estCheckIn = now;
-  bookings.push({ ...newBooking({ ...person(), roomNo: 'M-104', bookingType: 'Reservation', estCheckIn: addDays(now, -3) }, KINDS, now), status: 'Cancelled' });
+  bookings.push({ ...newBooking({ ...person(), roomNo: 'M-104', bookingType: 'Reservation', estCheckIn: addDays(now, -3) }, LISTS, now), status: 'Cancelled' });
+
+  // Important guests: a whole room of them, and one in another
+  const staying = (roomNo: string) => bookings.filter(b => b.roomNo === roomNo && (b.status === 'Checked In' || b.status === 'Reserved'));
+  for (const b of staying('M-204')) b.badge = 'VIP';
+  for (const b of staying('G-202').slice(0, 1)) b.badge = 'Speaker';
 
   // VIP and NRI rooms cost money: most have paid, some with a discount, some not yet
   const prices = new Map(rooms.map(r => [r.number, r.price]));
@@ -141,6 +149,7 @@ export function sampleData(now = today()): Sample {
     rooms,
     bookings: [{ ...paying[0], owes: { Pillow: 1, Blanket: 1 } }, ...paying.slice(1)],
     beddingKinds: KINDS,
+    badges: BADGES,
     lots: [
       { date: addDays(now, -30), items: { Mattress: 40, Pillow: 60, Blanket: 50 }, note: '' },
       { date: addDays(now, -12), items: { Mattress: 20, Pillow: 20, Blanket: 30 }, note: 'From Surat' },

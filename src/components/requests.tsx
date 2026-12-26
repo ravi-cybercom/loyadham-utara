@@ -10,6 +10,7 @@ import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { useWho } from '../lib/who';
 import { whatsApp } from '../lib/whatsapp';
+import { BadgeField, useBadges } from './badge';
 import { useForceable } from './bookings';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
@@ -123,10 +124,12 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
 function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: GuestRequest; rooms: RoomWithCounts[]; onSaved: (guests: Booking[]) => void; onClose: () => void }) {
   const plan = useRoomPlan(rooms, r.people, '');
   const [pay, setPay] = useState(NOT_PAID);
+  const badges = useBadges();
+  const [badge, setBadge] = useState('');
   const n = r.people.length;
   const price = plan.prices.reduce((a, b) => a + b, 0);
   const save = useForceable(async force => {
-    const b = await api<Booking>('POST', `/api/requests/${r.id}/approve`, { roomNos: plan.roomNos, force, ...(price ? payBody(pay) : {}) });
+    const b = await api<Booking>('POST', `/api/requests/${r.id}/approve`, { roomNos: plan.roomNos, badge, force, ...(price ? payBody(pay) : {}) });
     refresh();
     toast(plan.separate && new Set(plan.roomNos).size > 1 ? `${b.guestName} and family have beds in ${[...new Set(plan.roomNos)].join(', ')}` : `${b.guestName} has a bed in ${b.roomNo}`);
     onSaved(shareOut(b, r.people.map((p, i) => ({ guestName: p.guestName, roomNo: plan.roomNos[i], estCheckIn: p.arrive, estCheckOut: p.leave })), price, pay));
@@ -140,6 +143,7 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
         {n > 1 || !r.notes ? <Each of={r} /> : null}
         {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]" translate="no">{r.notes}</p>}
         <RoomPlanFields plan={plan} onPick={() => setPay(NOT_PAID)} />
+        <BadgeField badges={badges} value={badge} onChange={setBadge} />
         {price > 0 && <PaymentFields price={price} people={n} note={payNote({ guestName: r.people[0].guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}
       </div>
       {save.question}

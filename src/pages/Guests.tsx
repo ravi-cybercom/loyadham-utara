@@ -4,13 +4,14 @@ import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
 import { amountDue, BOOKING_STATUSES, GENDERS, rupees, stayDays } from '../../shared/rules';
 import type { Booking, GuestChoices, Page, RoomWithCounts } from '../../shared/types';
+import { useBadges } from '../components/badge';
 import { useBeddingKinds, WhatsAppLink } from '../components/bookings';
 import EditDialog from '../components/editbooking';
 import { ExportButton } from '../components/excel';
 import { DateField, Filter, Filters, PickField, SearchBox } from '../components/fields';
 import { PayChip, PayDialog } from '../components/payments';
 import { toast } from '../components/toast';
-import { BookingChip, Confirm, Empty, IconButton, Loaded, PageHead, Pager, Scroll } from '../components/ui';
+import { Badge, BookingChip, Confirm, Empty, IconButton, Loaded, PageHead, Pager, Scroll } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { allPages, bookingSheet } from '../lib/excel';
@@ -18,7 +19,7 @@ import { useCan } from '../lib/session';
 import { useWho } from '../lib/who';
 import { familyOf } from '../lib/whatsapp';
 
-const NONE = { q: '', room: '', roomType: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
+const NONE = { q: '', room: '', roomType: '', badge: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
 
 /** A press on the row itself: its buttons do their own work, and marking a phone number to copy it isn't a press. */
 const pressed = (e: MouseEvent) => !(e.target as Element).closest('button, a') && !window.getSelection()?.toString();
@@ -29,6 +30,7 @@ export default function Guests() {
   const slow = useDebounced(filters);
   const who = useWho();
   const kinds = useBeddingKinds();
+  const badges = useBadges();
   const state = useApi<Page<Booking>>(`/api/bookings${query({ ...slow, page })}`, true);
   const choices = useApi<GuestChoices>('/api/bookings/choices').data;
   const rooms = useApi<RoomWithCounts[]>('/api/rooms').data ?? [];
@@ -59,6 +61,7 @@ export default function Guests() {
         <DateField label="Arrived until" min={filters.from} value={filters.to} onChange={to => set({ to })} />
         <PickField label="Room" all="Any room" none="No room matches" value={filters.room} options={roomList} onChange={room => set({ room })} />
         <Filter label="Room type" all="Any type" value={filters.roomType} options={types} onChange={roomType => set({ roomType })} />
+        {(badges.length > 0 || filters.badge) && <Filter label="Badge" all="Any badge" value={filters.badge} options={badges} onChange={badge => set({ badge })} />}
         <PickField label="City" all="Any city" none="No city matches" value={filters.city} options={(choices?.cities ?? []).map(value => ({ value }))} onChange={city => set({ city })} />
         <Filter label="Status" all="Any status" value={filters.status} options={BOOKING_STATUSES} onChange={status => set({ status })} />
         <Filter label="Kind" all="Any kind" value={filters.bookingType} options={[{ value: 'Walk-In', label: 'Walk-ins' }, { value: 'Reservation', label: 'Reservations' }]} onChange={bookingType => set({ bookingType })} />
@@ -75,7 +78,7 @@ export default function Guests() {
                 <tbody>
                   {data.map(b => (
                     <tr key={b.id} className={canEdit ? 'row-press' : undefined} onClick={canEdit ? e => { if (pressed(e)) setEditing(b); } : undefined}>
-                      <td className="lead"><div><div className="font-semibold">{b.guestName}</div><div className="text-[13px] font-normal whitespace-nowrap text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></td>
+                      <td className="lead"><div><div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">{b.guestName}<Badge name={b.badge} /></div><div className="text-[13px] font-normal whitespace-nowrap text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></td>
                       <td data-label="Room" className="whitespace-nowrap">{b.roomNo}</td>
                       <td data-label="City"><div>{b.city || '–'}<div className="text-[13px] whitespace-nowrap text-muted">{b.contact}</div></div></td>
                       <td data-label="Days" className="num">{stayDays(b) ?? <span className="text-muted">–</span>}</td>

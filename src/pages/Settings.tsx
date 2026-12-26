@@ -1,11 +1,11 @@
 import { lazy, Suspense, useState } from 'react';
-import { ChevronDown, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { upiLink } from '../../shared/rules';
-import type { AuditEntry, BeddingState, Settings as SettingsData } from '../../shared/types';
+import { upiLink, usedBy, type ListKey, type Uses } from '../../shared/rules';
+import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
 import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
-import { Button, Confirm, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
+import { Button, IconButton, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -19,7 +19,7 @@ export default function Settings() {
   const canEdit = useCan(ROUTES['PUT /api/settings']);
   const owner = useCan(ROUTES['GET /api/audit-logs']);
   const state = useApi<SettingsData>(canEdit ? '/api/settings' : null);
-  const stock = useApi<BeddingState>(useCan(ROUTES['GET /api/bedding']) && canEdit ? '/api/bedding' : null).data;
+  const uses = useApi<Uses>(canEdit ? '/api/settings/uses' : null).data;
 
   return (
     <div className="max-w-3xl">
@@ -39,13 +39,11 @@ export default function Settings() {
         {canEdit && (
           <Loaded state={state} rows={3}>{s => <>
             {owner && <Upi key={s.upi.id + s.upi.name} upi={s.upi} />}
-            <ListEditor name="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} />
-            <ListEditor name="beddingKinds" title="Bedding" note="What you give guests in this event. With nothing here, bookings and check-in don’t ask about bedding." one="kind of bedding" items={s.beddingKinds}
-              empty="No bedding for this event" inUse={kind => {
-                const [out, had] = [(stock?.out[kind] ?? 0) + (stock?.missing[kind] ?? 0), stock?.stock[kind] ?? 0];
-                return out || had ? `${out} with guests or not returned, ${had} in stock. These numbers are kept, and show again if you add ${kind} again.` : '';
-              }} />
-            <ListEditor name="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} />
+            <ListEditor list="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} uses={uses} />
+            <ListEditor list="badges" title="Guest badges" note="Marks for important guests in this event, such as VIP. Their room is highlighted, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere."
+              one="badge" items={s.badges} uses={uses} empty="No badges for this event" />
+            <ListEditor list="beddingKinds" title="Bedding" note="What you give guests in this event. With nothing here, bookings and check-in don’t ask about bedding." one="kind of bedding" items={s.beddingKinds} uses={uses} empty="No bedding for this event" />
+            <ListEditor list="maintCategories" title="Service kinds" note="The choices when you add a ticket in this event" one="kind" items={s.maintCategories} uses={uses} />
           </>}</Loaded>
         )}
         {owner && <Log />}
@@ -87,26 +85,35 @@ function Upi({ upi }: { upi: SettingsData['upi'] }) {
   );
 }
 
-/** Each change saves at once, so there is no Save button to forget. */
-function ListEditor({ name, title, note, one, items, empty, inUse }: {
-  name: string; title: string; note: string; one: string; items: string[];
-  /** what an empty list says; without it, one entry must stay */ empty?: string; /** what to know before this one is removed */ inUse?: (item: string) => string;
+/** Each change saves at once, so there is no Save button to forget. What is in use can get another name, but can't go. */
+function ListEditor({ list, title, note, one, items, uses, empty }: {
+  list: ListKey; title: string; note: string; one: string; items: string[]; uses?: Uses; /** what an empty list says; without it, one entry must stay */ empty?: string;
 }) {
-  const [removing, setRemoving] = useState('');
   const [text, setText] = useState('');
+  const [renaming, setRenaming] = useState({ item: '', to: '' });
   const { busy, error, setError, run } = useAction();
-  const save = (value: string[], done: string) => run(async () => {
-    await api('PUT', '/api/settings', { key: name, value });
-    setText('');
+  const save = (change: { add: string } | { remove: string } | { rename: string; to: string }, done: string) => run(async () => {
+    await api('PUT', '/api/settings', { key: list, ...change });
+    if ('add' in change) setText('');
+    if ('rename' in change) setRenaming({ item: '', to: '' });
     refresh();
     toast(done);
   });
-  const remove = (item: string) => save(items.filter(i => i !== item), `${item} is removed`);
+  const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const taken = (name: string, except = '') => items.some(i => i !== except && i.toLowerCase() === name.toLowerCase());
   const add = () => {
-    const value = text.replace(/\s+/g, ' ').trim();
-    if (!value) return;
-    if (items.some(i => i.toLowerCase() === value.toLowerCase())) return setError(`${value} is already in the list`);
-    void save([...items, value], `${value} is added`);
+    const name = tidy(text);
+    if (!name) return;
+    if (taken(name)) return setError(`${name} is already in the list`);
+    void save({ add: name }, `${name} is added`);
+  };
+  const rename = () => {
+    const { item } = renaming;
+    const to = tidy(renaming.to);
+    if (!to) return;
+    if (to === item) return setRenaming({ item: '', to: '' });
+    if (taken(to, item)) return setError(`${to} is already in the list`);
+    void save({ rename: item, to }, `${item} is now called ${to}`);
   };
   return (
     <section className="card p-5">
@@ -114,20 +121,37 @@ function ListEditor({ name, title, note, one, items, empty, inUse }: {
       <p className="mt-1 mb-4 text-muted">{note}</p>
       {error && <Notice tone="red">{error}</Notice>}
       {!items.length && <p className="mb-4 rounded-[11px] bg-sunken px-4 py-3">{empty}</p>}
-      {items.length > 0 && <ul className="mb-4 flex flex-wrap gap-2">
-        {items.map(item => (
-          <li key={item} className="flex items-center rounded-full border border-(--line-strong) pl-4">
-            {item}
-            <button className="grid size-10 place-items-center rounded-full text-muted hover:text-red disabled:opacity-40" disabled={busy || (!empty && items.length === 1)}
-              aria-label={`Remove ${item}`} onClick={() => (inUse?.(item) ? setRemoving(item) : remove(item))}><X size={16} aria-hidden /></button>
-          </li>
-        ))}
+      {items.length > 0 && <ul className="mb-4 divide-y divide-line rounded-[14px] border border-line">
+        {items.map(item => {
+          const by = usedBy(uses?.[list][item]);
+          const last = !empty && items.length === 1;
+          return (
+            <li key={item} className="px-4 py-1.5">
+              {renaming.item === item ? (
+                <form className="flex items-center gap-1 py-1" onSubmit={e => { e.preventDefault(); rename(); }}>
+                  <input className="input" aria-label={`New name for ${item}`} autoFocus maxLength={30} value={renaming.to} onFocus={e => e.target.select()}
+                    onChange={e => setRenaming({ item, to: e.target.value })} onKeyDown={e => { if (e.key === 'Escape') setRenaming({ item: '', to: '' }); }} />
+                  <IconButton type="submit" icon={Check} label={`Save the new name of ${item}`} disabled={busy || !tidy(renaming.to)} />
+                  <IconButton icon={X} label="Keep the old name" onClick={() => setRenaming({ item: '', to: '' })} />
+                </form>
+              ) : (
+                <div className="flex min-h-11 items-center gap-1">
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className="mr-2 font-semibold">{item}</span>
+                    <span className="text-[14px] text-muted">{!uses ? '' : by ? `Used by ${by}` : last ? 'One must stay in the list' : 'Not used yet'}</span>
+                  </div>
+                  <IconButton icon={Pencil} label={`Rename ${item}`} disabled={busy} onClick={() => { setError(''); setRenaming({ item, to: item }); }} />
+                  {uses && !by && !last && <IconButton icon={Trash2} label={`Remove ${item}`} disabled={busy} onClick={() => save({ remove: item }, `${item} is removed`)} />}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>}
       <form className="flex gap-2" onSubmit={e => { e.preventDefault(); add(); }}>
         <input className="input" aria-label={`New ${one}`} placeholder={`New ${one}`} maxLength={30} value={text} onChange={e => setText(e.target.value)} />
         <Button type="submit" icon={Plus} busy={busy} disabled={!text.trim()}>Add</Button>
       </form>
-      {removing && <Confirm title={`Remove ${removing}?`} action="Remove" look="danger" onClose={() => setRemoving('')} onConfirm={async () => { await remove(removing); }}>{inUse?.(removing)}</Confirm>}
     </section>
   );
 }
@@ -141,7 +165,7 @@ const WORDS: Record<string, string> = {
   bedding_back: 'took bedding back from', add_bedding: 'added bedding', update_bedding: 'corrected bedding', delete_bedding: 'took bedding off the list', copy_event: 'copied rooms from',
   open_requests: 'opened the request link', close_requests: 'closed the request link', approve_request: 'approved the request of', refuse_request: 'refused the request of',
   create_event: 'added event', update_event: 'edited event', delete_event: 'deleted event',
-  change_password: 'changed their password', update_settings: 'changed the settings',
+  change_password: 'changed their password', update_settings: 'changed the settings', add_option: 'added to the lists in Settings', rename_option: 'renamed in Settings', remove_option: 'removed from the lists in Settings',
 };
 
 function Log() {

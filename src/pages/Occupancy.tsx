@@ -6,11 +6,11 @@ import { addUp, amountDue, dueState, occupancyStatus, rupees, beddingText } from
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
 import { FOR, ForChip, MoveDialog, RoomGuests, useBeddingKinds, type Move } from '../components/bookings';
 import { Filter, Filters, SearchBox } from '../components/fields';
-import { Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
+import { Badge, Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 
-const NONE = { q: '', dorm: '', type: '', status: '', city: '', gender: '', who: '', closed: false, reserved: false, due: false, unpaid: false };
+const NONE = { q: '', dorm: '', type: '', status: '', city: '', gender: '', who: '', badge: '', closed: false, reserved: false, due: false, unpaid: false };
 type Filters = typeof NONE;
 const KEY = 'utara-occupancy';
 
@@ -63,12 +63,14 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
     dorms: unique(rooms.map(r => r.dormName)),
     types: unique(rooms.map(r => r.type)),
     cities: unique(rooms.flatMap(r => r.guests.map(g => g.city))),
+    badges: unique(rooms.flatMap(r => r.badges)),
   }), [rooms]);
 
   // A remembered choice that no longer exists must not hide every room
   const dorm = lists.dorms.includes(f.dorm) ? f.dorm : '';
   const type = lists.types.includes(f.type) ? f.type : '';
   const city = lists.cities.includes(f.city) ? f.city : '';
+  const badge = lists.badges.includes(f.badge) ? f.badge : '';
 
   // Payments show only where some room or guest has a price
   const charges = useMemo(() => rooms.some(r => r.price > 0 || r.guests.some(g => g.price > 0)), [rooms]);
@@ -83,6 +85,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
       && (!dorm || r.dormName === dorm)
       && (!type || r.type === type)
       && (!f.status || occupancyStatus(r.guests.length, r.capacity) === f.status)
+      && (!badge || r.badges.includes(badge))
       && (!city || r.guests.some(g => g.city === city))
       && (!f.gender || r.guests.some(g => g.gender === f.gender))
       && (!who || FOR[r.forGender] === who)
@@ -90,11 +93,11 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
       && (!f.due || r.guests.some(g => dueState(g, today)))
       && (!unpaid || r.guests.some(g => amountDue(g) > 0))
       && (!q || r.number.toLowerCase().includes(q) || r.guests.some(g => g.guestName.toLowerCase().includes(q))));
-  }, [rooms, today, f, dorm, type, city, unpaid, who]);
+  }, [rooms, today, f, dorm, type, city, badge, unpaid, who]);
 
   const count = (n: (r: RoomWithGuests) => number) => shown.reduce((sum, r) => sum + n(r), 0);
   const beds = count(r => (r.active ? r.capacity : 0));
-  const picked = [dorm, type, f.status, city, f.gender, who].filter(Boolean).length + [f.closed, f.reserved, f.due, unpaid].filter(Boolean).length;
+  const picked = [dorm, type, f.status, city, badge, f.gender, who].filter(Boolean).length + [f.closed, f.reserved, f.due, unpaid].filter(Boolean).length;
   const buildings = unique(shown.map(r => r.dormName || 'Other rooms'));
   const open = useCallback((id: string) => onOpen(id), [onOpen]);
 
@@ -114,6 +117,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
           <Filter all="All types" value={type} options={lists.types} onChange={v => change({ type: v })} />
           <Filter all="Any occupancy" value={f.status} options={['Vacant', 'Partial', 'Full', 'Overbooked']} onChange={v => change({ status: v })} />
           <Filter all="All cities" value={city} options={lists.cities} onChange={v => change({ city: v })} />
+          {lists.badges.length > 0 && <Filter all="Any badge" value={badge} options={lists.badges} onChange={v => change({ badge: v })} />}
           <Filter all="Any gender" value={f.gender} options={['Male', 'Female', 'Other']} onChange={v => change({ gender: v })} />
           {split && <Filter all="All rooms" value={who} options={[{ value: 'Men', label: 'Only for men' }, { value: 'Women', label: 'Only for women' }, { value: 'Anyone', label: 'For anyone' }]} onChange={v => change({ who: v })} />}
           {([['due', 'Due today or late'], ...(charges ? [['unpaid', 'Not paid'] as const] : []), ['reserved', 'With reservations'], ['closed', 'Show closed rooms']] as const).map(([key, label]) => (
@@ -152,12 +156,13 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
   const bedding = beddingText(addUp(r.guests.map(g => g.bedding)), useBeddingKinds());
 
   return (
-    <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left card-press ${r.active ? '' : 'opacity-65'}`}>
+    <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left card-press ${r.active ? '' : 'opacity-65'} ${r.badges.length ? 'card-gold' : ''}`}>
       <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-[19px] font-semibold tracking-tight">{r.number}</span>
         {r.active ? <Chip tone={OCCUPANCY_TONE[status]}>{status}</Chip> : <Chip tone="grey" icon={DoorClosed}>Closed</Chip>}
       </span>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-muted"><span>{r.type}{r.price > 0 && `, ${rupees(r.price)} a guest`}</span><ForChip room={r} /></span>
+      {r.badges.length > 0 && <span className="flex flex-wrap gap-1.5">{r.badges.map(b => <Badge key={b} name={b} />)}</span>}
       <Beds checkedIn={r.checkedIn} reserved={r.reserved} capacity={r.capacity} />
       <span className="text-[14px]"><strong>{taken}</strong> of {r.capacity} beds{r.reserved > 0 && <span className="text-blue">, {r.reserved} reserved</span>}</span>
       {people.length > 0 && <span className="text-[14px] text-muted">{people.join(', ')}</span>}

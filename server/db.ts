@@ -153,6 +153,7 @@ const SCHEMA = `
   -- How many of each kind of bedding, by its name. The columns with a kind in their name were there before
   -- each event had kinds of its own; they are no longer used
   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS bedding JSONB, ADD COLUMN IF NOT EXISTS owes JSONB;
+  ALTER TABLE bookings ADD COLUMN IF NOT EXISTS badge TEXT NOT NULL DEFAULT '';
   -- Payments from before there were receipts were all taken in one go
   UPDATE bookings SET receipts = jsonb_build_array(jsonb_build_object('date', COALESCE(paid_at::text, ''), 'amount', amount_paid, 'via', paid_via, 'by', paid_by))
     WHERE paid AND receipts = '[]'::jsonb;
@@ -374,6 +375,7 @@ export const toRoomWithCounts = (r: Row): RoomWithCounts => ({
   checkedIn: Number(r.checked_in),
   reserved: Number(r.reserved),
   needsRepair: r.needs_repair,
+  badges: r.badges,
 });
 
 export const toLot = (r: Row): BeddingLot => ({ id: r.id, date: r.date, items: r.items, note: r.note, createdBy: r.created_by });
@@ -394,6 +396,7 @@ export const toBooking = (r: Row): Booking => ({
   daysStay: r.days_stay,
   status: r.status,
   bookingType: r.booking_type,
+  badge: r.badge,
   bedding: r.bedding ?? {},
   notes: r.notes,
   price: r.price,

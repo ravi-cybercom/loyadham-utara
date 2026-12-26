@@ -68,6 +68,11 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('button', { name: /^A-101/ }).click();
   await shot('room');
   await go('/bookings');
+  await page.getByRole('combobox', { name: 'રૂમ', exact: true }).fill('m204');
+  await page.getByRole('option', { name: /^M-204/ }).click();
+  await page.locator('#guest-name').fill('આશા');
+  await page.locator('form button[type=submit]').last().click();
+  await shot('badge-question');
   await page.getByRole('combobox', { name: 'રૂમ', exact: true }).fill('g101');
   await page.getByRole('option', { name: /^G-101/ }).click();
   await page.getByText('પેમેન્ટ મળ્યું').click();
@@ -81,6 +86,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('option', { name: 'સ્ત્રી', exact: true }).click();
   await page.getByRole('checkbox', { name: /^બધા માટે સરખી તારીખ/ }).uncheck();
   await page.getByRole('checkbox', { name: /^બધા માટે સરખો ફોન/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^બધા માટે એક જ બેજ/ }).uncheck();
   await check('booking-paid');
   await page.getByRole('button', { name: /નું ચેક આઉટ$/ }).first().click();
   await shot('check-out');
@@ -102,8 +108,9 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('button', { name: 'લોટ 2 કાઢી નાખો' }).click();
   await shot('delete-lot');
   await go('/settings');
-  await page.getByRole('button', { name: 'Pillow કાઢો' }).or(page.getByRole('button', { name: 'ઓશીકું કાઢો' })).click();
-  await shot('remove-kind');
+  await page.getByRole('button', { name: /^(Pillow|ઓશીકું)નું નામ બદલો$/ }).click();
+  await collect(page);
+  await page.keyboard.press('Escape');
   await go('/guests');
   await page.getByRole('button', { name: /નું બુકિંગ સુધારો$/ }).first().click();
   await shot('edit-booking');

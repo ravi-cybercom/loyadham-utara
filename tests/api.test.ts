@@ -97,7 +97,8 @@ describe.each(backends)('%s', (name, make) => {
   beforeAll(async () => {
     await backend.start();
     main = (await backend.call('owner', 'POST', '/api/events', { name: 'Mahotsav 2026', place: 'Loyadham', startDate: addDays(now, -5), endDate: addDays(now, 5) })).body.id;
-    await ok('owner', 'PUT', '/api/settings', { key: 'beddingKinds', value: KINDS });
+    for (const add of KINDS) await ok('owner', 'PUT', '/api/settings', { key: 'beddingKinds', add });
+    await ok('owner', 'PUT', '/api/settings', { key: 'roomTypes', add: 'Family' });
     for (const who of ['editor', 'desk', 'viewer'] as const) await ok('owner', 'PUT', `/api/users/${await idOf(who)}`, people[who]);
   }, 60_000);
   afterAll(() => backend.stop());
@@ -471,12 +472,16 @@ describe.each(backends)('%s', (name, make) => {
   });
 
   it('saves settings and keeps a log', async () => {
-    await ok('editor', 'PUT', '/api/settings', { key: 'roomTypes', value: ['General', ' Family ', 'General', ''] });
-    expect((await ok('viewer', 'GET', '/api/settings')).roomTypes).toEqual(['General', 'Family']);
-    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'roomTypes', value: [] })).status).toBe(400);
-    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'other', value: ['x'] })).status).toBe(400);
+    const types = (await ok('viewer', 'GET', '/api/settings')).roomTypes;
+    expect((await ok('editor', 'PUT', '/api/settings', { key: 'roomTypes', add: '  Guest   house ' })).value).toEqual([...types, 'Guest house']);
+    for (const wrong of [{ key: 'other', add: 'x' }, { key: 'roomTypes', value: ['x'] }, { key: 'roomTypes', add: ' ' }, { key: 'roomTypes', add: 'constructor' }, { key: 'roomTypes', rename: 'Guest house', to: '' }]) {
+      expect((await api.call('editor', 'PUT', '/api/settings', wrong)).status, JSON.stringify(wrong)).toBe(400);
+    }
+    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'roomTypes', add: 'guest HOUSE' })).status).toBe(409);
+    expect((await api.call('editor', 'PUT', '/api/settings', { key: 'roomTypes', remove: 'Never there' })).status).toBe(409);
+    expect((await ok('editor', 'PUT', '/api/settings', { key: 'roomTypes', remove: 'Guest house' })).value).toEqual(types);
     const log = await ok('owner', 'GET', '/api/audit-logs');
-    expect(log[0]).toMatchObject({ action: 'update_settings', userEmail: 'editor@example.org' });
+    expect(log[0]).toMatchObject({ action: 'remove_option', label: 'Guest house', userEmail: 'editor@example.org' });
     expect(log.some((l: { action: string; label: string }) => l.action === 'reserve' && l.label === 'Asha Patel')).toBe(true);
   });
 
@@ -704,40 +709,155 @@ describe.each(backends)('%s', (name, make) => {
   });
 
   it('has its own kinds of bedding in each event', async () => {
-    const set = (value: unknown, who: Who = 'editor', event = main) => api.call(who, 'PUT', '/api/settings', { key: 'beddingKinds', value }, event);
-    expect((await set(['Mattress'], 'desk')).status).toBe(403);
-    for (const wrong of ['Mattress', ['Sheet', 'sheet'], ['constructor'], Array.from({ length: 11 }, (_, i) => `Kind ${i}`)]) expect((await set(wrong)).status, JSON.stringify(wrong)).toBe(400);
-    await ok('editor', 'POST', '/api/rooms', { number: 'BK-1', capacity: 9 });
-    const before = await ok('desk', 'GET', '/api/bedding');
-    const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'Kinds Guest', bedding: { Blanket: 2 } }));
-
-    // Another list: a new kind can be given, and one that left can't, but what guests have stays
-    expect((await set(['Pillow', ' Mosquito  net '])).body.value).toEqual(['Pillow', 'Mosquito net']);
-    const net = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'Net Guest', bedding: { 'Mosquito net': 1, Pillow: 1 } }));
-    expect(net.bedding).toEqual({ Pillow: 1, 'Mosquito net': 1 });
-    expect((await api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', bedding: { Blanket: 1 } }))).body.error).toContain('Blanket is no longer in this event');
-    expect((await ok('desk', 'GET', '/api/bedding')).out.Blanket).toBe((before.out.Blanket ?? 0) + 2);
-    expect((await ok('editor', 'PUT', `/api/bookings/${b.id}`, { notes: 'Late', bedding: { ...b.bedding, Pillow: 1 } })).bedding).toEqual({ Pillow: 1, Blanket: 2 });
-    expect((await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { missing: { Blanket: 1 } })).owes).toEqual({ Blanket: 1 });
-    await ok('desk', 'POST', `/api/bookings/${b.id}/bedding-back`);
-    await ok('desk', 'POST', `/api/bookings/${net.id}/check-out`);
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Bedding event', place: 'Surat', startDate: now, endDate: now });
+    const set = (change: object, who: Who = 'owner') => api.call(who, 'PUT', '/api/settings', { key: 'beddingKinds', ...change }, event.id);
+    const here = (method: string, path: string, body?: unknown) => ok('owner', method, path, body, event.id);
+    expect((await here('GET', '/api/settings')).beddingKinds).toEqual([]);
+    expect((await api.call('desk', 'PUT', '/api/settings', { key: 'beddingKinds', add: 'Sheet' })).status).toBe(403);
+    await here('POST', '/api/rooms', { number: 'BK-1', capacity: 9 });
 
     // With no list at all, a file and a form still go through
-    await ok('editor', 'PUT', '/api/settings', { key: 'beddingKinds', value: [] });
-    expect((await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'No Bedding' }))).bedding).toEqual({});
-    expect(await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: {} }] })).toMatchObject({ saved: 1, errors: [] });
-    expect((await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: { Pillow: 1 } }] })).errors).toHaveLength(1);
-    await ok('editor', 'PUT', '/api/settings', { key: 'beddingKinds', value: KINDS });
-    expect((await ok('desk', 'POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: { Pillow: 1, Blanket: '' } }] })).saved).toBe(1);
-    expect((await ok('desk', 'GET', '/api/bedding')).stock).toEqual(before.stock);
+    expect((await here('POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'No Bedding' }))).bedding).toEqual({});
+    expect(await here('POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: {} }] })).toMatchObject({ saved: 1, errors: [] });
+    expect((await here('POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed', arrive: now, bedding: { Pillow: 1 } }] })).errors).toHaveLength(1);
 
-    // A new event starts with none and takes the list over when it is copied
-    const NEW = { name: 'Bedding event', place: 'Surat', startDate: now, endDate: now };
-    const fresh = await ok('owner', 'POST', '/api/events', NEW);
-    expect((await ok('owner', 'GET', '/api/settings', undefined, fresh.id)).beddingKinds).toEqual([]);
-    await ok('owner', 'POST', `/api/events/${fresh.id}/copy`, { from: main });
-    expect((await ok('owner', 'GET', '/api/settings', undefined, fresh.id)).beddingKinds).toEqual(KINDS);
-    await ok('owner', 'DELETE', `/api/events/${fresh.id}`, { name: 'Bedding event' });
+    for (const add of ['Pillow', ' Mosquito  net ']) expect((await set({ add })).status).toBe(200);
+    const b = await here('POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'Net Guest', bedding: { 'Mosquito net': 1, Pillow: 2 } }));
+    expect(b.bedding).toEqual({ Pillow: 2, 'Mosquito net': 1 });
+    expect((await api.call('owner', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', bedding: { Blanket: 1 } }), event.id)).body.error).toContain('Blanket isn’t in this event');
+    expect((await here('POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed too', arrive: now, bedding: { Pillow: 1, 'Mosquito net': '' } }] })).saved).toBe(1);
+    await here('POST', '/api/bedding', { items: { Pillow: 20 } });
+
+    // In use: it can't go, and a new name shows everywhere at once
+    expect((await here('GET', '/api/settings/uses')).beddingKinds).toEqual({ Pillow: { booking: 2, lot: 1 }, 'Mosquito net': { booking: 1 } });
+    expect(await set({ remove: 'Pillow' })).toMatchObject({ status: 409, body: { error: 'Pillow is used by 2 bookings and 1 lot of stock, so it can’t be removed. You can rename it.' } });
+    expect((await set({ rename: 'Pillow', to: 'mosquito NET' })).status).toBe(409);
+    expect((await set({ rename: 'Pillow', to: 'Cushion' })).body.value).toEqual(['Cushion', 'Mosquito net']);
+    expect(await here('GET', '/api/bedding')).toMatchObject({ stock: { Cushion: 20 }, out: { Cushion: 2, 'Mosquito net': 1 } });
+    expect((await here('POST', `/api/bookings/${b.id}/check-out`, { missing: { Cushion: 1 } })).owes).toEqual({ Cushion: 1 });
+    await set({ rename: 'Cushion', to: 'cushion' });
+    expect((await here('GET', '/api/bedding')).missing).toEqual({ cushion: 1 });
+
+    // Nothing uses this one, and an event can have ten
+    expect((await set({ add: 'Sheet' })).body.value).toHaveLength(3);
+    expect((await set({ remove: 'Sheet' })).body.value).toEqual(['cushion', 'Mosquito net']);
+    for (let i = 3; i <= 10; i++) expect((await set({ add: `Kind ${i}` })).status).toBe(200);
+    expect((await set({ add: 'Eleventh' })).status).toBe(400);
+
+    // Another event takes the list and the stock over
+    const next = await ok('owner', 'POST', '/api/events', { name: 'Next one', place: 'Surat', startDate: now, endDate: now });
+    await ok('owner', 'POST', `/api/events/${next.id}/copy`, { from: main });
+    expect((await ok('owner', 'GET', '/api/settings', undefined, next.id)).beddingKinds).toEqual(KINDS);
+    for (const e of [event, next]) await ok('owner', 'DELETE', `/api/events/${e.id}`, { name: e.name });
+  });
+
+  it('renames a room type or service kind everywhere, and keeps what is in use', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Lists', place: 'Surat', startDate: now, endDate: now });
+    const set = (change: object) => api.call('owner', 'PUT', '/api/settings', change, event.id);
+    const here = (method: string, path: string, body?: unknown) => ok('owner', method, path, body, event.id);
+    const room = await here('POST', '/api/rooms', { number: 'L-1', capacity: 2, type: 'vip' });
+    expect(room.type).toBe('VIP');
+    const wrong = { number: 'L-2', capacity: 2, type: 'Palace' };
+    expect((await api.call('owner', 'POST', '/api/rooms', wrong, event.id)).body.error).toContain('Palace isn’t in this event’s room types');
+    expect((await here('POST', '/api/rooms/import', { rows: [wrong] })).errors[0].message).toContain('Palace');
+    const ticket = await here('POST', '/api/maintenance', { roomNo: 'L-1', description: 'Leak', category: 'Plumbing' });
+    expect((await api.call('owner', 'POST', '/api/maintenance', { roomNo: 'L-1', description: 'Leak', category: 'Magic' }, event.id)).status).toBe(400);
+    expect(await here('GET', '/api/settings/uses')).toMatchObject({ roomTypes: { VIP: { room: 1 } }, maintCategories: { Plumbing: { ticket: 1 } }, badges: {} });
+    expect((await set({ key: 'roomTypes', remove: 'VIP' })).body.error).toContain('VIP is used by 1 room,');
+    expect((await set({ key: 'maintCategories', remove: 'Plumbing' })).body.error).toContain('used by 1 ticket,');
+
+    await set({ key: 'roomTypes', rename: 'VIP', to: 'Suite' });
+    await set({ key: 'maintCategories', rename: 'Plumbing', to: 'Water' });
+    expect((await here('GET', '/api/rooms'))[0].type).toBe('Suite');
+    expect((await here('GET', '/api/maintenance'))[0].category).toBe('Water');
+    expect((await here('GET', '/api/settings')).roomTypes).toContain('Suite');
+    // Another event has its own
+    expect((await ok('owner', 'GET', '/api/settings')).roomTypes).toContain('VIP');
+
+    // Free again once the room and the ticket are gone, but one entry stays
+    await here('DELETE', `/api/rooms/${room.id}`);
+    await here('DELETE', `/api/maintenance/${ticket.id}`);
+    const { roomTypes } = await here('GET', '/api/settings');
+    for (const remove of roomTypes.slice(1)) expect((await set({ key: 'roomTypes', remove })).status, remove).toBe(200);
+    expect((await set({ key: 'roomTypes', remove: roomTypes[0] })).status).toBe(400);
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Lists' });
+  });
+
+  it('leaves no old name behind when guests are added during a rename', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Busy', place: 'Surat', startDate: now, endDate: now });
+    const set = (change: object) => api.call('owner', 'PUT', '/api/settings', change, event.id);
+    await ok('owner', 'POST', '/api/rooms', { number: 'B-1', capacity: 99 }, event.id);
+    await set({ key: 'beddingKinds', add: 'Pillow' });
+    await set({ key: 'badges', add: 'VIP' });
+    const all = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+      const kind = i % 4 === 2 && set({ key: 'beddingKinds', rename: 'Pillow', to: 'Cushion' });
+      const badge = i % 4 === 3 && set({ key: 'badges', rename: 'VIP', to: 'Star' });
+      return (await (kind || badge || api.call('owner', 'POST', '/api/bookings', guest({ roomNo: 'B-1', guestName: `Guest ${i}`, badge: 'VIP', bedding: { Pillow: 1 } }), event.id))).status;
+    }));
+    expect(all.filter(status => ![200, 201, 400, 409].includes(status))).toEqual([]);
+    const uses = await ok('owner', 'GET', '/api/settings/uses', undefined, event.id);
+    for (const names of [Object.keys(uses.beddingKinds), Object.keys(uses.badges)]) expect(['', 'Cushion', 'Star']).toContain(names.join());
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Busy' });
+  });
+
+  it('marks important guests, and asks before others share their room', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Badges', place: 'Surat', startDate: now, endDate: now });
+    const set = (change: object) => api.call('owner', 'PUT', '/api/settings', { key: 'badges', ...change }, event.id);
+    const here = (method: string, path: string, body?: unknown) => ok('owner', method, path, body, event.id);
+    const book = (body: object) => api.call('owner', 'POST', '/api/bookings', guest(body), event.id);
+    const badgesIn = async (number: string) => (await here('GET', '/api/rooms')).find((r: { number: string }) => r.number === number).badges;
+    for (const number of ['V-1', 'V-2', 'V-3']) await here('POST', '/api/rooms', { number, capacity: 6 });
+    expect((await book({ roomNo: 'V-1', badge: 'VIP' })).body.error).toContain('VIP isn’t in this event’s badges');
+    await set({ add: 'VIP' });
+    await set({ add: 'Speaker' });
+
+    const vip = (await book({ roomNo: 'V-1', guestName: 'Main Guest', badge: 'vip' })).body;
+    expect(vip.badge).toBe('VIP');
+    expect(await badgesIn('V-1')).toEqual(['VIP']);
+    expect((await here('GET', '/api/dashboard')).rooms.map((r: { badges: string[] }) => r.badges)).toEqual([['VIP'], [], []]);
+    expect((await here('GET', '/api/bookings?badge=VIP')).total).toBe(1);
+
+    // By chance: asked. On purpose: allowed.
+    const general = { roomNo: 'V-1', guestName: 'General Guest' };
+    expect(await book(general)).toMatchObject({ status: 409, body: { code: 'ROOM_KEPT', error: 'Room V-1 is for Main Guest (VIP). Without a badge: General Guest' } });
+    expect((await book({ roomNo: 'V-1', guestName: 'Second Star', badge: 'Speaker' })).status).toBe(201);
+    expect(await badgesIn('V-1')).toEqual(['Speaker', 'VIP']);
+    expect((await book({ ...general, force: true })).status).toBe(201);
+    expect((await here('POST', '/api/bookings/import', { rows: [{ roomNo: 'V-1', guestName: 'From File', arrive: now }] })).errors[0].message).toContain('Room V-1 is for');
+
+    // The other way round, by moving and by giving a badge
+    const plain = (await book({ roomNo: 'V-2', guestName: 'Plain One' })).body;
+    const other = (await book({ roomNo: 'V-2', guestName: 'Plain Two' })).body;
+    const edit = (id: string, body: object) => api.call('owner', 'PUT', `/api/bookings/${id}`, body, event.id);
+    expect((await edit(vip.id, { roomNo: 'V-2' })).body).toMatchObject({ code: 'ROOM_KEPT', error: 'Main Guest (VIP) would share room V-2 with guests without a badge: Plain One, Plain Two' });
+    expect((await edit(other.id, { badge: 'Speaker' })).body.code).toBe('ROOM_KEPT');
+    expect((await edit(other.id, { roomNo: 'V-1' })).body.code).toBe('ROOM_KEPT');
+    expect((await edit(plain.id, { notes: 'Late' })).status).toBe(200);
+    expect((await edit(other.id, { badge: 'Speaker', force: true })).body.badge).toBe('Speaker');
+
+    // A family comes together, so nobody is asked about them, now or when one more of them moves in
+    const family = (await book({ roomNo: 'V-3', guestName: 'Father', badge: 'VIP', people: [{ guestName: 'Son', gender: 'Male', badge: '' }, { guestName: 'Brother', gender: 'Male' }] })).body;
+    const three = (await here('GET', '/api/bookings/active')).filter((b: { familyId: string }) => b.familyId === family.familyId);
+    expect(Object.fromEntries(three.map((b: { guestName: string; badge: string }) => [b.guestName, b.badge]))).toEqual({ Father: 'VIP', Son: '', Brother: 'VIP' });
+    const son = three.find((b: { guestName: string }) => b.guestName === 'Son').id;
+    expect((await edit(son, { roomNo: 'V-2', force: true })).status).toBe(200);
+    expect((await edit(son, { roomNo: 'V-3' })).status).toBe(200);
+    expect((await here('POST', '/api/bookings/import', { rows: [
+      { roomNo: 'V-3', guestName: 'Guru', arrive: now, badge: 'speaker', family: 'S' }, { roomNo: 'V-3', guestName: 'Helper', arrive: now, family: 'S' },
+    ] })).errors).toMatchObject([{ row: 3 }]);
+
+    // Full and kept in one question
+    for (let i = 0; i < 3; i++) expect((await book({ roomNo: 'V-3', guestName: `Star ${i}`, badge: 'VIP' })).status).toBe(201);
+    expect((await book({ roomNo: 'V-3', guestName: 'Too Many' })).body.code).toBe('ROOM_FULL ROOM_KEPT');
+
+    expect((await set({ remove: 'VIP' })).body.error).toContain('VIP is used by 6 bookings,');
+    await set({ rename: 'VIP', to: 'Mukhya mehman' });
+    expect(await badgesIn('V-3')).toEqual(['Mukhya mehman']);
+    // Those who left keep theirs, but the room is free for anyone
+    for (const b of (await here('GET', '/api/bookings/active')).filter((b: { roomNo: string }) => b.roomNo === 'V-1')) await here('POST', `/api/bookings/${b.id}/check-out`);
+    expect(await badgesIn('V-1')).toEqual([]);
+    expect((await book({ ...general, guestName: 'Later Guest' })).status).toBe(201);
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Badges' });
   });
 
   it('adds bedding in lots', async () => {

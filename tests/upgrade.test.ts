@@ -33,6 +33,7 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
 
   const db = await import('../server/db.js');
   const events = await import('../server/events.js');
+  const settings = await import('../server/settings.js');
   const bookings = await import('../server/bookings.js');
   close = db.closePool;
   await db.prepareDatabase();
@@ -48,18 +49,18 @@ it.skipIf(!url)('moves an older database into its first event, once', async () =
 
   const list = await events.list({ id: '', role: 'Owner' } as User);
   const without = list.findIndex(e => e.name === 'Without');
-  expect((await events.settings(list.splice(without, 1)[0].id)).beddingKinds).toEqual([]);
+  expect((await settings.settings(list.splice(without, 1)[0].id)).beddingKinds).toEqual([]);
   expect(list).toEqual([expect.objectContaining({ name: 'Test event', place: 'Loyadham', startDate: '2026-01-10', rooms: 2, bookings: 1, staying: 1, people: 1 })]);
   const { id } = list[0];
-  expect((await events.settings(id)).roomTypes).toEqual(['Tent']);
+  expect((await settings.settings(id)).roomTypes).toEqual(['Tent']);
   expect((await bookings.active(id))[0]).toMatchObject({ guestName: 'Asha', contact: '9876543210', paid: true, amountPaid: 400, receipts: [{ date: '2026-01-10', amount: 400, via: 'UPI', by: 'o@example.org' }] });
   expect((await db.getPool().query('SELECT phone FROM staff')).rows).toEqual([{ phone: '12 34' }]); // too short to put right
   expect((await bookings.active(id))[0]).toMatchObject({ bedding: { Mattress: 2 }, owes: { Pillow: 1 } });
-  expect((await events.settings(id)).beddingKinds).toEqual(['Mattress', 'Pillow', 'Blanket']);
+  expect((await settings.settings(id)).beddingKinds).toEqual(['Mattress', 'Pillow', 'Blanket']);
   const { lots, stock } = await bookings.bedding(id);
   expect(stock).toEqual({ Mattress: 100, Blanket: 7 });
   expect(lots).toEqual([expect.objectContaining({ date: '2026-01-10', items: { Mattress: 100, Blanket: 7 } })]);
-  expect(await events.settings(id)).not.toHaveProperty('bedding');
+  expect(await settings.settings(id)).not.toHaveProperty('bedding');
   const editor = (await events.accounts()).find(a => a.email === 'e@example.org')!;
   expect(editor.events).toEqual([expect.objectContaining({ id, role: 'Editor', permissions: { rooms: true, history: false } })]);
   for (const table of ['staff', 'maintenance_tickets', 'audit_logs']) {

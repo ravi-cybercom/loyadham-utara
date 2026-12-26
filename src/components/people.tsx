@@ -1,14 +1,15 @@
 import { UserPlus, X } from 'lucide-react';
 import { today } from '../../shared/dates';
 import { AGES, GENDERS, MAX_FAMILY } from '../../shared/rules';
+import { BadgeField } from './badge';
 import { DateField, SelectField } from './fields';
 import { Button, IconButton, PhoneField, TextField } from './ui';
 
 /** Someone who came with the first guest. Their own phone and days count only when the family doesn't share them. */
-export interface Member { guestName: string; gender: string; ageCategory: string; contact: string; arrive: string; leave: string }
+export interface Member { guestName: string; gender: string; ageCategory: string; contact: string; arrive: string; leave: string; badge: string }
 /** What everyone has the same as the first guest */
-export interface Same { phone: boolean; dates: boolean }
-export const ALL_SAME: Same = { phone: true, dates: true };
+export interface Same { phone: boolean; dates: boolean; badge: boolean }
+export const ALL_SAME: Same = { phone: true, dates: true, badge: true };
 /** What the server needs of each one: their own phone only when they don't share the first guest's */
 export const ownPhone = ({ contact }: Member, same: Same) => (same.phone ? {} : { contact });
 
@@ -23,9 +24,10 @@ const SameBox = ({ label, hint, checked, onChange }: { label: string; hint: stri
  * Everyone who came with the first guest. They share the city, and what `same` says.
  * `choose` leaves the gender open until someone picks it.
  */
-export function People({ people, days, same, onChange, onSame, arrives = true, max, choose }: {
+export function People({ people, days, same, onChange, onSame, arrives = true, max, choose, badges = [], badge = '' }: {
   people: Member[]; /** the first guest's */ days: { arrive: string; leave: string }; same: Same; onChange: (p: Member[]) => void; onSame: (same: Same) => void;
   /** off when they all arrive now */ arrives?: boolean; /** the last day to arrive */ max?: string; choose?: boolean;
+  /** the event's badges, and the first guest's */ badges?: string[]; badge?: string;
 }) {
   const set = (i: number, patch: Partial<Member>) => onChange(people.map((p, n) => (n === i ? { ...p, ...patch } : p)));
   return (
@@ -38,6 +40,10 @@ export function People({ people, days, same, onChange, onSame, arrives = true, m
             if (!dates) onChange(people.map(p => ({ ...p, arrive: days.arrive, leave: days.leave })));
             onSame({ ...same, dates });
           }} />
+          {badges.length > 0 && <SameBox label="Same badge for everyone" hint={same.badge ? 'Untick it to choose one for each person' : 'Each person below has their own badge'} checked={same.badge} onChange={on => {
+            if (!on) onChange(people.map(p => ({ ...p, badge })));
+            onSame({ ...same, badge: on });
+          }} />}
         </div>
       )}
       {people.map((p, i) => (
@@ -50,13 +56,14 @@ export function People({ people, days, same, onChange, onSame, arrives = true, m
           <SelectField label="Gender" options={choose ? CHOOSE : GENDERS} value={p.gender} onChange={v => set(i, { gender: v })} />
           <SelectField label="Age group" options={AGES} value={p.ageCategory} onChange={v => set(i, { ageCategory: v })} />
           {!same.phone && <PhoneField wide autoComplete="off" value={p.contact} onChange={contact => set(i, { contact })} />}
+          {!same.badge && <BadgeField badges={badges} value={p.badge} onChange={v => set(i, { badge: v })} />}
           {!same.dates && <>
             {arrives && <DateField label="Arrives on" required min={today()} max={max} value={p.arrive} onChange={v => set(i, { arrive: v })} />}
             <DateField label="Leaves on" min={(arrives ? p.arrive : days.arrive) || today()} value={p.leave} onChange={v => set(i, { leave: v })} />
           </>}
         </fieldset>
       ))}
-      {people.length < MAX_FAMILY - 1 && <Button small icon={UserPlus} onClick={() => onChange([...people, { guestName: '', gender: choose ? '' : 'Male', ageCategory: 'Adult', contact: '', arrive: days.arrive, leave: days.leave }])}>Add a family member</Button>}
+      {people.length < MAX_FAMILY - 1 && <Button small icon={UserPlus} onClick={() => onChange([...people, { guestName: '', gender: choose ? '' : 'Male', ageCategory: 'Adult', contact: '', arrive: days.arrive, leave: days.leave, badge }])}>Add a family member</Button>}
     </div>
   );
 }
