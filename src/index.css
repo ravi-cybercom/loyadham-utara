@@ -204,6 +204,7 @@
   .room-rows + .room-rows tr:first-child td { border-top: 1px solid var(--line-strong); }
   .table .num { text-align: right; }
   .table .actions { text-align: right; white-space: nowrap; }
+  @media (min-width: 768px) and (max-width: 1439px) { .table :is(td, th) { padding-inline: 11px; } }
   @media (max-width: 767px) {
     .table:not(.table-cards) :is(td, th) { padding-inline: 10px; }
     .table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

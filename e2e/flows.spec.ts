@@ -297,6 +297,8 @@ test('lists what was paid line by line, with names', async ({ page }) => {
   await dialog(page).getByRole('button', { name: 'Edit Bullet Guest’s booking' }).click();
   const lines = dialog(page).getByRole('list', { name: 'Who did what' }).getByRole('listitem');
   await expect(lines).toHaveText([/^₹34 by cash, [\d/]+, taken by Test Owner\s*$/, /^₹66 discount, [\d/]+, given by Test Owner\s*$/, 'Added by Test Owner']);
+  await lines.last().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `screens/${test.info().project.name}/bullets.jpg`, type: 'jpeg', scale: 'css' });
 });
 
