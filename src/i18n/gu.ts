@@ -97,6 +97,9 @@ export const GU: Record<string, string> = {
 
   Receipt: 'રસીદ',
 
+  // ── The side menu
+  'Make the menu small': 'મેનુ નાનું કરો', 'Show the whole menu': 'આખું મેનુ બતાવો',
+
   // ── Who did what
   '{n} by cash': '{1} રોકડથી', '{n} by UPI': '{1} UPIથી', 'taken by {a}': 'લેનાર {1}', 'given by {a}': 'આપનાર {1}', 'Last changed by {a}': 'છેલ્લે બદલનાર {1}', 'Added by someone unknown': 'ઉમેરનાર અજાણ', 'Who did what': 'કોણે શું કર્યું',
 

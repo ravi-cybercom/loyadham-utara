@@ -44,6 +44,45 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('every page with the small side menu', async ({ page, isMobile }, info) => {
+  test.skip(isMobile, 'a phone has its menu at the bottom');
+  test.setTimeout(120_000);
+  const problems = watch(page);
+  await signInAs(page, 'Test Owner');
+  const wide = new Map<string, number>();
+  const width = async () => (await page.locator('main').boundingBox())!.width;
+  for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 940 }]) {
+    await page.setViewportSize(size);
+    for (const [path, heading] of PAGES) {
+      await open(page, path, heading);
+      wide.set(`${size.width} ${path}`, await width());
+    }
+    // Every column of the guests fits beside the whole menu too
+    await open(page, '/guests', 'Guests');
+    if (size.width > 1280) expect(await page.getByRole('region', { name: 'Bookings' }).evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.getByRole('button', { name: 'Make the menu small' }).click();
+  expect((await page.locator('aside').boundingBox())!.width).toBe(72);
+  for (const size of [{ width: 1920, height: 940 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    for (const [path, heading] of PAGES) {
+      await open(page, path, heading);
+      expect.soft(await width(), `${path} at ${size.width}`).toBeGreaterThanOrEqual(wide.get(`${size.width} ${path}`)! + 170);
+      await (size.width === 1280 ? check(page, `small-${path.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'today'}`, info.project.name) : fits(page, `${path} at 1920`));
+    }
+  }
+  await open(page, '/guests', 'Guests');
+  expect(await page.getByRole('region', { name: 'Bookings' }).evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  // The icons still take them to each page, and the choice survives a reload
+  await page.locator('aside').getByRole('link', { name: 'Rooms', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rooms' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Show the whole menu' }).click();
+  await expect(page.locator('aside').getByText('Front desk')).toBeVisible();
+  expect((await page.locator('aside').boundingBox())!.width).toBe(248);
+  expect(problems).toEqual([]);
+});
+
 test('dialogs fit the screen and pass the same checks', async ({ page }, info) => {
   test.setTimeout(120_000);
   const problems = watch(page);
