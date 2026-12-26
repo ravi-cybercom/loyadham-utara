@@ -1,7 +1,7 @@
 // Pieces that more than one page uses to show and move bookings.
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { BedDouble, Check, Clock, MessageCircle, TriangleAlert } from 'lucide-react';
-import { showNear } from '../../shared/dates';
+import { showDate, showNear } from '../../shared/dates';
 import { ROUTES } from '../../shared/access';
 import { addBedding, amountDue, beddingCount, beddingText, dueOut, dueState, NO_BEDDING, occupancyStatus, rupees } from '../../shared/rules';
 import type { BeddingState, Booking, RoomWithCounts } from '../../shared/types';
@@ -164,34 +164,72 @@ export function WhatsAppLink({ guests, label }: { guests: Booking[]; label?: str
   return <a {...props} className="icon-btn" aria-label={name} title={name}><MessageCircle size={19} aria-hidden /></a>;
 }
 
-/** One guest with the button for what comes next. `all` is the list to find their family in. */
-export function GuestRow({ booking: b, room, act, all, children }: { booking: Booking; room?: boolean; act?: (m: Move) => void; all?: Booking[]; children?: ReactNode }) {
-  const family = familyOf(b, all ?? []);
+/** Their name; pressing it opens their details, for those who may change them. */
+function GuestName({ booking: b, act }: { booking: Booking; act?: (m: Move) => void }) {
   const canEdit = useCan(ROUTES['PUT /api/bookings/:id']);
+  return act && canEdit
+    ? <button className="link py-0.5 text-left font-semibold [overflow-wrap:anywhere]" aria-label={`Edit ${b.guestName}’s booking`} title="See and change the details" onClick={() => act({ kind: 'edit', booking: b })}>{b.guestName}</button>
+    : <span className="font-semibold [overflow-wrap:anywhere]">{b.guestName}</span>;
+}
+
+function NextStep({ booking: b, act }: { booking: Booking; act: (m: Move) => void }) {
+  return b.status === 'Reserved' ? <>
+    <Button small onClick={() => act({ kind: 'cancel', booking: b })} aria-label={`Cancel ${b.guestName}’s reservation`}>Cancel</Button>
+    <Button small look="main" onClick={() => act({ kind: 'in', booking: b })} aria-label={`Check in ${b.guestName}`}>Check in</Button>
+  </> : <Button small onClick={() => act({ kind: 'out', booking: b })} aria-label={`Check out ${b.guestName}`}>Check out</Button>;
+}
+
+/** Everyone in one room. */
+export function RoomGuests({ bookings, act }: { bookings: Booking[]; act?: (m: Move) => void }) {
+  return (
+    <table className="table table-cards">
+      <thead><tr><th>Guest</th><th>City</th><th>Arrival</th><th>Check-out</th>{act && <th>Receipt</th>}{act && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+      <tbody>
+        {bookings.map(b => (
+          <tr key={b.id}>
+            <td className="lead"><div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <GuestName booking={b} act={act} />
+                {b.status === 'Reserved' && <Chip tone="blue">Reserved</Chip>}
+                <DueChip booking={b} />
+                <PayChip booking={b} onPay={act && (() => act({ kind: 'pay', booking: b }))} />
+              </div>
+              <div className="mt-0.5 text-[14px] font-normal text-muted"><Facts of={[b.contact, b.gender, b.ageCategory]} /></div>
+            </div></td>
+            <td data-label="City" className="[overflow-wrap:anywhere]">{b.city || <span className="text-muted">–</span>}</td>
+            <td data-label="Arrival" className="whitespace-nowrap">{showDate(b.status === 'Reserved' ? b.estCheckIn : b.checkIn)}</td>
+            <td data-label="Check-out" className="whitespace-nowrap">{showDate(dueOut(b))}</td>
+            {act && <td data-label="Receipt" className="max-md:items-center"><WhatsAppLink guests={familyOf(b, bookings)} /></td>}
+            {act && <td className="actions"><div className="flex items-center gap-2 max-md:w-full max-md:[&>button]:flex-1 md:justify-end">
+              <NextStep booking={b} act={act} />
+            </div></td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** One guest with the button for what comes next. `all` is the list to find their family in. */
+export function GuestRow({ booking: b, act, all }: { booking: Booking; act?: (m: Move) => void; all: Booking[] }) {
+  const family = familyOf(b, all);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3 last:border-0">
-      {room && <span className="grid min-h-11 w-16 flex-none place-items-center rounded-[11px] bg-sunken px-1 text-center text-[14px] leading-tight font-semibold [overflow-wrap:anywhere]"><span className="sr-only">Room</span>{b.roomNo}</span>}
+      <span className="grid min-h-11 w-16 flex-none place-items-center rounded-[11px] bg-sunken px-1 text-center text-[14px] leading-tight font-semibold [overflow-wrap:anywhere]"><span className="sr-only">Room</span>{b.roomNo}</span>
       <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {act && canEdit
-            ? <button className="link py-0.5 text-left font-semibold [overflow-wrap:anywhere]" aria-label={`Edit ${b.guestName}’s booking`} title="See and change the details" onClick={() => act({ kind: 'edit', booking: b })}>{b.guestName}</button>
-            : <span className="font-semibold [overflow-wrap:anywhere]">{b.guestName}</span>}
-          {b.status === 'Reserved' && !room && <Chip tone="blue">Reserved</Chip>}
+          <GuestName booking={b} act={act} />
           <DueChip booking={b} />
           <PayChip booking={b} />
         </div>
         <div className="text-[14px] text-muted"><Facts of={[...person(b), b.contact]} /></div>
         <div className="text-[14px] text-muted"><Facts of={stayLine(b)} /></div>
-        {children}
       </div>
       {act && (
         <div className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2">
           <WhatsAppLink guests={family} />
           {amountDue(b) > 0 && <Button small onClick={() => act({ kind: 'pay', booking: b })} aria-label={`Take payment from ${b.guestName}`}>Take payment</Button>}
-          {b.status === 'Reserved' ? <>
-            <Button small onClick={() => act({ kind: 'cancel', booking: b })} aria-label={`Cancel ${b.guestName}’s reservation`}>Cancel</Button>
-            <Button small look="main" onClick={() => act({ kind: 'in', booking: b })} aria-label={`Check in ${b.guestName}`}>Check in</Button>
-          </> : <Button small onClick={() => act({ kind: 'out', booking: b })} aria-label={`Check out ${b.guestName}`}>Check out</Button>}
+          <NextStep booking={b} act={act} />
         </div>
       )}
     </li>

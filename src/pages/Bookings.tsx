@@ -184,7 +184,7 @@ function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
         {owe > 0 && <button className="toggle-chip" aria-pressed={onlyOwing} onClick={() => setOwing(o => !o)}>Not paid <span className="font-normal">{owe}</span></button>}
       </div>
       {list.length ? <>
-        <ul>{list.slice(0, limit).map(b => <GuestRow key={b.id} booking={b} room act={setMove} all={bookings} />)}</ul>
+        <ul>{list.slice(0, limit).map(b => <GuestRow key={b.id} booking={b} act={setMove} all={bookings} />)}</ul>
         {list.length > limit && <div className="border-t border-line p-4 text-center"><Button small onClick={() => setLimit(n => n + 100)}>Show more</Button></div>}
       </> : <Empty icon={walkIn ? Users : CalendarCheck} title={q ? 'No match' : walkIn ? 'No one is checked in' : 'No reservations'} />}
       <MoveDialog move={move} onClose={() => setMove(null)} />

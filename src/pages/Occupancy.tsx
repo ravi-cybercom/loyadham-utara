@@ -4,9 +4,8 @@ import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucid
 import { ROUTES } from '../../shared/access';
 import { amountDue, dueState, occupancyStatus, rupees } from '../../shared/rules';
 import type { Dashboard, RoomWithGuests } from '../../shared/types';
-import { beddingText, FOR, ForChip, GuestRow, MoveDialog, type Move } from '../components/bookings';
+import { beddingText, FOR, ForChip, MoveDialog, RoomGuests, type Move } from '../components/bookings';
 import { Filter, Filters, SearchBox } from '../components/fields';
-import { payLine } from '../components/payments';
 import { Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -39,21 +38,15 @@ export default function Occupancy() {
 
   return (
     <>
-      <PageHead title="Occupancy" note="Press a room to see who is in it" />
+      <PageHead title="Occupancy" />
       <Loaded state={state} rows={8}>{data => <Grid data={data} filters={filters} change={change} onOpen={setOpen} />}</Loaded>
       {room && !move && (
-        <Dialog title={`Room ${room.number}`} width={720} onClose={() => setOpen(null)}
+        <Dialog title={`Room ${room.number}`} width={1080} onClose={() => setOpen(null)}
           note={`${room.dormName ? `${room.dormName}, ` : ''}${room.type}, ${room.guests.length} of ${room.capacity} beds taken${room.price ? `, ${rupees(room.price)} a guest` : ''}${room.forGender ? `, only for ${FOR[room.forGender].toLowerCase()}` : ''}`}
           footer={canBook && room.active && <Link className="btn btn-main" to={`/bookings?room=${encodeURIComponent(room.number)}`}><Plus size={17} aria-hidden />Add a guest</Link>}>
           {room.description && <p className="mb-3 text-muted">{room.description}</p>}
           {room.guests.length
-            ? <ul className="-mx-5 -my-2">{room.guests.map(b => (
-              <GuestRow key={b.id} booking={b} act={canBook ? setMove : undefined}>
-                {beddingText(b) && <div className="text-[14px] text-muted">Bedding: {beddingText(b)}</div>}
-                {payLine(b) && <div className="text-[14px] text-muted">Paid {payLine(b)}</div>}
-                {b.notes && <div className="text-[14px]">{b.notes}</div>}
-              </GuestRow>))}
-            </ul>
+            ? <div className="-mx-5 -my-2 overflow-x-auto"><RoomGuests bookings={room.guests} act={canBook ? setMove : undefined} /></div>
             : <Empty icon={BedDouble} title={room.active ? 'This room is empty' : 'This room is closed'} />}
         </Dialog>
       )}

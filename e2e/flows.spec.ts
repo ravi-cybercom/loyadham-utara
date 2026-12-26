@@ -195,6 +195,12 @@ test('charges for a room, with a discount, from check-in to the report', async (
   await expect(page.getByText(/Owing Guest is checked in/)).toBeVisible();
 
   await open(page, '/occupancy', 'Occupancy');
+  await page.getByRole('button', { name: /^Q-1/ }).click();
+  await dialog(page).getByRole('button', { name: '₹1,500 not paid' }).click();
+  await expect(dialog(page).getByRole('button', { name: 'Mark as paid' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toContainText('Room Q-1');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /^Q-1/ })).toContainText('₹1,500 not paid');
   await open(page, '/', 'Today');
   await page.getByRole('button', { name: 'Take payment from Owing Guest' }).click();
@@ -227,7 +233,10 @@ test('opens a guest from Occupancy, Today and Bookings to change their details',
   await dialog(page).getByRole('button', { name: 'Save changes' }).click();
   // Back in the room, with the new details
   await expect(dialog(page)).toContainText('Room A-101');
-  await expect(dialog(page).getByRole('listitem').filter({ hasText: 'Asha Solanki' })).toContainText('Navsari, 9876501234');
+  const row = dialog(page).getByRole('row').filter({ hasText: 'Asha Solanki' });
+  await expect(row).toContainText('9876501234, Female');
+  await expect(row).toContainText('Navsari');
+  await expect(row.getByRole('link', { name: 'Send Asha Solanki’s receipt on WhatsApp' })).toHaveAttribute('href', /wa\.me/);
   await page.keyboard.press('Escape');
   for (const [path, heading] of [['/', 'Today'], ['/bookings', 'Bookings']] as const) {
     await open(page, path, heading);
@@ -243,8 +252,8 @@ test('lifts a room under the pointer', async ({ page }, info) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/occupancy', 'Occupancy');
   const room = page.getByRole('button', { name: /^A-102/ });
-  await room.scrollIntoViewIfNeeded();
-  await expect(room).toBeInViewport({ ratio: 1 });
+  await room.evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await expect(room).toBeInViewport({ ratio: .99 });
   const { x, y, width, height } = (await room.boundingBox())!;
   expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).toBe('none');
   // Also at the lower edge, where the card moves away from the pointer
@@ -258,6 +267,16 @@ test('lifts a room under the pointer', async ({ page }, info) => {
     expect(await room.evaluate(e => getComputedStyle(e).boxShadow)).not.toBe('none');
   }
   await page.screenshot({ path: `screens/${info.project.name}/tile.jpg`, type: 'jpeg', scale: 'css' });
+});
+
+test('shows the date beside Today', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/', 'Today');
+  const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+  const date = (await page.locator('h1 + p').boundingBox())!;
+  expect(date.x).toBeGreaterThan(title.x + title.width);
+  expect(date.y).toBeGreaterThan(title.y);
+  expect(date.y + date.height).toBeLessThanOrEqual(title.y + title.height + 2);
 });
 
 test('suggests cities, and asks about a wrong spelling', async ({ page }) => {

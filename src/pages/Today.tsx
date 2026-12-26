@@ -17,7 +17,7 @@ export default function Today() {
 
   return (
     <>
-      <PageHead title="Today"
+      <PageHead title="Today" beside
         note={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}>
         {canBook && <Link to="/bookings" className="btn btn-main"><Plus size={17} aria-hidden />New booking</Link>}
       </PageHead>
@@ -117,7 +117,7 @@ const People = ({ title, list, none, note, act, all }: { title: string; note?: s
       {note && <p className="mt-0.5 text-[14px] text-muted">{note}</p>}
     </div>
     {list.length
-      ? <ul className="xl:max-h-[460px] xl:overflow-y-auto">{list.map(b => <GuestRow key={b.id} booking={b} room act={act} all={all} />)}</ul>
+      ? <ul className="xl:max-h-[460px] xl:overflow-y-auto">{list.map(b => <GuestRow key={b.id} booking={b} act={act} all={all} />)}</ul>
       : <Empty icon={CheckCircle2} title={none} />}
   </section>
 );

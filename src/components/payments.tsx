@@ -14,11 +14,13 @@ import { Button, Chip, Dialog, Field, Notice, Segments, Switch, useAction } from
 const Qr = lazy(() => import('./Qr'));
 
 /** "Paid ₹400", "₹500 not paid", or both after a part payment; nothing where there is no charge. */
-export function PayChip({ booking: b }: { booking: Booking }) {
+export function PayChip({ booking: b, onPay }: { booking: Booking; /** makes the unpaid amount a button */ onPay?: () => void }) {
   const due = amountDue(b);
   return <>
     {(b.paid || b.amountPaid > 0) && <Chip tone="green" icon={Check}>Paid {rupees(b.amountPaid)}</Chip>}
-    {due > 0 && <Chip tone="amber">{rupees(due)} not paid</Chip>}
+    {due > 0 && (onPay
+      ? <button className="min-h-6 rounded-full hover:opacity-80" title={`Take payment from ${b.guestName}`} onClick={onPay}><Chip tone="amber">{rupees(due)} not paid</Chip></button>
+      : <Chip tone="amber">{rupees(due)} not paid</Chip>)}
   </>;
 }
 
