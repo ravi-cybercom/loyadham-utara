@@ -41,6 +41,13 @@ test('first Owner signs in, changes the password, sets up a room and checks a gu
   await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
   await expect(page.getByText(/ગીતાબેન પટેલ is checked in to R-7/)).toBeVisible();
 
+  // The account menu: change the password, or sign out
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('menuitem', { name: 'Change password' }).click();
+  await expect(page.getByRole('heading', { name: 'Change password' })).toBeVisible();
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bookings' })).toBeVisible();
+
   // A second device sees it, and is signed out when its token stops working
   const other = await (await browser.newContext()).newPage();
   await other.goto(page.url().split('#')[0]);
@@ -52,6 +59,10 @@ test('first Owner signs in, changes the password, sets up a room and checks a gu
   execFileSync('npm', ['run', '-s', 'create-owner', '--', 'first@example.org', 'First Owner']);
   await other.getByRole('button', { name: 'Load again' }).click();
   await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
 test('says so when the server can’t be reached', async ({ page }) => {

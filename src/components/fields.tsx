@@ -9,12 +9,12 @@ import { Button, Field } from './ui';
 interface DropProps extends HTMLAttributes<HTMLElement> {
   anchor: RefObject<HTMLElement | null>;
   /** a list is as wide as its field and scrolls; other panels keep their own size */
-  list?: boolean;
+  list?: boolean; /** its right side in line with the field's */ end?: boolean;
   children: ReactNode;
 }
 
 /** A panel under (or over) its field. It sits above everything, open dialogs too. */
-export function Drop({ anchor, list, children, className = '', ...rest }: DropProps) {
+export function Drop({ anchor, list, end, children, className = '', ...rest }: DropProps) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -37,7 +37,7 @@ export function Drop({ anchor, list, children, className = '', ...rest }: DropPr
       if (list || el.offsetHeight <= Math.max(above, below)) {
         el.style.maxHeight = `${Math.min(list ? 320 : 640, up ? above : below)}px`;
         el.style.top = `${up ? a.top - el.offsetHeight - 6 : a.bottom + 6}px`;
-        el.style.left = inside(a.left, el.offsetWidth, width);
+        el.style.left = inside(end ? a.right - el.offsetWidth : a.left, el.offsetWidth, width);
       } else {
         // Too tall for either side: beside the field, or over it, but all of it in view
         el.style.maxHeight = `${bottom - 16}px`;
@@ -61,7 +61,7 @@ export function Drop({ anchor, list, children, className = '', ...rest }: DropPr
       window.removeEventListener('scroll', moved, true);
       window.visualViewport?.removeEventListener('resize', place);
     };
-  }, [anchor, list]);
+  }, [anchor, list, end]);
   // A press inside must not take the focus from the field, as losing it closes the panel
   return <div ref={ref} popover="manual" className={`drop no-print ${className}`} onMouseDown={e => e.preventDefault()} {...rest}>{children}</div>;
 }
