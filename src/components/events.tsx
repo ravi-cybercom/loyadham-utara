@@ -1,5 +1,5 @@
 // Showing and switching events.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarDays, Check, ChevronDown, MapPin, Settings2 } from 'lucide-react';
 import { can } from '../../shared/access';
@@ -9,6 +9,7 @@ import type { EventInfo } from '../../shared/types';
 import { useEvent, useSession } from '../lib/session';
 import { NAV } from '../nav';
 import { Drop, leaving } from './fields';
+import { useMenu } from './menu';
 import { toast } from './toast';
 import { Chip, type Tone } from './ui';
 
@@ -38,13 +39,11 @@ export function DateTile({ date, on, small }: { date: string; on?: boolean; smal
 export function EventSwitcher() {
   const event = useEvent();
   const { events, openEvent, user } = useSession();
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
+  const { open, setOpen, button, menu, close, keys } = useMenu();
 
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-  }, [open]);
+  }, [open, menu]);
   if (!event) return null;
 
   const name = <>
@@ -56,17 +55,6 @@ export function EventSwitcher() {
   </>;
   if (events.length < 2) return <div className="flex min-w-0 items-center gap-2.5">{name}</div>;
 
-  const close = (back = true) => { setOpen(false); if (back) button.current?.focus(); };
-  const keys = (e: KeyboardEvent) => {
-    if (!open) return;
-    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
-    const items = [...menu.current!.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    items[Math.max(0, Math.min(items.length - 1, to))].focus();
-  };
   const groups = (['current', 'upcoming', 'past'] as const).map(key => ({ key, list: sortEvents(events).filter(e => eventState(e) === key) })).filter(g => g.list.length);
   const eventsPage = NAV.find(n => n.to === '/events')!;
 

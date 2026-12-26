@@ -146,7 +146,9 @@ test('shows each user only their own pages', async ({ page }) => {
   if (phone) await page.getByRole('button', { name: 'More' }).click();
   const nav = phone ? dialog(page) : page.getByRole('complementary');
   await expect(nav.getByRole('link')).toHaveText(['Today', 'Occupancy', 'Reports', 'Settings']);
-  await nav.getByRole('button', { name: 'Switch test user' }).click();
+  if (phone) await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('menuitem', { name: 'Switch test user' }).click();
   await expect(page.getByRole('heading', { name: 'Choose a test user' })).toBeVisible();
 });
 
@@ -302,6 +304,26 @@ test('each event has its own bedding, or none', async ({ page }) => {
   await page.screenshot({ path: `screens/${test.info().project.name}/no-bedding.jpg`, type: 'jpeg', scale: 'css' });
   await page.getByRole('main').getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+});
+
+test('opens the account menu from the top right, by mouse and by keyboard', async ({ page }) => {
+  await signInAs(page, 'Test Editor');
+  await open(page, '/guests', 'Guests');
+  const button = page.getByRole('button', { name: 'Your account' });
+  const box = (await button.boundingBox())!;
+  expect(box.x + box.width).toBeGreaterThan(page.viewportSize()!.width - 45);
+  await button.click();
+  const menu = page.getByRole('menu', { name: 'Your account' });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Test Editor', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `screens/${test.info().project.name}/account.jpg`, type: 'jpeg', scale: 'css' });
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(menu).toHaveCount(0);
 });
 
 test('lifts a room under the pointer', async ({ page }, info) => {
@@ -900,9 +922,8 @@ test('gives someone a role in one event only', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Edit Test Viewer' })).toBeVisible();
 
   // The same person: no rooms page in one event, rooms to edit in the other
-  const more = page.getByRole('button', { name: 'More' });
-  if (await more.isVisible()) await more.click();
-  await page.getByRole('button', { name: 'Switch test user' }).click();
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('menuitem', { name: 'Switch test user' }).click();
   await page.getByRole('button', { name: 'Test Viewer' }).click();
   // This device keeps the event that was open last
   await expect(page.getByRole('button', { name: /^Youth shibir.*Change event$/ })).toBeVisible();

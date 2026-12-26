@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, KeyRound, LogOut, Menu, Moon, RefreshCw, RotateCcw, Sun } from 'lucide-react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Menu, Moon, RefreshCw, RotateCcw, Sun } from 'lucide-react';
 import { refreshMe, TEST_MODE } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent, useSession } from '../lib/session';
@@ -8,6 +8,7 @@ import { useTheme } from '../lib/theme';
 import { pagesFor, type NavItem } from '../nav';
 import type { Requests, Ticket } from '../../shared/types';
 import { ROUTES } from '../../shared/access';
+import { AccountMenu } from './account';
 import { Mark, Toran } from './art';
 import { EventSwitcher } from './events';
 import { Button, Confirm, Dialog, IconButton } from './ui';
@@ -51,14 +52,13 @@ function useSmallMenu() {
 }
 
 export default function Layout() {
-  const { user, signOut } = useSession();
+  const user = useSession(s => s.user);
   const [menu, setMenu] = useState(false);
   const [small, fold] = useSmallMenu();
   const { dark, setTheme } = useTheme();
   const [resetting, setResetting] = useState(false);
   const [spin, setSpin] = useState(false);
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const main = useRef<HTMLElement>(null);
   const event = useEvent();
   const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) && event ? '/api/maintenance' : null);
@@ -76,21 +76,6 @@ export default function Layout() {
   if (!user) return null;
   const items = event ? pagesFor(user) : pagesFor(user).filter(i => i.to === '/events');
   const tabs = items.slice(0, 4);
-  const leave = () => { signOut(); navigate('/login'); };
-
-  const signOutLabel = TEST_MODE ? 'Switch test user' : 'Sign out';
-  const account = (narrow = false) => (
-    <div className={`flex flex-none items-center gap-1 border-t border-line py-2.5 ${narrow ? 'flex-col' : 'pr-2 pl-4'}`}>
-      <span title={narrow ? `${user.name}, ${user.role}` : undefined} className="grid size-9 flex-none place-items-center rounded-full bg-accent-soft font-semibold text-accent" aria-hidden>{[...user.name][0]?.toUpperCase()}</span>
-      {!narrow && <div className="min-w-0 flex-1 px-2 leading-tight">
-        <div className="truncate text-[15px] font-semibold">{user.name}</div>
-        <div className="truncate text-[13px] text-muted">{user.role}</div>
-      </div>}
-      {!TEST_MODE && <Link to="/change-password" className="icon-btn !size-10" aria-label="Change password" title="Change password"><KeyRound size={18} aria-hidden /></Link>}
-      <IconButton icon={LogOut} label={signOutLabel} className="!size-10" onClick={leave} />
-    </div>
-  );
-
   return (
     <div className={`lg:grid print:block ${small ? 'lg:grid-cols-[72px_minmax(0,1fr)]' : 'lg:grid-cols-[248px_minmax(0,1fr)]'}`}>
       <a href="#main" onClick={e => { e.preventDefault(); main.current?.focus(); }}
@@ -107,8 +92,7 @@ export default function Layout() {
             <div lang="gu" className="text-[14px] text-muted">લોયાધામ મહોત્સવ</div>
           </div>
         </div>
-        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-3 will-change-scroll"><NavLinks items={items} waiting={waiting} small={small} /></nav>
-        {account(small)}
+        <nav aria-label="Pages" className={`min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-3 pb-3 will-change-scroll ${small ? '[scrollbar-width:none]' : ''}`}><NavLinks items={items} waiting={waiting} small={small} /></nav>
         {/* Half on the menu and half on the page */}
         <button onClick={fold} aria-label={small ? 'Show the whole menu' : 'Make the menu small'} title={small ? 'Show the whole menu' : 'Make the menu small'}
           className="absolute top-12 -right-3.5 grid size-7 place-items-center rounded-full border border-line-strong bg-card text-muted shadow-sm hover:border-accent hover:text-accent">
@@ -130,6 +114,7 @@ export default function Layout() {
                 setSpin(true);
                 setTimeout(() => setSpin(false), 700);
               }} />
+              <AccountMenu />
             </div>
           </div>
         </header>
@@ -152,7 +137,6 @@ export default function Layout() {
       {menu && (
         <Dialog title="All pages" onClose={() => setMenu(false)}>
           <nav aria-label="All pages"><NavLinks items={items} waiting={waiting} roomy onPick={() => setMenu(false)} /></nav>
-          <div className="-mx-5 -mb-5" onClick={() => setMenu(false)}>{account()}</div>
         </Dialog>
       )}
       {resetting && (
