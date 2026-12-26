@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   addBedding, askOnce, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkPayment, checkRoomChange, checkRoomCanTake, editBooking, familyBookings,
-  HttpError, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
+  HttpError, historyChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
 import type { BeddingState, Booking, GuestSummary, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
@@ -39,7 +39,9 @@ export async function active(event: string): Promise<Booking[]> {
 
 export async function dashboard(event: string) {
   const [rooms, guests, money] = await Promise.all([roomsWithCounts(event), active(event),
-    getPool().query(`SELECT COALESCE(SUM(amount_paid), 0)::int AS n, COALESCE(SUM(amount_paid) FILTER (WHERE paid_via = 'UPI'), 0)::int AS upi FROM bookings WHERE event_id = $1 AND ${LIVE} AND paid AND paid_at = $2`, [event, today()])]);
+    getPool().query(
+      `SELECT COALESCE(SUM((x->>'amount')::int), 0)::int AS n, COALESCE(SUM((x->>'amount')::int) FILTER (WHERE x->>'via' = 'UPI'), 0)::int AS upi
+       FROM bookings, jsonb_array_elements(receipts) x WHERE event_id = $1 AND ${LIVE} AND x->>'date' = $2`, [event, today()])]);
   return buildDashboard(rooms, guests, { collected: money.rows[0].n, collectedUpi: money.rows[0].upi });
 }
 
@@ -72,14 +74,14 @@ const values = (b: BookingFields) => [
   b.checkIn || null, b.checkOut || null, b.estCheckIn || null, b.estCheckOut || null,
   b.daysStay, b.status, b.bookingType, b.pillow, b.blanket, b.mattress, b.notes,
 ];
-const payment = (p: Payment) => [p.price, p.paid, p.amountPaid, p.paidAt || null, p.paidBy, p.paidVia];
+const payment = (p: Payment) => [p.price, p.paid, p.amountPaid, p.paidAt || null, p.paidBy, p.paidVia, JSON.stringify(p.receipts)];
 
 async function insert(db: Db, event: string, user: User, b: BookingFields, pay: Payment, roomId: string, family: string | null): Promise<Booking> {
   const { rows } = await db.query(
     `INSERT INTO bookings (room_no, guest_name, gender, age_category, contact, city, check_in, check_out,
        est_check_in, est_check_out, days_stay, status, booking_type, pillow, blanket, mattress, notes, room_id, created_by, updated_by, event_id,
-       price, paid, amount_paid, paid_at, paid_by, paid_via, family_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING *`,
+       price, paid, amount_paid, paid_at, paid_by, paid_via, receipts, family_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING *`,
     [...values(b), roomId, user.email, event, ...payment(pay), family]);
   const saved = toBooking(rows[0]);
   await audit(db, event, user.email, saved.status === 'Reserved' ? 'reserve' : 'check_in', 'bookings', saved.id, null, saved);
@@ -100,7 +102,7 @@ export async function createIn(db: Db, user: User, event: string, body: Body): P
     }
   }
   askOnce(full);
-  const payments = splitPayment(all.map(b => rooms.get(b.roomNo)!.price), body, user.email);
+  const payments = splitPayment(all.map(b => unpaid(rooms.get(b.roomNo)!.price)), body, user.email);
   const family = all.length > 1 ? randomUUID() : null;
   const saved: Booking[] = [];
   for (const [i, b] of all.entries()) saved.push(await insert(db, event, user, b, payments[i], rooms.get(b.roomNo)!.id, family));
@@ -142,13 +144,13 @@ export async function update(user: User, event: string, id: string, body: Body):
       if (rows[0]) checkFits(toRoom(rows[0]), [b]);
     }
     // Another room has another price, unless this one is paid already
-    const pay = checkPayment(room && !before.paid ? unpaid(room.price) : before, body, user.email);
+    const pay = checkPayment(room ? inRoomFor(before, room.price) : before, body, user.email);
     const { rows } = await db.query(
       `UPDATE bookings SET room_no=$1, guest_name=$2, gender=$3, age_category=$4, contact=$5, city=$6,
          check_in=$7, check_out=$8, est_check_in=$9, est_check_out=$10, days_stay=$11, status=$12, booking_type=$13,
          pillow=$14, blanket=$15, mattress=$16, notes=$17,
          room_id=(SELECT id FROM rooms WHERE event_id=$20 AND number=$1), updated_by=$18, updated_at=NOW(),
-         price=$21, paid=$22, amount_paid=$23, paid_at=$24, paid_by=$25, paid_via=$26
+         price=$21, paid=$22, amount_paid=$23, paid_at=$24, paid_by=$25, paid_via=$26, receipts=$27
        WHERE id=$19 RETURNING *`,
       [...values(b), user.email, id, event, ...payment(pay)]);
     const after = toBooking(rows[0]);
@@ -175,8 +177,8 @@ const move = (step: Step) => (user: User, event: string, id: string, body: Body)
     const { rows } = await db.query(
       `UPDATE bookings SET status=$1, check_in=$2, check_out=$3, est_check_out=$4, days_stay=$5,
          pillow=$6, blanket=$7, mattress=$8, updated_by=$9, updated_at=NOW(),
-         price=$11, paid=$12, amount_paid=$13, paid_at=$14, paid_by=$15, paid_via=$16,
-         owes_mattress=$17, owes_pillow=$18, owes_blanket=$19 WHERE id=$10 RETURNING *`,
+         price=$11, paid=$12, amount_paid=$13, paid_at=$14, paid_by=$15, paid_via=$16, receipts=$17,
+         owes_mattress=$18, owes_pillow=$19, owes_blanket=$20 WHERE id=$10 RETURNING *`,
       [b.status, b.checkIn || null, b.checkOut || null, b.estCheckOut || null, b.daysStay, b.pillow, b.blanket, b.mattress, user.email, before.id,
         ...payment(b), b.owes.mattress, b.owes.pillow, b.owes.blanket]);
     const after = toBooking(rows[0]);
@@ -208,7 +210,7 @@ export async function bedding(event: string): Promise<BeddingState> {
 
 /** Guests who are in the room and haven't paid owe its new price. */
 export const repriceRoom = (db: Db, event: string, room: Room) => db.query(
-  `UPDATE bookings SET price = $3 WHERE event_id = $1 AND room_no = $2 AND ${ACTIVE} AND NOT paid AND price <> $3`, [event, room.number, room.price]);
+  `UPDATE bookings SET price = $3 WHERE event_id = $1 AND room_no = $2 AND ${ACTIVE} AND NOT paid AND amount_paid = 0 AND price <> $3`, [event, room.number, room.price]);
 
 export async function remove(user: User, event: string, id: string) {
   return tx(async db => {
@@ -230,16 +232,17 @@ function where(event: string, query: Query) {
     params.push(value);
     parts.push(sql.replaceAll('?', `$${params.length}`));
   };
-  if (f.room) add('room_no ILIKE ?', like(f.room));
+  if (f.room) add('LOWER(room_no) = LOWER(?)', f.room);
+  if (f.roomType) add('room_no IN (SELECT number FROM rooms WHERE event_id = $1 AND type = ?)', f.roomType);
   if (f.name) add('guest_name ILIKE ?', like(f.name));
-  if (f.city) add('city ILIKE ?', like(f.city));
+  if (f.city) add('LOWER(city) = LOWER(?)', f.city);
   if (f.contact) add('contact ILIKE ?', like(f.contact));
   if (f.status) add('status = ?', f.status);
   if (f.gender) add('gender = ?', f.gender);
   if (f.bookingType) add('booking_type = ?', f.bookingType);
   if (f.from) add('COALESCE(check_in, est_check_in) >= ?', f.from);
   if (f.to) add('COALESCE(check_in, est_check_in) <= ?', f.to);
-  if (f.payment) parts.push(f.payment === 'paid' ? 'paid' : OWES);
+  if (f.payment) parts.push(f.payment === 'paid' ? 'paid' : f.payment === 'part' ? `${OWES} AND amount_paid > 0` : OWES);
   return { sql: parts.join(' AND '), params };
 }
 
@@ -258,6 +261,11 @@ export async function search(event: string, query: Query): Promise<Page<Booking>
   return { data: found.rows.map(toBooking), total, page, pages: Math.max(1, Math.ceil(total / pageSize)) };
 }
 
+export async function choices(event: string) {
+  const { rows } = await getPool().query(`SELECT DISTINCT city, room_no FROM bookings WHERE event_id = $1 AND ${LIVE} ORDER BY city, room_no`, [event]);
+  return historyChoices(rows.map(r => r.city), rows.map(r => r.room_no));
+}
+
 /** One line per guest, taken from their bookings. */
 export async function guests(event: string, query: Query): Promise<Page<GuestSummary>> {
   const { page, pageSize, offset } = paging(query);
@@ -268,7 +276,7 @@ export async function guests(event: string, query: Query): Promise<Page<GuestSum
          guest_name, contact, city, gender, status, room_no, COALESCE(check_in, est_check_in) AS last_date,
          COUNT(*) OVER (PARTITION BY LOWER(guest_name), contact)::int AS stays,
          SUM(amount_paid) OVER (PARTITION BY LOWER(guest_name), contact)::int AS paid_sum,
-         SUM(CASE WHEN ${OWES} THEN price ELSE 0 END) OVER (PARTITION BY LOWER(guest_name), contact)::int AS due_sum
+         SUM(CASE WHEN ${OWES} THEN GREATEST(0, price - amount_paid) ELSE 0 END) OVER (PARTITION BY LOWER(guest_name), contact)::int AS due_sum
        FROM bookings
        WHERE event_id = $5 AND ${LIVE} AND status <> 'Cancelled'
          AND ($1 = '' OR guest_name ILIKE $2 OR contact ILIKE $2 OR city ILIKE $2)
@@ -295,7 +303,7 @@ export async function report(event: string, query: Query) {
          status = 'Reserved'
          OR (status IN ('Checked In','Checked Out') AND check_in BETWEEN $1 AND $2)
          OR (status = 'Checked Out' AND check_out BETWEEN $1 AND $2)
-         OR (paid AND paid_at BETWEEN $1 AND $2)
+         OR EXISTS (SELECT 1 FROM jsonb_array_elements(receipts) x WHERE NULLIF(x->>'date', '')::date BETWEEN $1 AND $2)
          OR (${OWES}))`,
       [range.from, range.to, event]),
     getPool().query('SELECT number, dorm_name FROM rooms WHERE event_id = $1', [event]),

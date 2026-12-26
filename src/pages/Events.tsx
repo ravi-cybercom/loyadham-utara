@@ -7,7 +7,7 @@ import type { EventDetails, EventInfo } from '../../shared/types';
 import { DateTile, EventFacts, StateChip } from '../components/events';
 import { DateField, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
-import { Button, Chip, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
+import { Button, Chip, Count, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api, refreshMe } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useSession } from '../lib/session';
@@ -38,7 +38,7 @@ export default function Events() {
               if (!list.length) return null;
               return (
                 <section key={key}>
-                  <h2 className="mb-3 text-[21px]">{title} <span className="font-normal text-muted">{list.length}</span></h2>
+                  <h2 className="mb-3 text-[21px]">{title} <Count n={list.length} /></h2>
                   <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
                     {list.map(e => (
                       <li key={e.id} className={`card flex flex-col gap-4 p-5 ${e.id === eventId ? '!border-(--accent)' : ''}`}>

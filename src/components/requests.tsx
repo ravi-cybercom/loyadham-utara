@@ -10,10 +10,10 @@ import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { whatsApp } from '../lib/whatsapp';
 import { useForceable } from './bookings';
-import { NOT_PAID, payBody, PaymentFields, payNote } from './payments';
+import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
-import { Button, Chip, Confirm, Dialog, Empty, Loaded, Notice, Switch, useAction } from './ui';
+import { Button, Chip, Confirm, Count, Dialog, Empty, Loaded, Notice, Switch, useAction } from './ui';
 
 export const requestLink = (token: string) => `${window.location.origin}${window.location.pathname}#/request/${token}`;
 
@@ -30,7 +30,7 @@ export default function RequestList({ rooms, onSaved }: { rooms: RoomWithCounts[
           {owner && <LinkCard open={open} token={token} />}
           <section className="card overflow-hidden">
             <div className="border-b border-line px-5 py-4">
-              <h2 className="text-[21px]">Requests <span className="font-normal text-muted">{fresh ? `${fresh} new` : ''}</span></h2>
+              <h2 className="text-[21px]">Requests {fresh > 0 && <Count n={`${fresh} new`} />}</h2>
               <p className="mt-0.5 text-[14px] text-muted">Nobody gets a bed until you approve and choose a room</p>
             </div>
             {requests.length
@@ -126,7 +126,7 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
     const b = await api<Booking>('POST', `/api/requests/${r.id}/approve`, { roomNos: plan.roomNos, force, ...(price ? payBody(pay) : {}) });
     refresh();
     toast(plan.separate && new Set(plan.roomNos).size > 1 ? `${b.guestName} and family have beds in ${[...new Set(plan.roomNos)].join(', ')}` : `${b.guestName} has a bed in ${b.roomNo}`);
-    onSaved(shareOut(b, r.people.map((p, i) => ({ guestName: p.guestName, roomNo: plan.roomNos[i], estCheckIn: p.arrive, estCheckOut: p.leave })), price && pay.paid ? Number(pay.amount) : 0));
+    onSaved(shareOut(b, r.people.map((p, i) => ({ guestName: p.guestName, roomNo: plan.roomNos[i], estCheckIn: p.arrive, estCheckOut: p.leave })), price, pay));
     onClose();
   });
   return (
@@ -144,6 +144,9 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
   );
 }
 
-/** Everyone on one form as the receipt needs them: the first carries the whole payment. */
-export const shareOut = (lead: Booking, people: (Pick<Booking, 'guestName' | 'roomNo'> & Partial<Booking>)[], paid: number): Booking[] =>
-  people.map((p, i) => ({ ...lead, ...p, ...(i ? { id: `${lead.id}-${i}`, amountPaid: 0, paid: false, price: lead.paid ? 0 : p.price ?? lead.price } : { amountPaid: paid }) }));
+/** Everyone on one form as the receipt needs them: the first carries the whole price and payment. */
+export function shareOut(lead: Booking, people: (Pick<Booking, 'guestName' | 'roomNo'> & Partial<Booking>)[], total: number, pay: Pay): Booking[] {
+  const amountPaid = total && pay.paid ? Number(pay.amount) : 0;
+  const paid = pay.paid && (amountPaid >= total || pay.rest === 'discount');
+  return people.map((p, i) => ({ ...lead, ...p, ...(i ? { id: `${lead.id}-${i}`, price: 0, amountPaid: 0, paid: false } : { price: total, amountPaid, paid, paidVia: pay.via }) }));
+}

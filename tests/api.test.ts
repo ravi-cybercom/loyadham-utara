@@ -230,10 +230,27 @@ describe.each(backends)('%s', (name, make) => {
     expect((await api.call('owner', 'PUT', `/api/bookings/${crypto.randomUUID()}`, {})).status).toBe(404);
   });
 
+  it('offers the rooms and cities in history, and finds by them and by room type', async () => {
+    await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'City One', city: 'Navsari', roomNo: 'T-10' }));
+    await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'City Next', city: 'navsari', roomNo: 'T-10' }));
+    const { cities, rooms } = await ok('editor', 'GET', '/api/bookings/choices');
+    expect(cities.filter((c: string) => c.toLowerCase() === 'navsari')).toHaveLength(1);
+    expect(cities).not.toContain('');
+    expect(rooms).toContain('T-10');
+    expect((await api.call('desk', 'GET', '/api/bookings/choices')).status).toBe(403);
+    const total = async (q: string) => (await ok('editor', 'GET', `/api/bookings?${q}`)).total;
+    expect(await total('city=NAVSARI')).toBe(2);
+    expect(await total('city=Nav')).toBe(0);
+    expect(await total('room=T-1&city=Navsari')).toBe(0);
+    const type = (await ok('editor', 'GET', '/api/rooms')).find((r: { number: string }) => r.number === 'T-10').type;
+    expect(await total(`city=Navsari&roomType=${encodeURIComponent(type)}`)).toBe(2);
+    expect(await total('city=Navsari&roomType=Nothing')).toBe(0);
+  });
+
   it('searches history and lists guests', async () => {
     await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'Find Me', city: 'Anand', roomNo: 'T-10' }));
     const second = await ok('desk', 'POST', '/api/bookings', guest({ guestName: 'find me', city: 'Anand', roomNo: 'T-10' }));
-    const found = await ok('editor', 'GET', '/api/bookings?name=FIND&city=ana&pageSize=1');
+    const found = await ok('editor', 'GET', '/api/bookings?name=FIND&city=ANAND&pageSize=1');
     expect(found).toMatchObject({ total: 2, pages: 2, page: 1 });
     expect(found.data).toHaveLength(1);
     expect((await ok('editor', 'GET', '/api/bookings?name=%25')).total).toBe(0);
@@ -317,6 +334,41 @@ describe.each(backends)('%s', (name, make) => {
       const after = await report();
       expect([after.collected - before.collected, after.due - before.due]).toEqual([500, 0]);
       expect((await pays(back.id)).status).toBe(409);
+    });
+
+    it('takes a part now and the rest later, by day and by way of paying', async () => {
+      const mine = async () => (await ok('viewer', 'GET', '/api/reports?city=Parttown')).money;
+      const b = await book({ guestName: 'Part Payer', city: 'Parttown', paid: true, amountPaid: 200, paidVia: 'Cash', rest: 'later' });
+      expect(b).toMatchObject({ price: 500, paid: false, amountPaid: 200, receipts: [{ amount: 200, via: 'Cash', date: today(), by: 'desk@example.org' }] });
+      expect(await mine()).toMatchObject({ collected: 200, cash: 200, discount: 0, due: 300, unpaid: 1 });
+      expect((await mine()).coming.find((c: { status: string }) => c.status === 'Checked In')).toEqual({ status: 'Checked In', guests: 1, part: 1, price: 500, paid: 200, due: 300 });
+      const total = async (payment: string) => (await ok('editor', 'GET', `/api/bookings?city=parttown&payment=${payment}`)).total;
+      expect([await total('part'), await total('due'), await total('paid')]).toEqual([1, 1, 0]);
+      expect((await ok('editor', 'GET', '/api/guests?q=Parttown')).data[0]).toMatchObject({ paid: 200, due: 300 });
+      // Another edit leaves the payment alone, and nothing taken is nothing paid
+      expect(await ok('editor', 'PUT', `/api/bookings/${b.id}`, { notes: 'Late bus', paid: true, amountPaid: 200, paidVia: 'Cash', rest: 'later' })).toMatchObject({ paid: false, amountPaid: 200 });
+      expect((await pays(b.id, { amountPaid: 0, rest: 'later' })).body).toMatchObject({ paid: false, amountPaid: 200 });
+      expect((await pays(b.id, { amountPaid: 5, rest: 'sometime' })).status).toBe(400);
+      // The rest at check-out: a second part, and a discount on what is left
+      expect(await ok('desk', 'POST', `/api/bookings/${b.id}/check-out`, { paid: true, amountPaid: 250, paidVia: 'UPI', rest: 'discount' }))
+        .toMatchObject({ status: 'Checked Out', paid: true, amountPaid: 450, paidVia: 'UPI', receipts: [{ amount: 200, via: 'Cash' }, { amount: 250, via: 'UPI' }] });
+      expect(await mine()).toMatchObject({ payments: 1, collected: 450, cash: 200, upi: 250, discount: 50, due: 0, unpaid: 0 });
+      expect((await pays(b.id, { amountPaid: 50 })).status).toBe(409);
+      // Putting a mistake right keeps both days, and takes from the last one first
+      expect((await ok('editor', 'PUT', `/api/bookings/${b.id}`, { paid: true, amountPaid: 150, paidVia: 'Cash', rest: 'later' })))
+        .toMatchObject({ paid: false, amountPaid: 150, receipts: [{ amount: 150, via: 'Cash' }] });
+      expect((await ok('editor', 'PUT', `/api/bookings/${b.id}`, { paid: true, amountPaid: 500, paidVia: 'UPI', rest: 'later' })))
+        .toMatchObject({ paid: true, amountPaid: 500, receipts: [{ amount: 150, via: 'Cash' }, { amount: 350, via: 'UPI' }] });
+    });
+
+    it('shares a part payment in a family, and keeps it in another room', async () => {
+      const lead = await book({ guestName: 'Half One', city: 'Halftown', bookingType: 'Reservation', people: [{ guestName: 'Half Next', gender: 'Female' }], paid: true, amountPaid: 301, rest: 'later' });
+      const list = async () => (await ok('editor', 'GET', '/api/bookings?city=Halftown')).data as { id: string; amountPaid: number; paid: boolean; price: number }[];
+      expect((await list()).map(b => [b.amountPaid, b.paid]).sort()).toEqual([[150, false], [151, false]]);
+      expect(await ok('editor', 'PUT', `/api/bookings/${lead.id}`, { roomNo: 'P-2' })).toMatchObject({ price: 0, paid: true, amountPaid: 151 });
+      await ok('desk', 'POST', `/api/bookings/${lead.id}/cancel`, { refunded: true });
+      expect((await list()).find(b => b.id === lead.id)).toMatchObject({ amountPaid: 0, paid: false });
+      expect((await ok('viewer', 'GET', '/api/reports?city=Halftown')).money).toMatchObject({ collected: 150, due: 350 });
     });
 
     it('corrects a payment in an edit, and follows the room’s price until it is paid', async () => {
@@ -667,7 +719,7 @@ describe.each(backends)('%s', (name, make) => {
       expect(done.body).toMatchObject({ saved: 3, errors: [] });
       const list = (await ok('editor', 'GET', '/api/bookings?city=Filetown')).data as { guestName: string; familyId: string; paid: boolean; amountPaid: number; price: number; status: string; roomNo: string }[];
       const [a, b, c] = ['Filed C', 'Filed D', 'Filed E'].map(n => list.find(x => x.guestName === n)!);
-      expect(a).toMatchObject({ paid: true, amountPaid: 150, price: 200, status: 'Reserved' });
+      expect(a).toMatchObject({ paid: false, amountPaid: 150, price: 200, status: 'Reserved' });
       expect(b).toMatchObject({ paid: false, familyId: a.familyId });
       expect(a.familyId).not.toBe('');
       expect(c).toMatchObject({ familyId: '', roomNo: 'X-2' });

@@ -5,7 +5,7 @@ import { ROUTES } from '../../shared/access';
 import { amountDue, dueState, rupees } from '../../shared/rules';
 import type { Booking, Dashboard, Requests } from '../../shared/types';
 import { GuestRow, MoveDialog, type Move } from '../components/bookings';
-import { Empty, Loaded, PageHead, Stat } from '../components/ui';
+import { Count, Empty, Loaded, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
 
@@ -79,7 +79,7 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
         <div className="contents xl:block xl:space-y-5">
           <People title="Arriving" none="No one else is due to arrive today" list={s.arriving} act={act} all={everyone} />
           {s.charges && <People title="Not paid" none="Everyone has paid" list={s.owing} act={act} all={everyone}
-            note={`${rupees(s.owing.reduce((n, b) => n + b.price, 0))} still to come, ${rupees(data.collected)} received today${data.collectedUpi ? ` (${rupees(data.collectedUpi)} by UPI)` : ''}`} />}
+            note={`${rupees(s.owing.reduce((n, b) => n + amountDue(b), 0))} still to come, ${rupees(data.collected)} received today${data.collectedUpi ? ` (${rupees(data.collectedUpi)} by UPI)` : ''}`} />}
           <section className="card p-5 max-xl:order-1">
             <h2 className="mb-4 text-[21px]">Beds by building</h2>
             <ul className="space-y-4">
@@ -113,7 +113,7 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
 const People = ({ title, list, none, note, act, all }: { title: string; note?: string; list: Booking[]; all: Booking[]; none: string; act?: (m: Move) => void }) => (
   <section className="card overflow-hidden">
     <div className="border-b border-line px-5 py-4">
-      <h2 className="text-[21px]">{title} <span className="font-normal text-muted">{list.length || ''}</span></h2>
+      <h2 className="text-[21px]">{title} {list.length > 0 && <Count n={list.length} />}</h2>
       {note && <p className="mt-0.5 text-[14px] text-muted">{note}</p>}
     </div>
     {list.length

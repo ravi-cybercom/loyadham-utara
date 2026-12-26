@@ -123,7 +123,8 @@ export function sampleData(now = today()): Sample {
     const paidVia = nth % 3 ? 'Cash' as const : 'UPI' as const;
     const settled = b.status === 'Checked Out' || turn === 0 || turn === 1;
     if (!price || !settled) return { ...b, ...unpaid(price) };
-    return { ...b, price, paid: true, amountPaid: turn === 1 ? price - 100 : price, paidAt: b.checkIn || now, paidBy: 'test data', paidVia };
+    const receipt = { date: b.checkIn || now, amount: turn === 1 ? price - 100 : price, via: paidVia, by: 'test data' };
+    return { ...b, price, paid: true, amountPaid: receipt.amount, receipts: [receipt], paidAt: receipt.date, paidBy: receipt.by, paidVia };
   });
 
   const ticket = (roomNo: string, category: string, description: string, priority: Ticket['priority'], status: Ticket['status'], ago: number, assignedTo = '') => ({

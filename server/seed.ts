@@ -21,11 +21,11 @@ await tx(async db => {
     await db.query(
       `INSERT INTO bookings (room_no, room_id, guest_name, gender, age_category, contact, city, check_in, check_out, est_check_in,
          est_check_out, days_stay, status, booking_type, pillow, blanket, mattress, notes, created_by, event_id, price, paid, amount_paid, paid_at, paid_by, paid_via,
-         owes_mattress, owes_pillow, owes_blanket)
-       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$18 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'test data',$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
+         owes_mattress, owes_pillow, owes_blanket, receipts)
+       VALUES ($1,(SELECT id FROM rooms WHERE event_id=$18 AND number=$1),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'test data',$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
       [b.roomNo, b.guestName, b.gender, b.ageCategory, b.contact, b.city, b.checkIn || null, b.checkOut || null,
         b.estCheckIn || null, b.estCheckOut || null, b.daysStay, b.status, b.bookingType, b.pillow, b.blanket, b.mattress, b.notes, event.id,
-        b.price, b.paid, b.amountPaid, b.paidAt || null, b.paidBy, b.paidVia, b.owes?.mattress ?? 0, b.owes?.pillow ?? 0, b.owes?.blanket ?? 0]);
+        b.price, b.paid, b.amountPaid, b.paidAt || null, b.paidBy, b.paidVia, b.owes?.mattress ?? 0, b.owes?.pillow ?? 0, b.owes?.blanket ?? 0, JSON.stringify(b.receipts)]);
   }
   for (const t of tickets) {
     await db.query(

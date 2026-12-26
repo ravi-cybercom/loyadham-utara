@@ -4,7 +4,7 @@ import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shar
 import { addDays, today } from '../../shared/dates';
 import {
   addBedding, amountDue, askOnce, beddingCount, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, isFull, moveAll,
+  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, historyChoices, inRoomFor, isFull, moveAll, paymentOf,
   needsRepair, NO_BEDDING, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment,
   takesBed, unpaid, type BookingFields, type Place, type Step,
 } from '../../shared/rules';
@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v6';
+const KEY = 'utara-test-data-v7';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -135,6 +135,7 @@ interface Call { store: Store; data: Data; person: Person; user: User; id: strin
 type Handler = (call: Call) => unknown;
 
 const missing = (what: string) => new HttpError(404, `That ${what} no longer exists`);
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const has = (value: string, part: string) => value.toLowerCase().includes(part.toLowerCase());
 
 function find<T extends { id: string }>(list: T[], id: string, what: string): T {
@@ -181,8 +182,6 @@ function paged<T>(rows: T[], query: Record<string, string>): Page<T> {
   return { data: rows.slice(offset, offset + pageSize), total: rows.length, page, pages: Math.max(1, Math.ceil(rows.length / pageSize)) };
 }
 
-const pick = ({ price, paid, amountPaid, paidAt, paidBy, paidVia }: Booking): Payment => ({ price, paid, amountPaid, paidAt, paidBy, paidVia });
-
 function change(call: Call, b: Booking, action: string, changes: Partial<Booking>) {
   Object.assign(b, changes, { updatedBy: call.user.email, updatedAt: new Date().toISOString() });
   log(call, action, 'bookings', b.id, b.guestName);
@@ -225,7 +224,7 @@ function book(call: Call, body: Call['body']): Booking[] {
     }
   }
   askOnce(full);
-  const payments = splitPayment(all.map(b => rooms.get(b.roomNo)!.price), body, call.user.email);
+  const payments = splitPayment(all.map(b => unpaid(rooms.get(b.roomNo)!.price)), body, call.user.email);
   const family = all.length > 1 ? newId() : '';
   return all.map((b, i) => add(call, b, payments[i], family));
 }
@@ -244,7 +243,7 @@ function copyInto(store: Store, user: User, to: Data, from: unknown, staff: bool
 }
 
 function reprice(data: Data, room: Room) {
-  for (const b of active(data)) if (b.roomNo === room.number && !b.paid) b.price = room.price;
+  for (const b of active(data)) if (b.roomNo === room.number && !b.paid && !b.amountPaid) b.price = room.price;
 }
 
 function newRequest(data: Data, id: string) {
@@ -295,9 +294,9 @@ const handlers: Record<RouteKey, Handler> = {
   },
 
   'GET /api/dashboard': ({ data }) => {
-    const paid = data.bookings.filter(b => b.paid && b.paidAt === today());
+    const came = data.bookings.flatMap(b => b.receipts).filter(x => x.date === today());
     return buildDashboard(counted(data), active(data), {
-      collected: sum(paid.map(b => b.amountPaid)), collectedUpi: sum(paid.filter(b => b.paidVia === 'UPI').map(b => b.amountPaid)),
+      collected: sum(came.map(x => x.amount)), collectedUpi: sum(came.filter(x => x.via === 'UPI').map(x => x.amount)),
     });
   },
   'GET /api/reports': ({ data, query }) =>
@@ -330,13 +329,14 @@ const handlers: Record<RouteKey, Handler> = {
   'GET /api/bookings': ({ data, query }) => {
     const f = bookingFilters(query);
     return paged(data.bookings.filter(b =>
-      (!f.room || has(b.roomNo, f.room)) && (!f.name || has(b.guestName, f.name)) && (!f.city || has(b.city, f.city))
+      (!f.room || same(b.roomNo, f.room)) && (!f.roomType || data.rooms.some(r => r.number === b.roomNo && r.type === f.roomType)) && (!f.name || has(b.guestName, f.name)) && (!f.city || same(b.city, f.city))
       && (!f.contact || has(b.contact, f.contact)) && (!f.status || b.status === f.status)
-      && (!f.payment || (f.payment === 'paid' ? b.paid : amountDue(b) > 0))
+      && (!f.payment || (f.payment === 'paid' ? b.paid : amountDue(b) > 0 && (f.payment === 'due' || b.amountPaid > 0)))
       && (!f.gender || b.gender === f.gender) && (!f.bookingType || b.bookingType === f.bookingType)
       && (!f.from || firstDay(b) >= f.from) && (!f.to || (firstDay(b) !== '' && firstDay(b) <= f.to)),
     ).sort((a, b) => firstDay(b).localeCompare(firstDay(a)) || b.bookingId - a.bookingId), query);
   },
+  'GET /api/bookings/choices': ({ data }) => historyChoices(data.bookings.map(b => b.city), data.bookings.map(b => b.roomNo)),
   'POST /api/bookings': call => book(call, call.body)[0],
   'POST /api/bookings/import': (call): ImportResult => {
     const { bookings, errors } = planGuests(call.body.rows, call.body.kind, counted(call.data), call.user.email);
@@ -344,7 +344,7 @@ const handlers: Record<RouteKey, Handler> = {
     const families = new Map<string, string>();
     for (const { family, ...b } of bookings) {
       if (family && !families.has(family)) families.set(family, newId());
-      add(call, b, pick(b as Booking), families.get(family) ?? '');
+      add(call, b, paymentOf(b), families.get(family) ?? '');
     }
     return { ...nothingSaved([]), saved: bookings.length };
   },
@@ -368,7 +368,7 @@ const handlers: Record<RouteKey, Handler> = {
     const room = movesIn ? claimBed(data, b.roomNo, body.force === true, [b], id) : null;
     const here = data.rooms.find(r => r.number === b.roomNo);
     if (!movesIn && here && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) checkFits(here, [b]);
-    return change(call, before, 'update_booking', { ...b, ...checkPayment(room && !before.paid ? unpaid(room.price) : pick(before), body, call.user.email) });
+    return change(call, before, 'update_booking', { ...b, ...checkPayment(room ? inRoomFor(paymentOf(before), room.price) : paymentOf(before), body, call.user.email) });
   },
   'DELETE /api/bookings/:id': call => {
     const b = remove(call.data.bookings, call.id, 'booking');

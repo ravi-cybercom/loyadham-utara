@@ -1,6 +1,6 @@
 import {
   useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent,
-  type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes,
+  type InputHTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode, type TextareaHTMLAttributes,
 } from 'react';
 import { AlertTriangle, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import type { BookingStatus, OccupancyStatus, TicketPriority, TicketStatus } from '../../shared/types';
@@ -129,6 +129,11 @@ export const TICKET_TONE: Record<TicketStatus, Tone> = { Reported: 'amber', 'In 
 export const BookingChip = ({ status }: { status: BookingStatus }) => <Chip tone={BOOKING_TONE[status]}>{status}</Chip>;
 
 // ── Page pieces ───────────────────────────────────────────────────────────────
+/** How many there are, beside a heading */
+export const Count = ({ n }: { n: ReactNode }) => (
+  <span className="ml-1 inline-block min-w-6 rounded-full bg-accent-soft px-2 text-center align-middle text-[14px] leading-6 font-semibold tracking-normal text-accent">{n}</span>
+);
+
 /** A wide table that scrolls inside its card, by finger, mouse or arrow keys. */
 export const Scroll = ({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) => (
   <div role="region" aria-label={label} tabIndex={0} className={`relative overflow-auto ${className}`}>{children}</div>
@@ -201,10 +206,11 @@ export const Notice = ({ tone, children }: { tone: Tone; children: ReactNode }) 
   </div>
 );
 
-export function Pager({ page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (p: number) => void }) {
-  if (pages <= 1) return null;
+/** `top` stands over a list and always says how much there is; the one under it only helps when there are more pages. */
+export function Pager({ page, pages, total, onPage, top }: { page: number; pages: number; total: number; onPage: (p: number) => void; top?: boolean }) {
+  if (top ? !total : pages <= 1) return null;
   return (
-    <nav aria-label="More results" className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+    <nav aria-label={top ? 'Pages of this list' : 'More results'} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-line px-4 ${top ? 'border-b py-2' : 'border-t py-3'}`}>
       <span className="text-[14px] text-muted">Page {page} of {pages}, {total} in all</span>
       <div className="flex gap-2">
         <Button small disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
@@ -228,6 +234,14 @@ export function Dialog({ title, note, width = 520, onClose, children, footer, on
     return () => { document.documentElement.style.overflow = ''; };
   }, []);
 
+  // A press on the dimmed page around it closes it. One that starts or ends inside doesn't,
+  // such as marking text, and with a list open the first press closes only the list.
+  const pressed = useRef(false);
+  const around = (e: MouseEvent<HTMLDialogElement> | PointerEvent<HTMLDialogElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return e.target === e.currentTarget && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+  };
+
   const inner = (
     <>
       <header className="flex flex-none items-start justify-between gap-3 border-b border-line py-3 pr-2 pl-5">
@@ -243,6 +257,8 @@ export function Dialog({ title, note, width = 520, onClose, children, footer, on
   );
   return (
     <dialog ref={ref} className="dialog no-print" aria-labelledby={titleId} style={{ ['--dialog-width' as string]: `${width}px` }}
+      onPointerDown={e => { pressed.current = around(e) && !e.currentTarget.querySelector('.drop'); }}
+      onClick={e => { if (pressed.current && around(e)) onClose(); pressed.current = false; }}
       onCancel={e => { e.preventDefault(); onClose(); }}>
       {onSubmit
         ? <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }}>{inner}</form>

@@ -183,6 +183,57 @@ export function Filters({ count, onClear, className, children }: { count: number
   );
 }
 
+/** A long filter: type to find a choice. The first one takes the filter off. */
+export function PickField({ label, all, none, value, options, onChange }: { label: string; all: string; none: string; value: string; options: readonly { value: string; note?: string }[]; onChange: (v: string) => void }) {
+  const [text, setText] = useState<string | null>(null); // while they look
+  const [at, setAt] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const open = text !== null;
+  const words = (text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  // "g101" finds G-101
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\d]/gu, '');
+  const found = options.filter(o => words.every(w => `${o.value} ${o.note ?? ''}`.toLowerCase().includes(w) || (plain(w) !== '' && plain(o.value).includes(plain(w)))));
+  const list = words.length ? found : [{ value: '', note: undefined }, ...found];
+  const show = () => { if (!open) { setText(''); setAt(Math.max(0, options.findIndex(o => o.value === value) + 1)); } };
+  const pick = (v: string) => { setText(null); if (v !== value) onChange(v); };
+  const go = (i: number) => {
+    const next = Math.max(0, Math.min(list.length - 1, i));
+    setAt(next);
+    document.getElementById(`${input.current?.id}-${next}`)?.scrollIntoView({ block: 'nearest' });
+  };
+  useEffect(() => { if (open) document.querySelector(`[id="${input.current?.id}-list"] [data-at]`)?.scrollIntoView({ block: 'nearest' }); }, [open]);
+
+  return (
+    <Field label={label}>{id => (
+      <div className={`filter relative ${value ? 'filter-on' : ''}`} onBlur={leaving(() => setText(null))}>
+        <input ref={input} id={id} className="input select !pr-10" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
+          aria-activedescendant={open && list[at] ? `${id}-${at}` : undefined} autoComplete="off" placeholder={open && value ? value : all} value={text ?? value}
+          onClick={show}
+          onChange={e => { setText(e.target.value); setAt(0); }}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); if (open) go(at + 1); else show(); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); if (open) go(at - 1); }
+            else if (e.key === 'Enter' && open) { e.preventDefault(); if (list[at]) pick(list[at].value); }
+            else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setText(null); }
+          }} />
+        <ChevronDown size={17} aria-hidden className={`pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+        {open && (
+          <Drop anchor={input} list id={`${id}-list`} role="listbox" aria-label={label}>
+            {list.map((o, i) => (
+              <div key={o.value} id={`${id}-${i}`} role="option" aria-selected={o.value === value} data-at={i === at || undefined} className="option" onClick={() => pick(o.value)}>
+                <span className="[overflow-wrap:anywhere]">{o.value || all}</span>
+                {o.note && <span className="min-w-0 flex-1 truncate text-[14px] font-normal text-muted">{o.note}</span>}
+                {o.value === value && <Check size={17} className="ml-auto flex-none text-accent" aria-hidden />}
+              </div>
+            ))}
+            {!list.length && <div className="px-3 py-2.5 text-muted">{none}</div>}
+          </Drop>
+        )}
+      </div>
+    )}</Field>
+  );
+}
+
 // ── Free text with suggestions ────────────────────────────────────────────────
 export function SuggestField({ label, hint, wide, value, options, maxLength, onChange }: Own & { value: string; options: readonly string[]; maxLength?: number; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);

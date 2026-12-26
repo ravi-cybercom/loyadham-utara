@@ -86,6 +86,15 @@ export const GU: Record<string, string> = {
   'Their family': 'તેમનો પરિવાર', 'Together with': 'સાથે બીજા', 'arrives {a}': 'આગમન {1}', 'Same dates for everyone': 'બધા માટે સરખી તારીખ', 'Untick it if someone comes or leaves on another day': 'કોઈ બીજા દિવસે આવે કે જાય તો ટિક કાઢો', 'Each person below has their own dates': 'નીચે દરેકની પોતાની તારીખ છે',
   Choose: 'પસંદ કરો', 'no leaving date': 'વિદાય તારીખ નથી', 'Please choose a gender for everyone': 'દરેક માટે સ્ત્રી/પુરુષ પસંદ કરો',
 
+  // ── Part payments, the payment report and finding in History
+  '{n} less than {n}': '{2} કરતાં {1} ઓછા', 'The other {n}': 'બાકીના {1}', 'They pay later': 'પછી ચૂકવશે', 'It stays on the not paid list, and you’re asked again at check-out': 'બાકીની યાદીમાં રહેશે, અને ચેક આઉટ વખતે ફરી પૂછવામાં આવશે', 'They never have to pay it': 'આ રકમ ક્યારેય ચૂકવવાની નથી',
+  '{n} left to pay, {n} is paid already': '{1} ચૂકવવાના બાકી, {2} મળી ગયા છે', 'Save part payment': 'અડધું પેમેન્ટ સેવ કરો', 'Part paid': 'અડધું મળ્યું', 'Still to pay': 'ચૂકવવાના બાકી', 'Pages of this list': 'આ યાદીનાં પેજ',
+  'No longer in Rooms': 'હવે રૂમની યાદીમાં નથી', 'Any type': 'કોઈ પણ પ્રકાર', 'Room type': 'રૂમનો પ્રકાર', 'No city matches': 'આવું કોઈ શહેર નથી',
+  'Total paid': 'કુલ મળ્યા', 'Still to receive': 'હજી આવવાના', When: 'ક્યારે', 'By building': 'બિલ્ડિંગ પ્રમાણે', 'Paid a part': 'અડધું ચૂકવેલ', 'Paid so far': 'અત્યાર સુધી મળ્યા', 'Guests who owe': 'બાકીવાળા મહેમાન', Number: 'સંખ્યા',
+  'At check-out': 'ચેક આઉટ વખતે', 'Guests staying now': 'હાલ રોકાયેલા મહેમાનો', 'On arrival or later': 'આવે ત્યારે કે પછી', 'After check-out': 'ચેક આઉટ પછી', 'Left without paying it all': 'પૂરું ચૂકવ્યા વગર ગયા',
+  'Total paid and discounts are for these dates. Still to receive counts every guest who owes, from any date.': 'કુલ મળેલી રકમ અને છૂટ આ તારીખોની છે. હજી આવવાની રકમમાં કોઈ પણ તારીખના બધા બાકીવાળા મહેમાનો ગણાય છે.',
+  'No payments in these dates': 'આ તારીખોમાં કોઈ પેમેન્ટ નથી', 'Payments show here once a room has a price. Set it on the Rooms page.': 'કોઈ રૂમનો ભાવ નક્કી કરો પછી પેમેન્ટ અહીં દેખાશે. તે રૂમ પેજ પર નક્કી કરો.',
+
   // ── Today
   '{n} more reserved': 'બીજા {1} રિઝર્વ', 'Beds free': 'ખાલી બેડ', 'of {n} in open rooms': 'ખુલ્લા રૂમના {1}માંથી', 'To arrive': 'આવવાના', 'To leave': 'જવાના', '{n} late': '{1} મોડા', '{n} overdue': '{1}નો સમય વીત્યો', Arriving: 'આવવાના', 'No one else is due to arrive today': 'આજે બીજું કોઈ આવવાનું નથી', 'No one else is due to leave today': 'આજે બીજું કોઈ જવાનું નથી', 'Everyone has paid': 'બધાએ ચૂકવી દીધું છે',
   '{n} still to come, {n} received today': '{1} આવવાના બાકી, આજે {2} મળ્યા', '{n} still to come, {n} received today ({n} by UPI)': '{1} આવવાના બાકી, આજે {2} મળ્યા (UPIથી {3})', 'Beds by building': 'બિલ્ડિંગ પ્રમાણે બેડ', 'Rooms you add will show here.': 'તમે ઉમેરેલા રૂમ અહીં દેખાશે.', 'Rooms needing repair': 'રિપેર કરવાના રૂમ', 'Open tickets marked High or Critical': 'ઊંચી કે ગંભીર અગત્યની બાકી ટિકિટ', 'None right now.': 'હમણાં કોઈ નથી.',
@@ -102,7 +111,7 @@ export const GU: Record<string, string> = {
 
   // ── Reports
   'Arrivals, departures and payments between two dates': 'બે તારીખ વચ્ચેનાં આગમન, વિદાય અને પેમેન્ટ', 'Arrivals, departures and payments': 'આગમન, વિદાય અને પેમેન્ટ', 'Print all': 'બધું પ્રિન્ટ કરો', 'Print “{a}”': '“{1}” પ્રિન્ટ કરો', 'Reserved, still to arrive': 'રિઝર્વ, આવવાના બાકી', 'on any date': 'કોઈ પણ તારીખે', 'Each day': 'દરેક દિવસ', Payments: 'પેમેન્ટ', Received: 'મળ્યા', 'Discount given': 'આપેલી છૂટ', Discount: 'છૂટ', 'Not paid yet': 'હજી બાકી', 'Payments by building': 'બિલ્ડિંગ પ્રમાણે પેમેન્ટ', 'Guests paid': 'ચૂકવનાર મહેમાનો', 'Guests not paid': 'બાકી મહેમાનો',
-  'Received and discounts are for these dates. Not paid yet counts every guest who still owes, from any date.': 'મળેલી રકમ અને છૂટ આ તારીખોની છે. બાકી રકમમાં કોઈ પણ તારીખના બધા બાકી મહેમાનો ગણાય છે.', 'Received and discounts are for these dates. Not paid yet counts every guest who still owes, from any date. For {n} nobody noted cash or UPI.': 'મળેલી રકમ અને છૂટ આ તારીખોની છે. બાકી રકમમાં કોઈ પણ તારીખના બધા બાકી મહેમાનો ગણાય છે. {1} માટે રોકડ કે UPI નોંધાયું નથી.',
+  
   'By city': 'શહેર પ્રમાણે', 'No one came or left in these dates': 'આ તારીખોમાં કોઈ આવ્યું કે ગયું નથી', 'Reservations by city': 'શહેર પ્રમાણે રિઝર્વેશન', 'Reservations still to arrive': 'આવવાના બાકી રિઝર્વેશન', 'No reservations are waiting': 'કોઈ રિઝર્વેશન બાકી નથી', 'Day by day': 'દિવસ પ્રમાણે', 'Checked in {n}': 'ચેક ઇન {1}', 'Checked out {n}': 'ચેક આઉટ {1}', 'Point at a day for its numbers': 'આંકડા જોવા કોઈ દિવસ પર જાઓ',
   'Bars for {n} days, the busiest with {n}. The table “Day by day” has every number.': '{1} દિવસનો ચાર્ટ, સૌથી વધુ {2}. બધા આંકડા “દિવસ પ્રમાણે” ટેબલમાં છે.',
 

@@ -12,7 +12,8 @@ export const refresh = () => window.dispatchEvent(new Event(REFRESH));
 
 const EVERY = 60_000;
 
-export function useApi<T>(path: string | null) {
+/** `keep` leaves the last page or search on the screen until the next one is here. */
+export function useApi<T>(path: string | null, keep = false) {
   const eventId = useSession(s => s.eventId);
   const key = path && `${eventId} ${path}`;
   const [state, setState] = useState<{ key: string | null; data?: T; error?: string }>(
@@ -56,8 +57,10 @@ export function useApi<T>(path: string | null) {
   }, [load]);
 
   const mine = state.key === key;
-  const data = mine ? state.data : key ? (cache.get(key) as T | undefined) : undefined;
-  return { data, error: mine ? state.error : undefined, loading: data === undefined && !(mine && state.error), reload: load };
+  const kept = keep && key?.split('?')[0] === state.key?.split('?')[0] ? state.data : undefined;
+  const now = mine ? state.data : key ? (cache.get(key) as T | undefined) : undefined;
+  const data = now ?? kept;
+  return { data, stale: now === undefined && data !== undefined, error: mine ? state.error : undefined, loading: data === undefined && !(mine && state.error), reload: load };
 }
 
 export function query(params: Record<string, string | number | undefined>) {

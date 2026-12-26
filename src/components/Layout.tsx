@@ -5,19 +5,22 @@ import { refreshMe, TEST_MODE } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent, useSession } from '../lib/session';
 import { pagesFor, type NavItem } from '../nav';
-import type { Ticket } from '../../shared/types';
+import type { Requests, Ticket } from '../../shared/types';
 import { ROUTES } from '../../shared/access';
 import { Mark, Toran } from './art';
 import { EventSwitcher } from './events';
 import { Button, Confirm, Dialog, IconButton } from './ui';
 import { toast } from './toast';
 
-function Badge({ count }: { count: number }) {
-  if (!count) return null;
-  return <span className="ml-auto rounded-full px-2 text-[13px] font-semibold" style={{ background: 'var(--red-soft)', color: 'var(--red)' }} aria-label={`${count} open`}>{count}</span>;
+/** What waits on a page: its number, and what a screen reader says for it */
+type Waiting = Record<string, { n: number; say: string }>;
+
+function Badge({ of, className = 'ml-auto px-2 text-[13px]' }: { of?: Waiting[string]; className?: string }) {
+  if (!of?.n) return null;
+  return <span className={`rounded-full font-semibold ${className}`} style={{ background: 'var(--red-soft)', color: 'var(--red)' }}><span aria-hidden>{of.n}</span><span className="sr-only">{of.say}</span></span>;
 }
 
-function NavLinks({ items, open, roomy, onPick }: { items: NavItem[]; open: number; roomy?: boolean; onPick?: () => void }) {
+function NavLinks({ items, waiting, roomy, onPick }: { items: NavItem[]; waiting: Waiting; roomy?: boolean; onPick?: () => void }) {
   const groups = [...new Set(items.map(i => i.group))];
   return groups.map(group => (
     <div key={group} className="mb-3">
@@ -25,8 +28,8 @@ function NavLinks({ items, open, roomy, onPick }: { items: NavItem[]; open: numb
       {items.filter(i => i.group === group).map(({ to, label, icon: Icon }) => (
         <NavLink key={to} to={to} end onClick={onPick} className={({ isActive }) =>
           `flex items-center gap-3 rounded-[10px] px-3 text-[15px] ${roomy ? 'min-h-11' : 'min-h-9'} ${isActive ? 'bg-accent-soft font-semibold text-accent' : 'hover:bg-sunken'}`}>
-          <Icon size={19} aria-hidden />{label}
-          {to === '/services' && <Badge count={open} />}
+          <Icon size={20} className="flex-none" aria-hidden />{label}
+          <Badge of={waiting[to]} />
         </NavLink>
       ))}
     </div>
@@ -43,7 +46,9 @@ export default function Layout() {
   const main = useRef<HTMLElement>(null);
   const event = useEvent();
   const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) && event ? '/api/maintenance' : null);
-  const open = tickets.data?.filter(t => t.status !== 'Completed').length ?? 0;
+  const requests = useApi<Requests>(useCan(ROUTES['GET /api/requests']) && event ? '/api/requests' : null);
+  const [open, asked] = [tickets.data?.filter(t => t.status !== 'Completed').length ?? 0, requests.data?.requests.filter(r => r.status === 'New').length ?? 0];
+  const waiting: Waiting = { '/services': { n: open, say: `${open} open` }, '/bookings': { n: asked, say: `${asked} new` } };
 
   const first = useRef(true);
   useEffect(() => {
@@ -75,7 +80,9 @@ export default function Layout() {
       <a href="#main" onClick={e => { e.preventDefault(); main.current?.focus(); }}
         className="btn btn-main no-print fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">Skip to the page</a>
 
-      <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-line bg-card lg:flex">
+      {/* Fixed, on layers of its own: the page scrolling past must not draw it again, which made its icons
+          tremble on screens set to 125% or 150% */}
+      <aside className="no-print fixed inset-y-0 left-0 z-20 hidden w-[248px] flex-col border-r border-line bg-card will-change-transform lg:flex">
         <Toran className="flex-none opacity-90" />
         <div className="flex flex-none items-center gap-3 px-5 pt-2 pb-3">
           <Mark size={36} />
@@ -84,11 +91,11 @@ export default function Layout() {
             <div lang="gu" className="text-[14px] text-muted">લોયાધામ મહોત્સવ</div>
           </div>
         </div>
-        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-3"><NavLinks items={items} open={open} /></nav>
+        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-3 will-change-scroll"><NavLinks items={items} waiting={waiting} /></nav>
         {account}
       </aside>
 
-      <div className="min-w-0">
+      <div className="min-w-0 lg:col-start-2">
         <header className="no-print sticky top-0 z-20 border-b border-line bg-page/85 backdrop-blur-xl">
           <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-3 px-4 md:px-8">
             {event ? <EventSwitcher /> : <span className="flex-none lg:hidden"><Mark size={32} /></span>}
@@ -112,7 +119,7 @@ export default function Layout() {
       <nav aria-label="Main pages" className="no-print fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:hidden">
         {tabs.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} end className={({ isActive }) => `flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px] ${isActive ? 'font-semibold text-accent' : 'text-muted'}`}>
-            <Icon size={21} aria-hidden />{label}
+            <span className="relative"><Icon size={21} aria-hidden /><Badge of={waiting[to]} className="absolute -top-1.5 left-3.5 min-w-4.5 px-1 text-center text-[11px] leading-4.5" /></span>{label}
           </NavLink>
         ))}
         <button onClick={() => setMenu(true)} className="flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px] text-muted">
@@ -122,7 +129,7 @@ export default function Layout() {
 
       {menu && (
         <Dialog title="All pages" onClose={() => setMenu(false)}>
-          <nav aria-label="All pages"><NavLinks items={items} open={open} roomy onPick={() => setMenu(false)} /></nav>
+          <nav aria-label="All pages"><NavLinks items={items} waiting={waiting} roomy onPick={() => setMenu(false)} /></nav>
           <div className="-mx-5 -mb-5" onClick={() => setMenu(false)}>{account}</div>
         </Dialog>
       )}

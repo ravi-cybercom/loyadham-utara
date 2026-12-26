@@ -88,16 +88,20 @@ export interface RoomWithCounts extends Room {
 export interface Payment {
   /** the room's price when they booked; 0 = no charge */
   price: number;
+  /** settled: nothing more to pay. Someone who paid a part isn't. */
   paid: boolean;
-  /** what they really paid, which a discount makes less than the price */
+  /** all they paid so far. Less than the price is a discount once settled, and still owed before. */
   amountPaid: number;
+  /** each time money came in, so that every day and every way of paying adds up */
+  receipts: Receipt[];
+  /** the last of them */
   paidAt: string;
-  /** who marked it as paid */
   paidBy: string;
   /** empty where nobody noted it */
   paidVia: PaidVia | '';
 }
 export type PaidVia = 'Cash' | 'UPI';
+export interface Receipt { date: string; amount: number; via: PaidVia | ''; by: string }
 
 export interface Bedding { mattress: number; pillow: number; blanket: number }
 
@@ -221,6 +225,8 @@ export interface GuestSummary {
   due: number;
 }
 
+export interface HistoryChoices { cities: string[]; rooms: string[] }
+
 export interface Page<T> {
   data: T[];
   total: number;
@@ -250,6 +256,9 @@ export interface GenderCount { male: number; female: number; other: number; tota
 
 export interface Money { payments: number; collected: number; cash: number; upi: number; discount: number; unpaid: number; due: number }
 
+/** Money still to come, by where the guests are: staying ones pay at check-out */
+export interface Coming { status: 'Checked In' | 'Reserved' | 'Checked Out'; guests: number; /** how many of them paid a part */ part: number; price: number; paid: number; due: number }
+
 export interface Report {
   from: string;
   to: string;
@@ -257,6 +266,6 @@ export interface Report {
   pending: ({ city: string } & GenderCount)[];
   daily: { date: string; checkIns: number; checkOuts: number; collected: number; cash: number; upi: number }[];
   /** payments: received in these dates, and still to come from any date */
-  money: Money & { buildings: ({ name: string } & Money)[] };
+  money: Money & { buildings: ({ name: string } & Money)[]; coming: Coming[] };
   totals: { checkIns: number; checkOuts: number; pending: number };
 }

@@ -57,6 +57,7 @@ export const ROUTES = {
 
   'GET /api/bookings/active': { any: ['bookings'] },
   'GET /api/bookings': { any: ['history'] },
+  'GET /api/bookings/choices': { any: ['history'] },
   'POST /api/bookings': { any: ['bookings'] },
   'POST /api/bookings/import': { any: ['bookings'] },
   'POST /api/bookings/:id/check-in': { any: ['bookings'] },

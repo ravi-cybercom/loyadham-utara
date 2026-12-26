@@ -14,7 +14,7 @@ export default function Guests() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<GuestSummary | null>(null);
-  const state = useApi<Page<GuestSummary>>(`/api/guests${query({ q: useDebounced(q.trim()), page })}`);
+  const state = useApi<Page<GuestSummary>>(`/api/guests${query({ q: useDebounced(q.trim()), page })}`, true);
 
   return (
     <>
@@ -23,7 +23,8 @@ export default function Guests() {
       </PageHead>
       <SearchBox label="Name, phone or city" className="mb-4" value={q} onChange={v => { setQ(v); setPage(1); }} />
       <Loaded state={state}>{({ data, pages, total }) => (
-        <div className="card overflow-hidden">
+        <div className={`card overflow-hidden transition-opacity ${state.stale ? 'opacity-60' : ''}`} aria-busy={state.stale}>
+          <Pager top page={page} pages={pages} total={total} onPage={setPage} />
           {data.length ? (
             <table className="table table-cards">
               <thead><tr><th>Guest</th><th>City</th><th>Phone</th><th className="num">Stays</th><th>Last room</th><th>Last status</th><th>Payment</th></tr></thead>
@@ -46,7 +47,7 @@ export default function Guests() {
               </tbody>
             </table>
           ) : <Empty icon={Users} title={q ? 'No guest matches' : 'No guests yet'} />}
-          <Pager page={page} pages={pages} total={total} onPage={setPage} />
+          <Pager page={page} pages={pages} total={total} onPage={p => { setPage(p); window.scrollTo(0, 0); }} />
         </div>
       )}</Loaded>
       {open && <GuestDialog guest={open} onClose={() => setOpen(null)} />}

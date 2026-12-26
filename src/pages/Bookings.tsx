@@ -13,7 +13,7 @@ import { People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
 import RequestList, { shareOut } from '../components/requests';
 import { toast } from '../components/toast';
-import { Bedding, Button, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, Segments, TextArea, TextField } from '../components/ui';
+import { Bedding, Button, Count, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, Segments, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -89,9 +89,9 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
     toast(`${b.guestName}${people.length ? ` and ${people.length} more are` : ' is'} ${walkIn ? 'checked in to' : 'booked into'} ${[...new Set(plan.roomNos)].join(', ')}`);
     // The receipt needs only what the form just sent
     setSaved(shareOut(b, everyone.map((p, i) => ({
-      guestName: i ? p.guestName : b.guestName, roomNo: plan.roomNos[i], price: plan.prices[i],
+      guestName: i ? p.guestName : b.guestName, roomNo: plan.roomNos[i],
       ...(i && !same ? { ...(walkIn ? {} : { estCheckIn: people[i - 1].arrive }), estCheckOut: people[i - 1].leave } : {}),
-    })), total && pay.paid ? Number(pay.amount) : 0));
+    })), total, pay));
     setPeople([]);
     setSame(true);
     setPicked(false);
@@ -174,7 +174,7 @@ function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
   return (
     <section className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-        <h2 className="text-[21px]">{walkIn ? 'Guests staying' : 'Reservations'} <span className="font-normal text-muted">{list.length}</span></h2>
+        <h2 className="text-[21px]">{walkIn ? 'Guests staying' : 'Reservations'} <Count n={list.length} /></h2>
         <SearchBox label="Name, room, city or phone" className="flex-1 basis-52 sm:max-w-72" value={q} onChange={setQ} />
         {owe > 0 && <button className="toggle-chip" aria-pressed={onlyOwing} onClick={() => setOwing(o => !o)}>Not paid <span className="font-normal">{owe}</span></button>}
       </div>

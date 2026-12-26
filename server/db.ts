@@ -142,12 +142,17 @@ const SCHEMA = `
     ADD COLUMN IF NOT EXISTS paid_at DATE,
     ADD COLUMN IF NOT EXISTS paid_by TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS paid_via TEXT NOT NULL DEFAULT '',
+    -- each time money came in: date, amount, via, by
+    ADD COLUMN IF NOT EXISTS receipts JSONB NOT NULL DEFAULT '[]',
     -- the same for everyone who booked on one form
     ADD COLUMN IF NOT EXISTS family_id UUID,
     -- bedding a guest left without giving back
     ADD COLUMN IF NOT EXISTS owes_mattress INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS owes_pillow INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS owes_blanket INTEGER NOT NULL DEFAULT 0;
+  -- Payments from before there were receipts were all taken in one go
+  UPDATE bookings SET receipts = jsonb_build_array(jsonb_build_object('date', COALESCE(paid_at::text, ''), 'amount', amount_paid, 'via', paid_via, 'by', paid_by))
+    WHERE paid AND receipts = '[]'::jsonb;
   CREATE INDEX IF NOT EXISTS idx_bookings_family ON bookings(family_id) WHERE family_id IS NOT NULL;
 
   -- The public page for asking for a room: off until an Owner turns it on
@@ -349,6 +354,7 @@ export const toBooking = (r: Row): Booking => ({
   price: r.price,
   paid: r.paid,
   amountPaid: r.amount_paid,
+  receipts: r.receipts,
   paidAt: r.paid_at ?? '',
   paidBy: r.paid_by,
   paidVia: r.paid_via,

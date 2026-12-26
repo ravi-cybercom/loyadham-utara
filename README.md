@@ -12,7 +12,7 @@ Everything belongs to one event: rooms, guests, bookings, services, staff, histo
 
 ## Prices and payments
 
-A room is free until **Charge for this room** is on and has a price per guest, which each guest pays once for their stay. Check-in, reservations and check-out then ask whether the money is received, and how much it really was: less than the price counts as a discount. Guests who haven't paid show on Today, Occupancy, Bookings and History, where the payment can be taken later. Reports adds up what was received, the discounts and what is still to come.
+A room is free until **Charge for this room** is on and has a price per guest, which each guest pays once for their stay. Check-in, reservations and check-out then ask whether the money is received, and how much it really was: when it is less than the price, the rest is paid later or is a discount, whichever they choose. Guests who paid a part are asked for the rest at check-out. Guests who haven't paid show on Today, Occupancy, Bookings and History, where the payment can be taken later. Reports adds up what was paid, the discounts, and what is still to receive at check-out. In an Excel file, less than the price is always a part payment.
 
 A booking keeps the price it was made at. When a room's price changes, only guests who are in it and haven't paid follow.
 
