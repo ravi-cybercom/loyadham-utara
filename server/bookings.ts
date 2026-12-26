@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  addUp, askOnce, beddingCount, beddingText, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkPayment, checkRoomChange, editBooking, familyBookings,
-  HttpError, guestChoices, inRoomFor, moveAll, nothingSaved, paging, planGuests, reportRange, roomQuestions, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type Step,
+  addUp, askOnce, beddingCount, beddingText, badgeQuestion, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkMass, checkPayment, checkRoomChange, editBooking, familyBookings,
+  HttpError, guestChoices, inRoomFor, massChanges, massQuestions, moveAll, nothingSaved, paging, planGuests, reportRange, roomQuestions, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
 import type { BeddingLot, BeddingState, Booking, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
@@ -147,10 +147,13 @@ export async function update(user: User, event: string, id: string, body: Body):
     const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], await cities(db, event))[0];
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
     // A badge that comes or goes can put them with people they shouldn't be with, just like a move
-    const claim = movesIn || (takesBed(b.status) && !b.badge !== !before.badge)
-      ? await claimBed(db, event, b.roomNo, [{ ...b, familyId: before.familyId }], id) : null;
-    if (claim && body.force !== true) askOnce(claim.questions.filter(q => movesIn || q.code === 'ROOM_KEPT'));
-    const room = movesIn ? claim!.room : null;
+    const who = [{ ...b, familyId: before.familyId }];
+    const claim = movesIn ? await claimBed(db, event, b.roomNo, who, id) : null;
+    if (body.force !== true) {
+      askOnce(claim ? claim.questions : takesBed(b.status) && !b.badge !== !before.badge
+        ? badgeQuestion(b.roomNo, (await sleepers(db, event, b.roomNo)).filter(x => x.id !== id), who) : []);
+    }
+    const room = claim?.room;
     if (!movesIn && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) {
       const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 AND number = $2', [event, b.roomNo]);
       if (rows[0]) checkFits(toRoom(rows[0]), [b]);
@@ -170,6 +173,27 @@ export async function update(user: User, event: string, id: string, body: Body):
     return after;
   });
 }
+
+/** One change for many guests, all in one go. Those it isn't for are skipped and counted. */
+export const mass = (user: User, event: string, body: Body) => tx(async db => {
+  const { badges } = await heldSettings(db, event);
+  const m = checkMass(body, badges);
+  const { rows } = await db.query(`SELECT * FROM bookings WHERE event_id = $1 AND id = ANY($2::uuid[]) AND ${LIVE} ORDER BY booking_id FOR UPDATE`, [event, m.ids]);
+  const before = rows.map(toBooking);
+  const after = massChanges(m, before);
+  if (m.action === 'badge' && body.force !== true) askOnce(massQuestions(before, after, await sleepers(db, event)));
+  const had = new Map(before.map(b => [b.id, b]));
+  await db.query(
+    `UPDATE bookings b SET badge = x.badge, status = x.status, check_in = NULLIF(x."checkIn", '')::date, check_out = NULLIF(x."checkOut", '')::date,
+       est_check_out = NULLIF(x."estCheckOut", '')::date, days_stay = x."daysStay", updated_by = $2, updated_at = NOW()
+     FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, badge text, status text, "checkIn" text, "checkOut" text, "estCheckOut" text, "daysStay" int) WHERE b.id = x.id`,
+    [JSON.stringify(after), user.email]);
+  await db.query(
+    `INSERT INTO audit_logs (user_email, action, entity, entity_id, before_json, after_json, event_id)
+     SELECT $1, $2, 'bookings', x.after->>'id', x.before, x.after, $4 FROM jsonb_to_recordset($3::jsonb) AS x(before jsonb, after jsonb)`,
+    [user.email, m.action === 'badge' ? 'update_booking' : m.action, JSON.stringify(after.map(b => ({ before: had.get(b.id), after: b }))), event]);
+  return { saved: after.length, skipped: m.ids.length - after.length };
+});
 
 /** Moves a booking along. `family` takes the people who booked with them along: the ids in a list, or true for all at the same point. */
 const move = (step: Step) => (user: User, event: string, id: string, body: Body): Promise<Booking> => tx(async db => {

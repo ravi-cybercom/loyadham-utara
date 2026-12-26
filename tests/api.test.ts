@@ -145,6 +145,7 @@ describe.each(backends)('%s', (name, make) => {
       ['DELETE', `/api/bookings/${id}`], ['PUT', '/api/settings'], ['POST', '/api/staff'], ['POST', '/api/users'], ['DELETE', `/api/maintenance/${id}`],
     ]) expect((await api.call('desk', method, path)).status, `desk ${method} ${path}`).toBe(403);
     expect((await api.call('viewer', 'POST', '/api/bookings', guest())).status).toBe(403);
+    for (const who of ['editor', 'desk', 'viewer'] as const) expect((await api.call(who, 'POST', '/api/bookings/mass', {})).status).toBe(403);
     expect((await api.call('editor', 'POST', '/api/users', {})).status).toBe(403);
   });
 
@@ -810,6 +811,50 @@ describe.each(backends)('%s', (name, make) => {
     await set('badges', { remove: 'Star' });
     expect(await lists()).toEqual({ badges: [], bedding: ['Quilt', 'Pillow'] });
     await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Apart' });
+  });
+
+  it('changes many guests at once', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Many', place: 'Surat', startDate: now, endDate: now });
+    const here = (method: string, path: string, body?: unknown) => ok('owner', method, path, body, event.id);
+    const mass = (body: object) => api.call('owner', 'POST', '/api/bookings/mass', body, event.id);
+    const all = async (): Promise<Record<string, Record<string, unknown>>> => Object.fromEntries((await here('GET', '/api/bookings?pageSize=200')).data.map((b: { guestName: string }) => [b.guestName, b]));
+    for (const number of ['M-1', 'M-2']) await here('POST', '/api/rooms', { number, capacity: 9, price: 100 });
+    for (const add of ['VIP', 'IMP']) await here('PUT', '/api/settings', { key: 'badges', add });
+    const ids: string[] = [];
+    for (const [guestName, body] of Object.entries({
+      Staying: { roomNo: 'M-1', checkIn: addDays(now, -3) }, Today: { roomNo: 'M-1', checkIn: now },
+      Coming: { roomNo: 'M-2', bookingType: 'Reservation', estCheckIn: addDays(now, 2), estCheckOut: addDays(now, 4) },
+      Late: { roomNo: 'M-2', bookingType: 'Reservation', estCheckIn: addDays(now, -4), estCheckOut: addDays(now, -2) },
+    })) ids.push((await here('POST', '/api/bookings', guest({ guestName, ...body }))).id);
+    const [staying, , coming, late] = ids;
+
+    for (const wrong of [{ ids }, { ids, action: 'delete' }, { ids: [], action: 'badge', badge: 'VIP' }, { ids, action: 'badge', badge: 'Unknown' }, { ids, action: 'check_in' }, { ids, action: 'check_out', date: addDays(now, 1) }]) {
+      expect((await mass(wrong)).status, JSON.stringify(wrong)).toBe(400);
+    }
+
+    // Everyone in a room gets it: nothing to ask. Only one of them: asked, as anywhere else.
+    expect((await mass({ ids, action: 'badge', badge: 'VIP' })).body).toEqual({ saved: 4, skipped: 0 });
+    expect(Object.values(await all()).map(b => b.badge)).toEqual(['VIP', 'VIP', 'VIP', 'VIP']);
+    expect((await mass({ ids: [staying], action: 'badge', badge: '' })).body.code).toBe('ROOM_KEPT');
+    expect((await mass({ ids: [staying], action: 'badge', badge: 'IMP' })).body).toEqual({ saved: 1, skipped: 0 });
+    expect((await mass({ ids: [staying], action: 'badge', badge: '', force: true })).status).toBe(200);
+    expect((await mass({ ids: [coming, late], action: 'badge', badge: '' })).body).toEqual({ saved: 2, skipped: 0 });
+
+    // Only reservations check in, with the day that was chosen
+    expect((await mass({ ids, action: 'check_in', date: addDays(now, -1) })).body).toEqual({ saved: 2, skipped: 2 });
+    expect((await all()).Coming).toMatchObject({ status: 'Checked In', checkIn: addDays(now, -1), estCheckOut: addDays(now, 4) });
+    expect((await all()).Late).toMatchObject({ status: 'Checked In', estCheckOut: '' });
+    expect((await mass({ ids, action: 'check_in', date: now })).status).toBe(409);
+
+    // All or none: one of them arrived after that day
+    expect((await mass({ ids, action: 'check_out', date: addDays(now, -1) })).body.error).toBe('These guests arrived after that day: Today');
+    expect((await all()).Staying.status).toBe('Checked In');
+    expect((await mass({ ids: [staying, coming, crypto.randomUUID()], action: 'check_out', date: addDays(now, -1) })).body).toEqual({ saved: 2, skipped: 1 });
+    expect((await all()).Staying).toMatchObject({ status: 'Checked Out', checkOut: addDays(now, -1), daysStay: 2, price: 100, paid: false });
+    expect((await here('GET', '/api/audit-logs')).slice(0, 2).map((l: { action: string }) => l.action)).toEqual(['check_out', 'check_out']);
+    // Another event's guests are out of reach
+    expect((await api.call('owner', 'POST', '/api/bookings/mass', { ids, action: 'check_out', date: now })).status).toBe(409);
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Many' });
   });
 
   it('leaves no old name behind when guests are added during a rename', async () => {

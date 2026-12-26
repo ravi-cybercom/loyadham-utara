@@ -63,6 +63,8 @@ export const ROUTES = {
   'GET /api/bookings/choices': { any: ['bookings', 'history'] },
   'POST /api/bookings': { any: ['bookings'] },
   'POST /api/bookings/import': { any: ['bookings'] },
+  // One change for many guests at once
+  'POST /api/bookings/mass': { roles: OWNER },
   'POST /api/bookings/:id/check-in': { any: ['bookings'] },
   'POST /api/bookings/:id/check-out': { any: ['bookings'] },
   'POST /api/bookings/:id/cancel': { any: ['bookings'] },
