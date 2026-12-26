@@ -156,7 +156,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
   const bedding = beddingText(addUp(r.guests.map(g => g.bedding)), useBeddingKinds());
 
   return (
-    <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left card-press ${r.active ? '' : 'opacity-65'} ${r.badges.length ? 'card-gold' : ''}`}>
+    <button onClick={() => onOpen(r.id)} className={`card flex min-w-0 flex-col items-stretch gap-2 p-4 text-left card-press ${r.active ? '' : 'opacity-65'}`}>
       <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-[19px] font-semibold tracking-tight">{r.number}</span>
         {r.active ? <Chip tone={OCCUPANCY_TONE[status]}>{status}</Chip> : <Chip tone="grey" icon={DoorClosed}>Closed</Chip>}

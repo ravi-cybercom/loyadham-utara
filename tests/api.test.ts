@@ -783,6 +783,35 @@ describe.each(backends)('%s', (name, make) => {
     await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Lists' });
   });
 
+  it('keeps badges and bedding fully apart', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Apart', place: 'Surat', startDate: now, endDate: now });
+    const set = (key: string, change: object) => ok('owner', 'PUT', '/api/settings', { key, ...change }, event.id);
+    const lists = async () => { const s = await ok('owner', 'GET', '/api/settings', undefined, event.id); return { badges: s.badges, bedding: s.beddingKinds }; };
+    const here = (method: string, path: string, body?: unknown) => ok('owner', method, path, body, event.id);
+    await here('POST', '/api/rooms', { number: 'P-1', capacity: 9 });
+
+    await set('badges', { add: 'VIP' });
+    expect(await lists()).toEqual({ badges: ['VIP'], bedding: [] });
+    const star = await here('POST', '/api/bookings', guest({ roomNo: 'P-1', guestName: 'Star', badge: 'VIP' }));
+    expect([star.badge, star.bedding]).toEqual(['VIP', {}]);
+    expect(await here('GET', '/api/bedding')).toMatchObject({ stock: {}, out: {}, missing: {} });
+
+    // Even with the same name in both, each goes its own way
+    await set('beddingKinds', { add: 'VIP' });
+    await set('beddingKinds', { add: 'Pillow' });
+    const plain = await here('PUT', `/api/bookings/${star.id}`, { bedding: { VIP: 1, Pillow: 2 } });
+    expect([plain.badge, plain.bedding]).toEqual(['VIP', { VIP: 1, Pillow: 2 }]);
+    await set('beddingKinds', { rename: 'VIP', to: 'Quilt' });
+    expect(await lists()).toEqual({ badges: ['VIP'], bedding: ['Quilt', 'Pillow'] });
+    await set('badges', { rename: 'VIP', to: 'Star' });
+    const [after] = await here('GET', '/api/bookings/active');
+    expect([after.badge, after.bedding]).toEqual(['Star', { Quilt: 1, Pillow: 2 }]);
+    expect((await here('PUT', `/api/bookings/${star.id}`, { badge: '' })).bedding).toEqual({ Quilt: 1, Pillow: 2 });
+    await set('badges', { remove: 'Star' });
+    expect(await lists()).toEqual({ badges: [], bedding: ['Quilt', 'Pillow'] });
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Apart' });
+  });
+
   it('leaves no old name behind when guests are added during a rename', async () => {
     const event = await ok('owner', 'POST', '/api/events', { name: 'Busy', place: 'Surat', startDate: now, endDate: now });
     const set = (change: object) => api.call('owner', 'PUT', '/api/settings', change, event.id);
