@@ -102,7 +102,8 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
     setPicked(false);
     plan.reset();
     setPay(NOT_PAID);
-    document.getElementById('guest-name')?.focus();
+    // After the question about a full room is gone, if there was one
+    setTimeout(() => document.getElementById('guest-name')?.focus(), 50);
   });
   const roomFields = <RoomPlanFields plan={plan} onPick={r => {
     setPay(NOT_PAID);
