@@ -7,9 +7,9 @@ import { showDays, today } from '../../shared/dates';
 import { AGES } from '../../shared/rules';
 import type { RequestPage } from '../../shared/types';
 import { DateField, SelectField } from '../components/fields';
-import { CHOOSE, People, type Member } from '../components/people';
+import { ALL_SAME, CHOOSE, ownPhone, People, type Member } from '../components/people';
 import SignInFrame from '../components/SignInFrame';
-import { Button, Loaded, Notice, TextArea, TextField, useAction } from '../components/ui';
+import { Button, Loaded, Notice, PhoneField, TextArea, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { useApi } from '../lib/data';
 
@@ -23,9 +23,10 @@ export default function Request() {
 const BLANK = { guestName: '', gender: '', ageCategory: 'Adult', contact: '', city: '', arrive: '', leave: '', notes: '', website: '' };
 
 function Form({ page, token }: { page: RequestPage; token: string }) {
-  const [form, setForm] = useState({ ...BLANK, arrive: page.startDate > today() ? page.startDate : '' });
+  const blank = { ...BLANK, arrive: page.startDate > today() ? page.startDate : '' };
+  const [form, setForm] = useState(blank);
   const [people, setPeople] = useState<Member[]>([]);
-  const [same, setSame] = useState(true);
+  const [same, setSame] = useState(ALL_SAME);
   const [sent, setSent] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const { busy, error, run } = useAction();
@@ -35,7 +36,7 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       <CheckCircle2 size={36} className="mb-3 text-(--green)" aria-hidden />
       <h2 className="text-[21px]">Your request is sent</h2>
       <p className="mt-2">This isn’t a booking yet. The team will answer you on {form.contact}.</p>
-      <Button className="mt-6" onClick={() => { setSent(false); setForm(f => ({ ...f, guestName: '', notes: '' })); setPeople([]); setSame(true); }}>Send another request</Button>
+      <Button className="mt-6" onClick={() => { setSent(false); setForm(blank); setPeople([]); setSame(ALL_SAME); }}>Send another request</Button>
     </div>
   );
   const { guestName, gender, ageCategory, ...rest } = form;
@@ -44,7 +45,9 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       e.preventDefault();
       void run(async () => {
         await api('POST', `/api/public/${encodeURIComponent(token)}`, {
-          ...rest, people: [{ guestName, gender, ageCategory }, ...people.map(({ arrive, leave, ...p }) => (same ? p : { ...p, arrive, leave }))],
+          ...rest, people: [{ guestName, gender, ageCategory }, ...people.map(p => ({
+            guestName: p.guestName, gender: p.gender, ageCategory: p.ageCategory, ...ownPhone(p, same), ...(same.dates ? {} : { arrive: p.arrive, leave: p.leave }),
+          }))],
         });
         setSent(true);
         window.scrollTo(0, 0);
@@ -54,11 +57,11 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       <TextField label="Your name" wide required maxLength={100} autoComplete="name" value={guestName} onChange={e => set({ guestName: e.target.value })} />
       <SelectField label="Gender" options={CHOOSE} value={gender} onChange={v => set({ gender: v })} />
       <SelectField label="Age group" options={AGES} value={ageCategory} onChange={v => set({ ageCategory: v })} />
-      <TextField label="Phone" type="tel" inputMode="tel" required minLength={10} maxLength={20} autoComplete="tel" value={form.contact} onChange={e => set({ contact: e.target.value })} />
+      <PhoneField required autoComplete="tel" value={form.contact} onChange={contact => set({ contact })} />
       <TextField label="City" maxLength={50} autoComplete="address-level2" value={form.city} onChange={e => set({ city: e.target.value })} />
       <DateField label="Arrives on" required min={today()} max={page.endDate} value={form.arrive} onChange={v => set({ arrive: v })} />
       <DateField label="Leaves on" min={form.arrive || today()} value={form.leave} onChange={v => set({ leave: v })} />
-      <People choose people={people} days={{ arrive: form.arrive, leave: form.leave, same }} onChange={setPeople} onSame={setSame} max={page.endDate} />
+      <People choose people={people} days={{ arrive: form.arrive, leave: form.leave }} same={same} onChange={setPeople} onSame={setSame} max={page.endDate} />
       <TextArea label="Anything we should know? (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       {/* People don't see this one; programs that fill in every form do */}
       <div className="sr-only" aria-hidden><input tabIndex={-1} autoComplete="off" name="website" value={form.website} onChange={e => set({ website: e.target.value })} /></div>

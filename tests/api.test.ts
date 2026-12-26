@@ -101,7 +101,7 @@ describe.each(backends)('%s', (name, make) => {
   }, 60_000);
   afterAll(() => backend.stop());
 
-  const guest = (over = {}) => ({ roomNo: 'T-1', guestName: 'Asha Patel', gender: 'Female', city: 'Surat', contact: '98 765', ...over });
+  const guest = (over = {}) => ({ roomNo: 'T-1', guestName: 'Asha Patel', gender: 'Female', city: 'Surat', contact: '98765 43210', ...over });
   const ok = async (who: Who, method: string, path: string, body?: unknown, event = main) => {
     const res = await api.call(who, method, path, body, event);
     expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
@@ -208,8 +208,8 @@ describe.each(backends)('%s', (name, make) => {
   });
 
   it('keeps Gujarati names and refuses bad input', async () => {
-    const b = await ok('desk', 'POST', '/api/bookings', guest({ guestName: '  રમેશભાઈ પટેલ 12૩ ', contact: '+91 98x7' }));
-    expect(b).toMatchObject({ guestName: 'રમેશભાઈ પટેલ', contact: '+91 987' });
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ guestName: '  રમેશભાઈ પટેલ 12૩ ', contact: '+91 98765-43210' }));
+    expect(b).toMatchObject({ guestName: 'રમેશભાઈ પટેલ', contact: '9876543210' });
     for (const wrong of [
       { guestName: '123' }, { roomNo: '' }, { checkIn: '2026-02-30' }, { estCheckOut: addDays(now, -5) },
       { gender: 'x' }, { pillow: -1 }, { pillow: 1.5 },
@@ -228,6 +228,21 @@ describe.each(backends)('%s', (name, make) => {
     expect(clash).toMatchObject({ status: 409, body: { code: 'CHANGED' } });
     expect((await api.call('owner', 'PUT', `/api/bookings/${b.id}`, { checkOut: addDays(now, -9) })).status).toBe(400);
     expect((await api.call('owner', 'PUT', `/api/bookings/${crypto.randomUUID()}`, {})).status).toBe(404);
+  });
+
+  it('takes phone numbers of ten digits, one for each of a family', async () => {
+    await ok('editor', 'POST', '/api/rooms', { number: 'PH-1', capacity: 5 });
+    for (const contact of ['98765', '987654321012', 'call me']) {
+      expect(await api.call('desk', 'POST', '/api/bookings', guest({ roomNo: 'PH-1', contact }))).toMatchObject({ status: 400, body: { error: 'A phone number has 10 digits' } });
+    }
+    expect((await api.call('editor', 'POST', '/api/staff', { name: 'Short', phone: '123' })).status).toBe(400);
+    const lead = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'PH-1', guestName: 'Phone One', city: 'Phoneville', contact: '09811122233',
+      people: [{ guestName: 'Phone Same', gender: 'Male' }, { guestName: 'Phone Own', gender: 'Male', contact: '98222 33344' }, { guestName: 'Phone None', gender: 'Male', contact: '' }] }));
+    const list = (await ok('editor', 'GET', '/api/bookings?city=Phoneville')).data as { guestName: string; contact: string }[];
+    expect(Object.fromEntries(list.map(b => [b.guestName, b.contact]))).toEqual({ 'Phone One': '9811122233', 'Phone Same': '9811122233', 'Phone Own': '9822233344', 'Phone None': '' });
+    expect((await ok('editor', 'GET', '/api/guests?q=%2B91%2098222%2033344')).data).toEqual([expect.objectContaining({ name: 'Phone Own' })]);
+    expect((await api.call('editor', 'PUT', `/api/bookings/${lead.id}`, { contact: '12' })).status).toBe(400);
+    expect((await ok('editor', 'PUT', `/api/bookings/${lead.id}`, { contact: '' })).contact).toBe('');
   });
 
   it('offers the rooms and cities in history, and finds by them and by room type', async () => {
@@ -386,7 +401,7 @@ describe.each(backends)('%s', (name, make) => {
     });
 
     it('adds up for a guest, for today and for the event', async () => {
-      const contact = '11 22 33';
+      const contact = '11223 34455';
       await book({ guestName: 'Two Stays', contact, paid: true, amountPaid: 550 });
       await book({ guestName: 'Two Stays', contact });
       expect((await ok('editor', 'GET', '/api/guests?q=Two')).data[0]).toMatchObject({ stays: 2, paid: 550, due: 600 });
@@ -410,7 +425,7 @@ describe.each(backends)('%s', (name, make) => {
   });
 
   it('manages staff without passwords', async () => {
-    const s = await ok('editor', 'POST', '/api/staff', { name: 'Smita', phone: '123', password: 'secret' });
+    const s = await ok('editor', 'POST', '/api/staff', { name: 'Smita', phone: '૯૮૭૬૫ ૪૩૨૧૦', password: 'secret' });
     expect(JSON.stringify(s)).not.toContain('secret');
     expect((await ok('editor', 'PUT', `/api/staff/${s.id}`, { phone: '' })).phone).toBe('');
     await ok('editor', 'DELETE', `/api/staff/${s.id}`);
@@ -760,7 +775,7 @@ describe.each(backends)('%s', (name, make) => {
       expect((await ask()).status).toBe(429);
       const { requests } = await list();
       expect(requests).toHaveLength(3);
-      expect(requests[0]).toMatchObject({ status: 'New', contact: '98765 43210', arrive: day(1), roomType: '' });
+      expect(requests[0]).toMatchObject({ status: 'New', contact: '9876543210', arrive: day(1), roomType: '' });
       expect((await api.call('viewer', 'GET', '/api/requests')).status).toBe(403);
     });
 
@@ -848,16 +863,17 @@ describe.each(backends)('%s', (name, make) => {
       const ask = (people: object[]) => api.call(null, 'POST', `/api/public/${token}`, { people, contact: '90000 11111', city: 'Asktown', arrive: day(1), leave: day(3) });
       expect((await ask([man, { ...woman, arrive: day(2), leave: day(1) }])).body.error).toBe('Rekha Woman: The departure date is before the arrival date');
       expect((await ask([man, { ...woman, arrive: day(99) }])).status).toBe(400);
-      expect((await ask([man, { ...woman, arrive: day(2), leave: day(5) }])).status).toBeLessThan(300);
-      const mine = async () => (await ok('desk', 'GET', '/api/requests')).requests.find((x: { contact: string }) => x.contact === '90000 11111');
+      expect((await ask([man, { ...woman, contact: '55' }])).status).toBe(400);
+      expect((await ask([man, { ...woman, contact: '90000 22222', arrive: day(2), leave: day(5) }])).status).toBeLessThan(300);
+      const mine = async () => (await ok('desk', 'GET', '/api/requests')).requests.find((x: { contact: string }) => x.contact === '9000011111');
       const r = await mine();
-      expect(r).toMatchObject({ arrive: day(1), leave: day(5), people: [{ arrive: day(1), leave: day(3) }, { arrive: day(2), leave: day(5) }] });
+      expect(r).toMatchObject({ arrive: day(1), leave: day(5), people: [{ contact: '9000011111', arrive: day(1), leave: day(3) }, { contact: '9000022222', arrive: day(2), leave: day(5) }] });
       await ok('editor', 'POST', '/api/rooms', { number: 'WOM-2', capacity: 2, forGender: 'Female' });
       expect((await api.call('desk', 'POST', `/api/requests/${r.id}/approve`, { roomNo: 'MEN-1' })).status).toBe(409);
       await ok('desk', 'POST', `/api/requests/${r.id}/approve`, { roomNos: ['MEN-1', 'WOM-2'] });
       const list = (await ok('editor', 'GET', '/api/bookings?city=Asktown')).data;
-      expect(list.find((b: { gender: string }) => b.gender === 'Male')).toMatchObject({ roomNo: 'MEN-1', estCheckIn: day(1), estCheckOut: day(3) });
-      expect(list.find((b: { gender: string }) => b.gender === 'Female')).toMatchObject({ roomNo: 'WOM-2', estCheckIn: day(2), estCheckOut: day(5) });
+      expect(list.find((b: { gender: string }) => b.gender === 'Male')).toMatchObject({ roomNo: 'MEN-1', contact: '9000011111', estCheckIn: day(1), estCheckOut: day(3) });
+      expect(list.find((b: { gender: string }) => b.gender === 'Female')).toMatchObject({ roomNo: 'WOM-2', contact: '9000022222', estCheckIn: day(2), estCheckOut: day(5) });
       expect(await mine()).toMatchObject({ status: 'Approved', roomNo: 'MEN-1, WOM-2' });
     });
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   addBedding, askOnce, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkPayment, checkRoomChange, checkRoomCanTake, editBooking, familyBookings,
-  HttpError, historyChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
+  HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, NO_BEDDING, nothingSaved, paging, planGuests, reportRange, splitPayment, takesBed, unpaid, type BookingFields, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
 import type { BeddingState, Booking, GuestSummary, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
@@ -269,7 +269,7 @@ export async function choices(event: string) {
 /** One line per guest, taken from their bookings. */
 export async function guests(event: string, query: Query): Promise<Page<GuestSummary>> {
   const { page, pageSize, offset } = paging(query);
-  const q = bookingFilters({ name: query.q }).name;
+  const q = guestSearch(query.q);
   const { rows } = await getPool().query(
     `WITH g AS (
        SELECT DISTINCT ON (LOWER(guest_name), contact)

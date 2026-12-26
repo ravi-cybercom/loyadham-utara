@@ -20,7 +20,7 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 
 ## Also in the box
 
-- **Families:** one form for up to 20 people, in one room or in separate rooms for men and women, with one payment shared out among them. They can have the same dates or their own, and arrive, leave and cancel together or one by one.
+- **Families:** one form for up to 20 people, in one room or in separate rooms for men and women, with one payment shared out among them. They can have the same phone number and dates or their own, and arrive, leave and cancel together or one by one.
 - **Rooms for men and for women:** a room is for anyone, only men or only women. Nobody else gets a bed there, except children, who can stay with either parent.
 - **Bedding:** **Services > Bedding** shows how many mattresses, pillows and blankets are left, and who left without giving theirs back.
 - **WhatsApp:** opens a chat with the receipt already written. Someone still presses Send there; nothing is sent by itself.

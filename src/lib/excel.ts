@@ -133,7 +133,7 @@ export const GUEST_INPUTS: Input[] = [
   { field: 'gender', heads: ['Gender'], example: 'Female', read: word({ m: 'Male', male: 'Male', f: 'Female', female: 'Female', o: 'Other', other: 'Other', પુરુષ: 'Male', સ્ત્રી: 'Female', અન્ય: 'Other' }) },
   { field: 'ageCategory', heads: ['Age group', 'Age'], example: 'Adult', width: 12, read: word({ adult: 'Adult', child: 'Child', પુખ્ત: 'Adult', બાળક: 'Child' }) },
   { field: 'city', heads: ['City'], example: 'Surat', width: 14 },
-  { field: 'contact', heads: ['Phone', 'Mobile', 'Contact'], example: '98765 43210', width: 15 },
+  { field: 'contact', heads: ['Phone', 'Mobile', 'Contact'], example: '9876543210', width: 15 },
   { field: 'arrive', heads: ['Arrives on', 'Arrival', 'Check in', 'Checked in'], example: 'today', width: 13, read: readDay },
   { field: 'leave', heads: ['Leaves on', 'Departure', 'Check out'], example: '', width: 13, read: readDay },
   { field: 'family', heads: ['Family'], example: 'Patel 1', width: 12 },

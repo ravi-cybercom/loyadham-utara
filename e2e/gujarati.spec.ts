@@ -80,6 +80,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('combobox', { name: 'સ્ત્રી/પુરુષ' }).last().click();
   await page.getByRole('option', { name: 'સ્ત્રી', exact: true }).click();
   await page.getByRole('checkbox', { name: /^બધા માટે સરખી તારીખ/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^બધા માટે સરખો ફોન/ }).uncheck();
   await check('booking-paid');
   await page.getByRole('button', { name: /નું ચેક આઉટ$/ }).first().click();
   await shot('check-out');
@@ -160,7 +161,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await check('public-page');
   await page.getByLabel('તમારું નામ').fill('આશા પટેલ');
   await page.getByLabel('મહેમાન 2નું નામ').fill('ભરત પટેલ');
-  await page.getByLabel('ફોન').fill('98765 43210');
+  await page.getByLabel('ફોન', { exact: true }).first().fill('98765 43210');
   await page.getByRole('button', { name: 'આગમન તારીખ માટે કેલેન્ડર ખોલો' }).click();
   await page.getByRole('button', { name: 'આજે', exact: true }).click();
   await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
@@ -170,6 +171,7 @@ test('every page in Gujarati', async ({ page }, info) => {
     await page.getByRole('option', { name: gender, exact: true }).click();
   }
   await page.getByRole('checkbox', { name: /^બધા માટે સરખી તારીખ/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^બધા માટે સરખો ફોન/ }).uncheck();
   await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
   await expect(page.getByText('તમારી વિનંતી મોકલાઈ ગઈ')).toBeVisible();
   const back = page.url();

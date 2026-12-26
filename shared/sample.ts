@@ -70,7 +70,7 @@ export function sampleData(now = today()): Sample {
       gender: female ? 'Female' : 'Male',
       ageCategory: next() < 0.14 ? 'Child' : 'Adult',
       // 00000 can't start a real Indian mobile number
-      contact: `00000 ${String(between(10000, 99999))}`,
+      contact: `00000${String(between(10000, 99999))}`,
       city: pick(CITIES),
     };
   };
@@ -146,11 +146,11 @@ export function sampleData(now = today()): Sample {
       ticket('A-101', 'Cleaning', 'Deep clean needed after checkout', 'Medium', 'Completed', 6, 'Housekeeping'),
     ],
     staff: [
-      { name: 'Harish Vyas', role: 'Utara coordinator', department: 'Management', email: '', phone: '00000 11111', shift: 'Morning', status: 'Active', joinDate: addDays(now, -400) },
-      { name: 'Smita Raval', role: 'Front desk', department: 'Front Office', email: '', phone: '00000 22222', shift: 'Morning', status: 'Active', joinDate: addDays(now, -200) },
-      { name: 'Ketan Bhatt', role: 'Front desk', department: 'Front Office', email: '', phone: '00000 33333', shift: 'Evening', status: 'Active', joinDate: addDays(now, -90) },
-      { name: 'Lata Chauhan', role: 'Bedding store', department: 'Housekeeping', email: '', phone: '00000 44444', shift: 'Morning', status: 'On Leave', joinDate: addDays(now, -120) },
-      { name: 'Yash Gohil', role: 'Electrician', department: 'Engineering', email: '', phone: '00000 55555', shift: 'Night', status: 'Active', joinDate: addDays(now, -30) },
+      { name: 'Harish Vyas', role: 'Utara coordinator', department: 'Management', email: '', phone: '0000011111', shift: 'Morning', status: 'Active', joinDate: addDays(now, -400) },
+      { name: 'Smita Raval', role: 'Front desk', department: 'Front Office', email: '', phone: '0000022222', shift: 'Morning', status: 'Active', joinDate: addDays(now, -200) },
+      { name: 'Ketan Bhatt', role: 'Front desk', department: 'Front Office', email: '', phone: '0000033333', shift: 'Evening', status: 'Active', joinDate: addDays(now, -90) },
+      { name: 'Lata Chauhan', role: 'Bedding store', department: 'Housekeeping', email: '', phone: '0000044444', shift: 'Morning', status: 'On Leave', joinDate: addDays(now, -120) },
+      { name: 'Yash Gohil', role: 'Electrician', department: 'Engineering', email: '', phone: '0000055555', shift: 'Night', status: 'Active', joinDate: addDays(now, -30) },
     ],
   };
 }

@@ -4,7 +4,7 @@ import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shar
 import { addDays, today } from '../../shared/dates';
 import {
   addBedding, amountDue, askOnce, beddingCount, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, historyChoices, inRoomFor, isFull, moveAll, paymentOf,
+  checkRequest, checkRoom, checkRoomCanTake, checkRoomChange, checkSetting, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestSearch, historyChoices, inRoomFor, isFull, moveAll, paymentOf,
   needsRepair, NO_BEDDING, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment,
   takesBed, unpaid, type BookingFields, type Place, type Step,
 } from '../../shared/rules';
@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v7';
+const KEY = 'utara-test-data-v8';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -303,7 +303,7 @@ const handlers: Record<RouteKey, Handler> = {
     buildReport(data.bookings, new Map(data.rooms.map(r => [r.number, r.dormName])), reportRange(query)),
 
   'GET /api/guests': ({ data, query }) => {
-    const q = bookingFilters({ name: query.q }).name;
+    const q = guestSearch(query.q);
     const people = new Map<string, GuestSummary>();
     const rows = data.bookings
       .filter(b => b.status !== 'Cancelled' && (!q || has(b.guestName, q) || has(b.contact, q) || has(b.city, q)))

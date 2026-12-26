@@ -1,6 +1,6 @@
 // Pieces that more than one page uses to show and move bookings.
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { BedDouble, Check, Clock, MessageCircle, TriangleAlert, Users } from 'lucide-react';
+import { BedDouble, Check, Clock, MessageCircle, TriangleAlert } from 'lucide-react';
 import { showNear } from '../../shared/dates';
 import { ROUTES } from '../../shared/access';
 import { addBedding, amountDue, beddingCount, dueOut, dueState, NO_BEDDING, occupancyStatus, rupees } from '../../shared/rules';
@@ -176,7 +176,6 @@ export function GuestRow({ booking: b, room, act, all, children }: { booking: Bo
           {b.status === 'Reserved' && !room && <Chip tone="blue">Reserved</Chip>}
           <DueChip booking={b} />
           <PayChip booking={b} />
-          {family.length > 1 && <Chip tone="grey" icon={Users}>Family of {family.length}</Chip>}
         </div>
         <div className="text-[14px] text-muted"><Facts of={[...person(b), b.contact]} /></div>
         <div className="text-[14px] text-muted"><Facts of={stayLine(b)} /></div>

@@ -16,8 +16,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: { trace: 'retain-on-failure', timezoneId: 'Asia/Kolkata', locale: 'en-GB' },
   projects: [
-    { name: 'computer', testMatch: pages, use: { ...devices['Desktop Chrome'], ...site(4100) } },
-    { name: 'phone', testMatch: pages, use: { ...devices['Pixel 7'], ...site(4100) } },
+    { name: 'computer', testMatch: pages, fullyParallel: true, use: { ...devices['Desktop Chrome'], ...site(4100) } },
+    { name: 'phone', testMatch: pages, fullyParallel: true, use: { ...devices['Pixel 7'], ...site(4100) } },
     ...(real ? [{ name: 'real server', testMatch: 'server.spec.ts', use: { ...devices['Desktop Chrome'], ...site(4200) } }] : []),
   ],
   webServer: [

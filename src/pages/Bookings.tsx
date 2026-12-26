@@ -9,11 +9,11 @@ import { ImportDialog } from '../components/excel';
 import { DateField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, payBody, PaymentFields, payNote } from '../components/payments';
 import { roomsOf } from '../components/family';
-import { People, type Member } from '../components/people';
+import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
 import RequestList, { shareOut } from '../components/requests';
 import { toast } from '../components/toast';
-import { Bedding, Button, Count, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, Segments, TextArea, TextField } from '../components/ui';
+import { Bedding, Button, Count, Empty, IconButton, Loaded, NO_EXTRAS, Notice, PageHead, PhoneField, Segments, TextArea, TextField } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
@@ -64,7 +64,7 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const walkIn = kind === 'Walk-In';
   const [people, setPeople] = useState<Member[]>([]);
-  const [same, setSame] = useState(true);
+  const [same, setSame] = useState(ALL_SAME);
   // Until someone picks a gender, a men's or women's room picks it for them
   const [picked, setPicked] = useState(false);
   const everyone = [form, ...people];
@@ -83,23 +83,27 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
 
   const save = useForceable(async force => {
     const [roomNo, ...theirs] = plan.roomNos;
-    const members = people.map(({ arrive, leave, ...p }, i) => ({ ...p, roomNo: theirs[i], ...(same ? {} : { ...(walkIn ? {} : { estCheckIn: arrive }), estCheckOut: leave }) }));
+    const members = people.map((p, i) => ({
+      guestName: p.guestName, gender: p.gender, ageCategory: p.ageCategory, ...ownPhone(p, same), roomNo: theirs[i],
+      ...(same.dates ? {} : { ...(walkIn ? {} : { estCheckIn: p.arrive }), estCheckOut: p.leave }),
+    }));
     const b = await api<Booking>('POST', '/api/bookings', { ...form, roomNo, people: members, ...(total ? payBody(pay) : {}), bookingType: kind, force });
     refresh();
     toast(`${b.guestName}${people.length ? ` and ${people.length} more are` : ' is'} ${walkIn ? 'checked in to' : 'booked into'} ${[...new Set(plan.roomNos)].join(', ')}`);
     // The receipt needs only what the form just sent
     setSaved(shareOut(b, everyone.map((p, i) => ({
       guestName: i ? p.guestName : b.guestName, roomNo: plan.roomNos[i],
-      ...(i && !same ? { ...(walkIn ? {} : { estCheckIn: people[i - 1].arrive }), estCheckOut: people[i - 1].leave } : {}),
+      ...(i && !same.dates ? { ...(walkIn ? {} : { estCheckIn: people[i - 1].arrive }), estCheckOut: people[i - 1].leave } : {}),
     })), total, pay));
+    // Everything starts empty again for the next guest
+    setForm(blank(kind));
     setPeople([]);
-    setSame(true);
+    setSame(ALL_SAME);
     setPicked(false);
-    // The next family often comes from the same place, so the room, city and dates stay
-    plan.next(roomNo);
+    plan.reset();
     setPay(NOT_PAID);
-    setForm(f => ({ ...f, guestName: '', contact: '', notes: '', ...NO_EXTRAS }));
-    document.getElementById('guest-name')?.focus();
+    // After the question about a full room is gone, if there was one
+    setTimeout(() => document.getElementById('guest-name')?.focus(), 50);
   });
   const roomFields = <RoomPlanFields plan={plan} onPick={r => {
     setPay(NOT_PAID);
@@ -120,12 +124,12 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
         <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => { set({ gender: v }); setPicked(true); }} />
         <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
         <TextField label="City" maxLength={50} value={form.city} onChange={e => set({ city: e.target.value })} />
-        <TextField label="Phone" type="tel" inputMode="tel" maxLength={20} value={form.contact} onChange={e => set({ contact: e.target.value })} />
+        <PhoneField value={form.contact} onChange={contact => set({ contact })} />
         {walkIn
           ? <DateField label="Check-in date" required max={today()} value={form.checkIn} onChange={v => set({ checkIn: v })} />
           : <DateField label="Arrives on" required min={today()} value={form.estCheckIn} onChange={v => set({ estCheckIn: v })} />}
         <DateField label="Leaves on" min={arrival || today()} value={form.estCheckOut} onChange={v => set({ estCheckOut: v })} />
-        <People people={people} days={{ arrive: arrival, leave: form.estCheckOut, same }} onChange={setPeople} onSame={setSame} arrives={!walkIn} />
+        <People people={people} days={{ arrive: arrival, leave: form.estCheckOut }} same={same} onChange={setPeople} onSame={setSame} arrives={!walkIn} />
         {plan.mixed && roomFields}
         {walkIn && <Bedding value={form} onChange={extras => set(extras)} hint={left} />}
         {total > 0 && <PaymentFields price={total} people={people.length + 1} note={payNote({ guestName: form.guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}

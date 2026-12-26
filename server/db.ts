@@ -239,6 +239,14 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_bookings_check_out ON bookings(check_out DESC);
   CREATE INDEX IF NOT EXISTS idx_maint_room ON maintenance_tickets(room_no);
   CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(timestamp DESC);
+
+  -- Phone numbers are ten digits: +91, a leading 0, spaces and dashes go
+  UPDATE bookings SET contact = RIGHT(REGEXP_REPLACE(contact, '\\D', '', 'g'), 10)
+    WHERE contact !~ '^\\d{10}$' AND REGEXP_REPLACE(contact, '\\D', '', 'g') ~ '^(91|0)?\\d{10}$';
+  UPDATE requests SET contact = RIGHT(REGEXP_REPLACE(contact, '\\D', '', 'g'), 10)
+    WHERE contact !~ '^\\d{10}$' AND REGEXP_REPLACE(contact, '\\D', '', 'g') ~ '^(91|0)?\\d{10}$';
+  UPDATE staff SET phone = RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10)
+    WHERE phone !~ '^\\d{10}$' AND REGEXP_REPLACE(phone, '\\D', '', 'g') ~ '^(91|0)?\\d{10}$';
 `;
 
 // Only this server may read the tables. Neon's Data API, if someone turns it on, gives
@@ -369,8 +377,8 @@ export const toBooking = (r: Row): Booking => ({
 export const toRequest = (r: Row): GuestRequest => ({
   id: r.id,
   createdAt: r.created_at.toISOString(),
-  // Before everyone had days of their own, the request held them for all
-  people: r.people.map((p: Row) => ({ ...p, arrive: p.arrive ?? r.arrive, leave: p.leave ?? r.leave ?? '' })),
+  // Before everyone had days and a phone of their own, the request held them for all
+  people: r.people.map((p: Row) => ({ ...p, arrive: p.arrive ?? r.arrive, leave: p.leave ?? r.leave ?? '', contact: p.contact ?? r.contact })),
   contact: r.contact,
   city: r.city,
   arrive: r.arrive,
