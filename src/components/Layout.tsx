@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Menu, Moon, RefreshCw, RotateCcw, Sun } from 'lucide-react';
 import { refreshMe, TEST_MODE } from '../lib/api';
+import { useChanges } from '../lib/changes';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent, useSession } from '../lib/session';
 import { useTheme } from '../lib/theme';
@@ -61,6 +62,7 @@ export default function Layout() {
   const [resetting, setResetting] = useState(false);
   const [spin, setSpin] = useState(false);
   const { pathname } = useLocation();
+  useChanges();
   const main = useRef<HTMLElement>(null);
   const event = useEvent();
   const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) && event ? '/api/maintenance' : null);

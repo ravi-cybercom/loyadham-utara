@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api';
+import { api, forgetAnswers } from './api';
 import { useSession } from './session';
 
 // What each address last answered in each event, so a page opens with it and then updates.
 const cache = new Map<string, unknown>();
-export const clearCache = () => cache.clear();
+export const clearCache = () => { cache.clear(); forgetAnswers(); };
 
 const REFRESH = 'utara-refresh';
 /** Tells every open page to load again, after a change or a press of Refresh. */
 export const refresh = () => window.dispatchEvent(new Event(REFRESH));
-
-const EVERY = 60_000;
 
 /** `keep` leaves the last page or search on the screen until the next one is here. */
 export function useApi<T>(path: string | null, keep = false) {
@@ -42,17 +40,12 @@ export function useApi<T>(path: string | null, keep = false) {
   useEffect(() => {
     let current = true;
     const run = () => { if (current) void load(); };
-    const whenSeen = () => { if (document.visibilityState === 'visible') run(); };
     run();
-    // Other desks change the same data, so keep it up to date
-    const timer = setInterval(whenSeen, EVERY);
+    // Also when another desk changed something: see changes.ts
     window.addEventListener(REFRESH, run);
-    document.addEventListener('visibilitychange', whenSeen);
     return () => {
       current = false;
-      clearInterval(timer);
       window.removeEventListener(REFRESH, run);
-      document.removeEventListener('visibilitychange', whenSeen);
     };
   }, [load]);
 

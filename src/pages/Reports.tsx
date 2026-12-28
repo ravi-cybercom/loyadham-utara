@@ -54,19 +54,19 @@ export default function Reports() {
               <h3 className="px-5 pt-4 pb-1 text-[16px] max-sm:px-3">Still to receive</h3>
               {r.money.due ? (
                 <Scroll label="Still to receive">
-                  <table className="table">
+                  <table className="table table-cards">
                     <thead><tr><th>When</th><th className="num">Guests</th><th className="num">Still to receive</th><th className="num">Paid so far</th><th className="num">Price</th><th className="num">Paid a part</th></tr></thead>
-                    <tbody>{r.money.coming.filter(c => c.guests).map(c => <tr key={c.status}><td><span className="font-semibold">{COMING[c.status][0]}</span><span className="block text-[13px] text-muted">{COMING[c.status][1]}</span></td><ComingCells of={c} /></tr>)}</tbody>
-                    <tfoot><tr className="font-semibold total-row"><td>Total</td><ComingCells of={r.money.coming.reduce((a, c) => ({ ...a, guests: a.guests + c.guests, part: a.part + c.part, price: a.price + c.price, paid: a.paid + c.paid, due: a.due + c.due }))} /></tr></tfoot>
+                    <tbody>{r.money.coming.filter(c => c.guests).map(c => <tr key={c.status}><td className="lead"><div><span className="font-semibold">{COMING[c.status][0]}</span><span className="block text-[13px] text-muted">{COMING[c.status][1]}</span></div></td><ComingCells of={c} /></tr>)}</tbody>
+                    <tfoot><tr className="font-semibold total-row"><td className="lead">Total</td><ComingCells of={r.money.coming.reduce((a, c) => ({ ...a, guests: a.guests + c.guests, part: a.part + c.part, price: a.price + c.price, paid: a.paid + c.paid, due: a.due + c.due }))} /></tr></tfoot>
                   </table>
                 </Scroll>
               ) : <p className="px-5 pb-4 text-muted">Everyone has paid</p>}
               <h3 className="border-t border-line px-5 pt-4 pb-1 text-[16px] max-sm:px-3">By building</h3>
               <Scroll label="Payments by building">
-                <table className="table">
+                <table className="table table-cards">
                   <thead><tr><th>Building</th><th className="num">Guests paid</th><th className="num">Total paid</th><th className="num">Cash</th><th className="num">UPI</th><th className="num">Discount</th><th className="num">Guests who owe</th><th className="num">Still to receive</th></tr></thead>
-                  <tbody>{r.money.buildings.map(b => <tr key={b.name}><td className="font-semibold">{b.name}</td><MoneyCells of={b} /></tr>)}</tbody>
-                  <tfoot><tr className="font-semibold total-row"><td>Total</td><MoneyCells of={r.money} /></tr></tfoot>
+                  <tbody>{r.money.buildings.map(b => <tr key={b.name}><td className="lead font-semibold">{b.name}</td><MoneyCells of={b} /></tr>)}</tbody>
+                  <tfoot><tr className="font-semibold total-row"><td className="lead">Total</td><MoneyCells of={r.money} /></tr></tfoot>
                 </table>
               </Scroll>
               <p className="border-t border-line px-5 py-3 text-[14px] text-muted">Total paid and discounts are for these dates. Still to receive counts every guest who owes, from any date.{r.money.collected > r.money.cash + r.money.upi && ` For ${rupees(r.money.collected - r.money.cash - r.money.upi)} nobody noted cash or UPI.`}</p>
@@ -124,15 +124,15 @@ const Part = ({ id, title, children }: { id: string; title: string; children: Re
 );
 
 const MoneyCells = ({ of: m }: { of: Money }) => <>
-  <td className="num">{m.payments || '–'}</td><td className="num">{m.collected ? rupees(m.collected) : '–'}</td><td className="num">{m.cash ? rupees(m.cash) : '–'}</td><td className="num">{m.upi ? rupees(m.upi) : '–'}</td><td className="num">{m.discount ? rupees(m.discount) : '–'}</td>
-  <td className="num">{m.unpaid || '–'}</td><td className="num">{m.due ? rupees(m.due) : '–'}</td>
+  <td data-label="Guests paid" className="num">{m.payments || '–'}</td><td data-label="Total paid" className="num">{m.collected ? rupees(m.collected) : '–'}</td><td data-label="Cash" className="num">{m.cash ? rupees(m.cash) : '–'}</td><td data-label="UPI" className="num">{m.upi ? rupees(m.upi) : '–'}</td><td data-label="Discount" className="num">{m.discount ? rupees(m.discount) : '–'}</td>
+  <td data-label="Guests who owe" className="num">{m.unpaid || '–'}</td><td data-label="Still to receive" className="num">{m.due ? rupees(m.due) : '–'}</td>
 </>;
 
 const COMING = {
   'Checked In': ['At check-out', 'Guests staying now'], Reserved: ['On arrival or later', 'Reservations'], 'Checked Out': ['After check-out', 'Left without paying it all'],
 } as const;
 const ComingCells = ({ of: c }: { of: Coming }) => <>
-  <td className="num">{c.guests}</td><td className="num font-semibold">{rupees(c.due)}</td><td className="num">{c.paid ? rupees(c.paid) : '–'}</td><td className="num">{rupees(c.price)}</td><td className="num">{c.part || '–'}</td>
+  <td data-label="Guests" className="num">{c.guests}</td><td data-label="Still to receive" className="num font-semibold">{rupees(c.due)}</td><td data-label="Paid so far" className="num">{c.paid ? rupees(c.paid) : '–'}</td><td data-label="Price" className="num">{rupees(c.price)}</td><td data-label="Paid a part" className="num">{c.part || '–'}</td>
 </>;
 
 const sum = (list: GenderCount[]) => list.reduce(

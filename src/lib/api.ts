@@ -35,7 +35,14 @@ export async function refreshMe() {
   if (me && useSession.getState().token === token) useSession.getState().setMe(me);
 }
 
+// What the server last answered, with its mark. It then says only "the same" when nothing changed.
+const answers = new Map<string, { tag: string; data: unknown }>();
+export const forgetAnswers = () => answers.clear();
+const KEPT = 40;
+
 async function send<T>(method: string, path: string, body: unknown, token: string | null, eventId: string | null): Promise<T> {
+  const key = `${eventId} ${path}`;
+  const old = method === 'GET' ? answers.get(key) : undefined;
   let res: Response;
   try {
     res = await fetch(BASE + path, {
@@ -44,6 +51,7 @@ async function send<T>(method: string, path: string, body: unknown, token: strin
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(eventId ? { 'X-Event': eventId } : {}),
+        ...(old ? { 'If-None-Match': old.tag } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
@@ -51,7 +59,14 @@ async function send<T>(method: string, path: string, body: unknown, token: strin
   } catch {
     throw new HttpError(0, navigator.onLine ? 'Can’t reach the server. Please try again.' : 'You’re offline. Check your connection and try again.');
   }
+  if (res.status === 304 && old) return structuredClone(old.data) as T;
   const data = await res.json().catch(() => null);
   if (!res.ok || data === null) throw new HttpError(res.ok ? 502 : res.status, data?.error ?? 'The server gave an answer this site can’t read.', data?.code);
+  const tag = res.headers.get('ETag');
+  if (method === 'GET' && tag) {
+    answers.delete(key); // so that the newest is last
+    answers.set(key, { tag, data });
+    if (answers.size > KEPT) answers.delete(answers.keys().next().value!);
+  }
   return data as T;
 }

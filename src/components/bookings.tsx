@@ -318,8 +318,7 @@ function RoomHint({ room }: { room: RoomWithCounts }) {
   const status = occupancyStatus(taken, room.capacity);
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <BedDouble size={15} className="flex-none" aria-hidden />
-      <span>      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}</span>
+      <span className="flex gap-1.5"><BedDouble size={15} className="mt-0.5 flex-none" aria-hidden /><span>      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}</span></span>
       {room.badges.map(b => <Badge key={b} name={b} />)}
       <ForChip room={room} />
     </span>

@@ -48,14 +48,44 @@ test('first Owner signs in, changes the password, sets up a room and checks a gu
   await page.getByRole('button', { name: 'Go back' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Bookings' })).toBeVisible();
 
-  // A second device sees it, and is signed out when its token stops working
+  // A second device sees it, also what changes later, and is signed out when its token stops working
   const other = await (await browser.newContext()).newPage();
+  await other.clock.install();
+  const answers: string[] = [];
+  other.on('response', r => { if (r.url().includes('/api/') && r.request().method() === 'GET') answers.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   await other.goto(page.url().split('#')[0]);
   await other.getByLabel('Email').fill('first@example.org');
   await other.getByRole('textbox', { name: 'Password' }).fill('my own long password');
   await other.getByRole('button', { name: 'Sign in' }).click();
   await other.getByRole('link', { name: 'Occupancy' }).first().click();
   await expect(other.getByRole('button', { name: /^R-7/ })).toBeVisible();
+  await open(page, '/bookings', 'Bookings');
+  await page.getByRole('combobox', { name: 'Room', exact: true }).fill('R-7');
+  await page.getByRole('option', { name: /^R-7/ }).click();
+  await page.getByLabel('Guest’s name').fill('Second Guest');
+  await page.getByRole('button', { name: 'Check in', exact: true }).last().click();
+  await expect(page.getByText(/^Second Guest is checked in/)).toBeVisible();
+  await expect.poll(() => answers.filter(a => a === '200 /api/changes').length).toBe(1);
+  await other.clock.runFor(66_000);
+  await expect(other.getByRole('button', { name: /^R-7/ })).toContainText('2 of');
+  // Nothing changed since: one small question, and no list. After a while with nobody there, not even that.
+  await other.clock.runFor(5000);
+  answers.length = 0;
+  await other.clock.runFor(61_000);
+  await expect.poll(() => answers).toHaveLength(1);
+  expect(answers[0]).toMatch(/\/api\/changes$/);
+  await other.clock.runFor(10 * 60_000);
+  await other.waitForTimeout(500);
+  answers.length = 0;
+  await other.clock.runFor(5 * 60_000);
+  await other.waitForTimeout(500);
+  expect(answers).toEqual([]);
+  await other.mouse.move(200, 200);
+  await expect.poll(() => answers.length).toBe(1);
+  // Loading again without a change brings no list either
+  answers.length = 0;
+  await other.getByRole('button', { name: 'Load again' }).click();
+  await expect.poll(() => answers).toContain('304 /api/dashboard');
   execFileSync('npm', ['run', '-s', 'create-owner', '--', 'first@example.org', 'First Owner']);
   await other.getByRole('button', { name: 'Load again' }).click();
   await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();

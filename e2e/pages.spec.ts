@@ -59,7 +59,7 @@ test('every page with the small side menu', async ({ page, isMobile }, info) => 
     }
     // Every column of the guests fits beside the whole menu too
     await open(page, '/guests', 'Guests');
-    if (size.width > 1280) expect(await page.getByRole('region', { name: 'Bookings' }).evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.getByRole('region', { name: 'Bookings' }).evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
   }
   await page.getByRole('button', { name: 'Make the menu small' }).click();
   expect((await page.locator('aside').boundingBox())!.width).toBe(72);
