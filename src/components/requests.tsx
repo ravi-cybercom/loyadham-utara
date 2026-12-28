@@ -1,63 +1,92 @@
 // What guests asked for on the public page, and the link to that page.
 import { useState } from 'react';
-import { Copy, ExternalLink, Inbox, MessageCircle, Phone } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate, showNear } from '../../shared/dates';
-import type { Booking, GuestRequest, Requests, RoomWithCounts } from '../../shared/types';
+import { rupees } from '../../shared/rules';
+import type { Ask, Booking, GuestRequest, RequestForm, Requests, RoomWithCounts } from '../../shared/types';
 import { t } from '../i18n';
 import { api } from '../lib/api';
-import { refresh, useApi } from '../lib/data';
+import { refresh } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { useWho } from '../lib/who';
 import { whatsApp } from '../lib/whatsapp';
 import { BadgeField, useBadges } from './badge';
-import { useForceable } from './bookings';
+import { useForceable, WhatsAppLink } from './bookings';
+import { roomsOf } from './family';
+import { SearchBox } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
-import { Button, Chip, Confirm, Count, Dialog, Editable, Empty, Loaded, Notice, Switch, useAction } from './ui';
+import { Button, Chip, Confirm, Dialog, Editable, Empty, IconButton, Notice, Segments, Switch, TextArea, useAction } from './ui';
+
+/** Who was just given a bed, with their receipt to send */
+export function Saved({ guests, onClose }: { guests: Booking[]; onClose: () => void }) {
+  const [b] = guests;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-(--green) p-3 pl-4">
+      <CheckCircle2 size={20} className="flex-none text-(--green)" aria-hidden />
+      <div className="min-w-0 flex-1 basis-40">
+        <p className="font-semibold [overflow-wrap:anywhere]">{guests.map(g => g.guestName).join(', ')}</p>
+        <p className="text-[14px] text-muted">Booking {b.bookingId}, {roomsOf(guests)}{b.amountPaid > 0 && `, ${rupees(b.amountPaid)} paid`}</p>
+      </div>
+      <WhatsAppLink guests={guests} label="Send receipt" />
+      <IconButton icon={X} label="Hide this" onClick={onClose} />
+    </div>
+  );
+}
 
 export const requestLink = (token: string) => `${window.location.origin}${window.location.pathname}#/request/${token}`;
 
-export default function RequestList({ rooms, onSaved }: { rooms: RoomWithCounts[]; /** everyone who now has a bed */ onSaved: (guests: Booking[]) => void }) {
-  const state = useApi<Requests>('/api/requests');
+const KINDS = [
+  { value: 'New', label: 'New', none: 'No new requests' }, { value: 'Approved', label: 'Approved', none: 'No approved requests' },
+  { value: 'Refused', label: 'Refused', none: 'No refused requests' }, { value: 'All', label: 'All', none: 'No requests yet' },
+] as const;
+type Kind = (typeof KINDS)[number]['value'];
+
+/** Everything guests asked for. The new ones come first, since they wait for an answer. */
+export function RequestList({ data: { open, requests }, rooms }: { data: Requests; rooms: RoomWithCounts[] }) {
   const owner = useCan(ROUTES['PUT /api/requests/link']);
+  const [shown, setShown] = useState<Kind>('New');
+  const [q, setQ] = useState('');
   const [approving, setApproving] = useState<GuestRequest | null>(null);
   const [refusing, setRefusing] = useState<GuestRequest | null>(null);
+  const [approved, setApproved] = useState<Booking[]>([]);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const of = (kind: Kind) => (kind === 'All' ? requests : requests.filter(r => r.status === kind));
+  const list = of(shown).filter(r => { const all = `${r.people.map(p => `${p.guestName} ${p.contact}`).join(' ')} ${r.contact} ${r.city} ${r.roomNo}`.toLowerCase(); return words.every(w => all.includes(w)); });
   return (
-    <Loaded state={state}>{({ open, token, requests }) => {
-      const fresh = requests.filter(r => r.status === 'New').length;
-      return (
-        <div className="space-y-5">
-          {owner && <LinkCard open={open} token={token} />}
-          <section className="card overflow-hidden">
-            <div className="border-b border-line px-5 py-4">
-              <h2 className="text-[21px]">Requests {fresh > 0 && <Count n={`${fresh} new`} />}</h2>
-              <p className="mt-0.5 text-[14px] text-muted">Nobody gets a bed until you approve and choose a room</p>
-            </div>
-            {requests.length
-              ? <ul>{requests.map(r => <Row key={r.id} request={r} onApprove={() => setApproving(r)} onRefuse={() => setRefusing(r)} />)}</ul>
-              : <Empty icon={Inbox} title="No requests yet">{open ? 'They show here as soon as someone sends the form.' : owner ? 'Turn the page on, then share its link.' : 'The page is off. An Owner can turn it on here.'}</Empty>}
-          </section>
-          {approving && <ApproveDialog request={approving} rooms={rooms} onSaved={onSaved} onClose={() => setApproving(null)} />}
-          {refusing && (
-            <Confirm title={`Refuse ${refusing.people[0].guestName}’s request?`} action="Refuse" look="danger" onClose={() => setRefusing(null)} onConfirm={async () => {
-              await api('POST', `/api/requests/${refusing.id}/refuse`);
-              refresh();
-              toast('The request is refused');
-            }}>They aren’t told by themselves. You can message them on WhatsApp afterwards.</Confirm>
-          )}
-        </div>
-      );
-    }}</Loaded>
+    <div className="max-w-3xl space-y-4">
+      {approved.length > 0 && <Saved guests={approved} onClose={() => setApproved([])} />}
+      <div className="flex flex-wrap items-center gap-3">
+        <Segments<Kind> label="Which requests" value={shown} onChange={setShown} options={KINDS.map(({ value, label }) => ({ value, label, count: of(value).length }))} />
+        <SearchBox label="Name, phone or city" className="min-w-0 flex-1 basis-56" value={q} onChange={setQ} />
+      </div>
+      <section className="card overflow-hidden" aria-label="Requests">
+        {list.length
+          ? <ul>{list.map(r => <Row key={r.id} request={r} onApprove={() => setApproving(r)} onRefuse={() => setRefusing(r)} />)}</ul>
+          : requests.length || open
+            ? <Empty icon={Inbox} title={words.length ? 'No request matches' : KINDS.find(k => k.value === shown)!.none}>{requests.length ? undefined : 'They show here as soon as someone sends the form.'}</Empty>
+            : <Empty icon={Inbox} title="No requests yet">{owner ? 'Turn the page on under Form and link, then share its link.' : 'The page is off. An Owner can turn it on here.'}</Empty>}
+      </section>
+      {approving && <ApproveDialog request={approving} rooms={rooms} onSaved={setApproved} onClose={() => setApproving(null)} />}
+      {refusing && (
+        <Confirm title={`Refuse ${refusing.people[0].guestName}’s request?`} action="Refuse" look="danger" onClose={() => setRefusing(null)} onConfirm={async () => {
+          await api('POST', `/api/requests/${refusing.id}/refuse`);
+          refresh();
+          toast('The request is refused');
+        }}>They aren’t told by themselves. You can message them on WhatsApp afterwards.</Confirm>
+      )}
+    </div>
   );
 }
 
 /** Off until an Owner turns it on, because anyone with the link can write. */
-function LinkCard({ open, token }: { open: boolean; token: string }) {
+export function LinkCard({ open, token }: { open: boolean; token: string }) {
   const event = useEvent();
   const { busy, error, run } = useAction();
   const link = requestLink(token);
+  const words = `${event?.name}, ${event?.place}\n${t('Ask for a room')}: ${link}`;
   return (
     <section className="card p-5" aria-label="Public page">
       {error && <Notice tone="red">{error}</Notice>}
@@ -70,11 +99,51 @@ function LinkCard({ open, token }: { open: boolean; token: string }) {
           <p className="mb-3 rounded-[11px] border border-line px-3.5 py-2.5 text-[15px] [overflow-wrap:anywhere]" translate="no">{link}</p>
           <div className="flex flex-wrap gap-2">
             <Button small icon={Copy} onClick={() => run(async () => { await navigator.clipboard.writeText(link); toast('The link is copied'); })}>Copy link</Button>
-            <a className="btn btn-quiet btn-small" href={whatsApp('', `${event?.name}, ${event?.place}\n${t('Ask for a room')}: ${link}`)} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden />Share on WhatsApp</a>
+            <a className="btn btn-quiet btn-small" href={whatsApp('', words)} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden />Share on WhatsApp</a>
+            <a className="btn btn-quiet btn-small" href={`mailto:?subject=${encodeURIComponent(`${event?.name}: ${t('Ask for a room')}`)}&body=${encodeURIComponent(words)}`}><Mail size={17} aria-hidden />Share by email</a>
             <a className="btn btn-quiet btn-small" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} aria-hidden />See the page</a>
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+const ASKS = [['city', 'City'], ['leave', 'Leaving date'], ['notes', 'Notes']] as const;
+const CHOICES: { value: Ask; label: string }[] = [{ value: 'off', label: 'Hide' }, { value: 'optional', label: 'Optional' }, { value: 'must', label: 'Required' }];
+
+/** What the public page asks. */
+export function FormCard({ form: saved }: { form: RequestForm }) {
+  const [form, setForm] = useState(saved);
+  const set = (patch: Partial<RequestForm>) => setForm(f => ({ ...f, ...patch }));
+  const { busy, error, run } = useAction();
+  const changed = JSON.stringify({ ...form, note: form.note.trim() }) !== JSON.stringify(saved);
+  return (
+    <section className="card p-5" aria-label="Questions on the form">
+      <h2 className="text-[21px]">Questions on the form</h2>
+      <p className="mt-1 mb-4 text-muted">Name, gender, phone and arrival day are always asked, because a booking needs them.</p>
+      {error && <Notice tone="red">{error}</Notice>}
+      <Editable><form onSubmit={e => {
+        e.preventDefault();
+        void run(async () => {
+          await api('PUT', '/api/settings', { key: 'form', value: form });
+          refresh();
+          toast('The form is saved');
+        });
+      }}>
+        <div className="divide-y divide-line rounded-[14px] border border-line">
+          {ASKS.map(([key, label]) => (
+            <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
+              <span className="font-semibold">{label}</span>
+              <Segments<Ask> label={label} value={form[key]} options={CHOICES} onChange={v => set({ [key]: v })} />
+            </div>
+          ))}
+          <div className="px-4 py-1.5"><Switch label="Age group" hint={form.ages ? 'Guests say who is a child' : 'Off: everyone counts as an adult'} checked={form.ages} onChange={ages => set({ ages })} /></div>
+          <div className="px-4 py-1.5"><Switch label="Family members" hint={form.family ? 'One person can ask for the whole family' : 'Off: each person sends their own request'} checked={form.family} onChange={family => set({ family })} /></div>
+        </div>
+        <div className="mt-4"><TextArea label="Note at the top of the form (optional)" rows={3} maxLength={500} value={form.note} onChange={e => set({ note: e.target.value })} /></div>
+        <div className="mt-4"><Button type="submit" look="main" busy={busy} disabled={!changed}>Save form</Button></div>
+      </form></Editable>
     </section>
   );
 }

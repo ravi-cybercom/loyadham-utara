@@ -3,6 +3,7 @@ import type { Permission, Permissions, Role, User } from './types.js';
 export const PERMISSIONS: { key: Permission; label: string }[] = [
   { key: 'occupancy', label: 'Occupancy' },
   { key: 'bookings', label: 'Bookings' },
+  { key: 'requests', label: 'Requests' },
   { key: 'services', label: 'Services' },
   { key: 'rooms', label: 'Rooms' },
   { key: 'history', label: 'Guests' },
@@ -85,10 +86,10 @@ export const ROUTES = {
   'DELETE /api/bookings/:id': { any: ['history'], roles: EDITORS },
 
   // What guests ask for on the public page
-  'GET /api/requests': { any: ['bookings'] },
+  'GET /api/requests': { any: ['requests'] },
   'PUT /api/requests/link': { roles: OWNER },
-  'POST /api/requests/:id/approve': { any: ['bookings'] },
-  'POST /api/requests/:id/refuse': { any: ['bookings'] },
+  'POST /api/requests/:id/approve': { any: ['requests'] },
+  'POST /api/requests/:id/refuse': { any: ['requests'] },
 
   'GET /api/reports': { any: ['reports'] },
 

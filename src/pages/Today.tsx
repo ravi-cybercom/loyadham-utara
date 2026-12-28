@@ -13,7 +13,8 @@ import { useCan } from '../lib/session';
 export default function Today() {
   const state = useApi<Dashboard>('/api/dashboard');
   const canBook = useCan(ROUTES['POST /api/bookings']);
-  const asked = useApi<Requests>(canBook ? '/api/requests' : null).data?.requests.filter(r => r.status === 'New').length ?? 0;
+  const canAnswer = useCan(ROUTES['GET /api/requests']);
+  const asked = useApi<Requests>(canAnswer ? '/api/requests' : null).data?.requests.filter(r => r.status === 'New').length ?? 0;
   const [move, setMove] = useState<Move>(null);
   const [pass, setPass] = useState('');
   const navigate = useNavigate();
@@ -26,7 +27,7 @@ export default function Today() {
         {canBook && <Button edits look="main" icon={Plus} onClick={() => navigate('/bookings')}>New booking</Button>}
       </PageHead>
       {asked > 0 && (
-        <Link to="/bookings?tab=requests" className="card mb-5 flex items-center gap-3 px-5 py-3.5 hover:bg-sunken">
+        <Link to="/requests" className="card mb-5 flex items-center gap-3 px-5 py-3.5 hover:bg-sunken">
           <Inbox size={20} className="flex-none text-(--accent)" aria-hidden />
           <span className="min-w-0 flex-1 font-semibold">{asked === 1 ? '1 new room request is waiting' : `${asked} new room requests are waiting`}</span>
           <ChevronRight size={18} className="flex-none text-muted" aria-hidden />

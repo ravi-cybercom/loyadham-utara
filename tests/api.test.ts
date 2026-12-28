@@ -18,7 +18,7 @@ interface Backend {
 const people = {
   owner: { role: 'Owner', permissions: permissionSet('all') },
   editor: { role: 'Editor', permissions: permissionSet('all') },
-  desk: { role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'services']) },
+  desk: { role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'requests', 'services']) },
   viewer: { role: 'Viewer', permissions: permissionSet(['occupancy', 'reports']) },
 } as const;
 
@@ -124,6 +124,7 @@ describe.each(backends)('%s', (name, make) => {
       'GET /api/dashboard': ['owner', 'editor', 'desk', 'viewer'],
       'GET /api/bookings/active': ['owner', 'editor', 'desk'],
       'GET /api/bookings': ['owner', 'editor'],
+      'GET /api/requests': ['owner', 'editor', 'desk'],
       'GET /api/reports': ['owner', 'editor', 'viewer'],
       'GET /api/maintenance': ['owner', 'editor', 'desk'],
       'GET /api/staff': ['owner', 'editor'],
@@ -1133,7 +1134,7 @@ describe.each(backends)('%s', (name, make) => {
       expect(page.status).toBe(200);
       expect(page.body).toMatchObject({ name: 'Mahotsav 2026', place: 'Loyadham' });
       // Nothing about the people or the rooms
-      expect(Object.keys(page.body).sort()).toEqual(['endDate', 'name', 'place', 'startDate']);
+      expect(Object.keys(page.body).sort()).toEqual(['endDate', 'form', 'name', 'place', 'startDate']);
       expect((await api.call(null, 'GET', '/api/public/wrong-token')).status).toBe(404);
       await ok('owner', 'PUT', '/api/requests/link', { open: false });
       expect((await api.call(null, 'GET', `/api/public/${token}`)).status).toBe(404);
@@ -1153,10 +1154,44 @@ describe.each(backends)('%s', (name, make) => {
       expect((await api.call('viewer', 'GET', '/api/requests')).status).toBe(403);
     });
 
+    it('asks what the Owner chose, and nothing else', async () => {
+      const form = (value: object) => ({ key: 'form', value: { note: '', city: 'optional', leave: 'optional', notes: 'optional', ages: true, family: true, ...value } });
+      for (const who of ['editor', 'desk'] as const) expect((await api.call(who, 'PUT', '/api/settings', form({ city: 'off' }))).status).toBe(403);
+      expect((await api.call('owner', 'PUT', '/api/settings', form({ city: 'sometimes' }))).status).toBe(400);
+      const one = { people: [{ guestName: 'Form Visitor', gender: 'Female' }], contact: '91234 56780' };
+      const newest = async () => (await list()).requests.find((r: { people: { guestName: string }[] }) => r.people[0].guestName === 'Form Visitor');
+
+      await ok('owner', 'PUT', '/api/settings', form({ note: 'Bring your ID.\nFood starts at 7.', city: 'must', leave: 'must', notes: 'must' }));
+      expect((await api.call(null, 'GET', `/api/public/${token}`)).body.form).toEqual(form({ note: 'Bring your ID.\nFood starts at 7.', city: 'must', leave: 'must', notes: 'must' }).value);
+      for (const missing of [{ city: '' }, { leave: '' }, { notes: ' ' }]) expect((await ask({ ...one, ...missing })).status, JSON.stringify(missing)).toBe(400);
+
+      // Hidden questions are left out, even when someone sends an answer
+      await ok('owner', 'PUT', '/api/settings', form({ city: 'off', leave: 'off', notes: 'off', ages: false, family: false }));
+      expect((await ask({ contact: '91234 56780' })).status).toBe(400); // two people
+      expect((await ask({ ...one, people: [{ ...one.people[0], ageCategory: 'Child', leave: day(2) }] })).status).toBeLessThan(300);
+      const r = await newest();
+      expect(r).toMatchObject({ city: '', leave: '', notes: '', people: [{ ageCategory: 'Adult', leave: '' }] });
+      await ok('desk', 'POST', `/api/requests/${r.id}/refuse`);
+      await ok('owner', 'PUT', '/api/settings', form({}));
+      expect((await ok('owner', 'GET', '/api/settings')).form.city).toBe('optional');
+    });
+
+    it('is a page of its own, for those who were given it', async () => {
+      const id = await idOf('viewer');
+      const rights = (...on: Permission[]) => ok('owner', 'PUT', `/api/users/${id}`, { role: 'Viewer', permissions: permissionSet(on) });
+      await rights('bookings');
+      expect((await api.call('viewer', 'GET', '/api/requests')).status).toBe(403);
+      expect((await api.call('viewer', 'POST', `/api/requests/${crypto.randomUUID()}/refuse`)).status).toBe(403);
+      await rights('requests');
+      expect((await api.call('viewer', 'GET', '/api/requests')).status).toBe(200);
+      expect((await api.call('viewer', 'GET', '/api/bookings/active')).status).toBe(403);
+      await rights('occupancy', 'reports');
+    });
+
     it('turns an approved request into a family’s reservation, once', async () => {
       await ok('editor', 'POST', '/api/rooms', { number: 'W-1', capacity: 2, price: 100 });
       await ok('editor', 'POST', '/api/rooms', { number: 'W-2', capacity: 1 });
-      const [one, two] = (await list()).requests;
+      const [one, two] = (await list()).requests.filter((r: { status: string }) => r.status === 'New');
       expect((await api.call('desk', 'POST', `/api/requests/${one.id}/approve`, { roomNo: 'W-2' })).status).toBe(409);
       expect((await list()).requests.filter((r: { status: string }) => r.status === 'New')).toHaveLength(3);
       const b = await ok('desk', 'POST', `/api/requests/${one.id}/approve`, { roomNo: 'W-1', paid: true, amountPaid: 200, paidVia: 'UPI' });
@@ -1166,7 +1201,7 @@ describe.each(backends)('%s', (name, make) => {
       await ok('desk', 'POST', `/api/requests/${two.id}/refuse`);
       expect((await api.call('desk', 'POST', `/api/requests/${two.id}/refuse`)).status).toBe(409);
       const after = (await list()).requests;
-      expect(after.map((r: { status: string }) => r.status).sort()).toEqual(['Approved', 'New', 'Refused']);
+      expect(after.map((r: { status: string }) => r.status).sort()).toEqual(['Approved', 'New', 'Refused', 'Refused']);
       expect(after.find((r: { status: string }) => r.status === 'Approved')).toMatchObject({ handledBy: 'desk@example.org', roomNo: 'W-1' });
     });
   });

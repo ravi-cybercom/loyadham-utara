@@ -235,8 +235,8 @@ export function PickField({ label, all, none, value, options, onChange }: { labe
 }
 
 // ── Free text with suggestions ────────────────────────────────────────────────
-export function SuggestField({ label, hint, wide, value, options = [], suggest, maxLength, onChange }: Own & {
-  value: string; options?: readonly string[]; /** in place of the options that hold what they typed; Enter takes the first that starts with it */ suggest?: (typed: string) => string[];
+export function SuggestField({ label, hint, wide, value, options = [], suggest, maxLength, required, onChange }: Own & {
+  value: string; required?: boolean; options?: readonly string[]; /** in place of the options that hold what they typed; Enter takes the first that starts with it */ suggest?: (typed: string) => string[];
   maxLength?: number; onChange: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -252,7 +252,7 @@ export function SuggestField({ label, hint, wide, value, options = [], suggest, 
     <Field {...{ label, wide }} hint={!shown && hint}>{id => (
       <div onBlur={leaving(() => setOpen(false))}>
         <input ref={input} id={id} className="input" role="combobox" aria-expanded={shown} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off"
-          aria-activedescendant={shown && at >= 0 ? `${id}-${at}` : undefined} maxLength={maxLength} value={value}
+          aria-activedescendant={shown && at >= 0 ? `${id}-${at}` : undefined} maxLength={maxLength} required={required} value={value}
           onClick={() => { setAt(-1); setOpen(true); }}
           onChange={e => {
             const typed = e.target.value;

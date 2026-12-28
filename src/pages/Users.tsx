@@ -100,7 +100,7 @@ function UserDialog({ account, event, self, onClose }: { account?: Account; even
   const [owner, setOwner] = useState(account?.owner ?? false);
   const [places, setPlaces] = useState<Place[]>(() => {
     const now = account?.events ?? [];
-    return account && !joining ? now : [...now, { id: event.id, role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings']) }];
+    return account && !joining ? now : [...now, { id: event.id, role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'requests']) }];
   });
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const change = (id: string, patch: Partial<Place>) => setPlaces(list => list.map(p => (p.id === id ? { ...p, ...patch } : p)));
@@ -151,7 +151,7 @@ function UserDialog({ account, event, self, onClose }: { account?: Account; even
                     </span>
                     <input type="checkbox" className="size-5 flex-none accent-(--accent-fill)" aria-label={e.name} checked={!!place}
                       onChange={x => setPlaces(list => (x.target.checked
-                        ? [...list, { id: e.id, role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings']) }]
+                        ? [...list, { id: e.id, role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'requests']) }]
                         : list.filter(p => p.id !== e.id)))} />
                   </label>
                   {place && (

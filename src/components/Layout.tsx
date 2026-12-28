@@ -66,7 +66,7 @@ export default function Layout() {
   const tickets = useApi<Ticket[]>(useCan(ROUTES['GET /api/maintenance']) && event ? '/api/maintenance' : null);
   const requests = useApi<Requests>(useCan(ROUTES['GET /api/requests']) && event ? '/api/requests' : null);
   const [open, asked] = [tickets.data?.filter(t => t.status !== 'Completed').length ?? 0, requests.data?.requests.filter(r => r.status === 'New').length ?? 0];
-  const waiting: Waiting = { '/services': { n: open, say: `${open} open` }, '/bookings': { n: asked, say: `${asked} new` } };
+  const waiting: Waiting = { '/services': { n: open, say: `${open} open` }, '/requests': { n: asked, say: `${asked} new` } };
 
   const first = useRef(true);
   useEffect(() => {
@@ -78,6 +78,8 @@ export default function Layout() {
   if (!user) return null;
   const items = event ? pagesFor(user) : pagesFor(user).filter(i => i.to === '/events');
   const tabs = items.slice(0, 4);
+  // What waits on the pages behind More
+  const behind = items.slice(4).reduce((n, i) => n + (waiting[i.to]?.n ?? 0), 0);
   return (
     <div className={`lg:grid print:block ${small ? 'lg:grid-cols-[72px_minmax(0,1fr)]' : 'lg:grid-cols-[248px_minmax(0,1fr)]'}`}>
       <a href="#main" onClick={e => { e.preventDefault(); main.current?.focus(); }}
@@ -135,7 +137,7 @@ export default function Layout() {
           </NavLink>
         ))}
         <button onClick={() => setMenu(true)} className="flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px] text-muted">
-          <Menu size={21} aria-hidden />More
+          <span className="relative"><Menu size={21} aria-hidden /><Badge of={{ n: behind, say: `${behind} waiting` }} className="absolute -top-1.5 left-3.5 min-w-4.5 px-1 text-center text-[11px] leading-4.5" /></span>More
         </button>
       </nav>
 

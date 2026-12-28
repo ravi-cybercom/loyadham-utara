@@ -6,6 +6,7 @@ import type { Booking, GuestRequest, RequestPage, Requests, User } from '../shar
 import { createIn } from './bookings.js';
 import { audit, getPool, toRequest, tx, type Db } from './db.js';
 import { toEvent } from './events.js';
+import { settings } from './settings.js';
 
 type Body = Record<string, unknown>;
 
@@ -16,7 +17,8 @@ async function openEvent(token: string) {
 }
 
 export async function page(token: string): Promise<RequestPage> {
-  return requestPage(await openEvent(token));
+  const event = await openEvent(token);
+  return requestPage(event, (await settings(event.id)).form);
 }
 
 // Anyone can send one, so nobody may send many
@@ -26,7 +28,7 @@ const PER_PHONE = 3;
 
 export async function send(token: string, body: Body, address: string) {
   const event = await openEvent(token);
-  const r = checkRequest(body, event);
+  const r = checkRequest(body, event, (await settings(event.id)).form);
   // People don't see this field; programs that fill in every form do
   if (body.website) return { success: true };
   const sender = address ? createHash('sha256').update(`${event.id}:${address}`).digest('hex').slice(0, 24) : '';

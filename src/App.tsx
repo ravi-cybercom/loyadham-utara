@@ -15,6 +15,7 @@ const pages: Record<string, ComponentType> = {
   '/occupancy': lazy(() => import('./pages/Occupancy')),
   '/bookings': lazy(() => import('./pages/Bookings')),
   '/services': lazy(() => import('./pages/Services')),
+  '/requests': lazy(() => import('./pages/Requests')),
   '/guests': lazy(() => import('./pages/Guests')),
   '/reports': lazy(() => import('./pages/Reports')),
   '/room-details': lazy(() => import('./pages/RoomDetails')),

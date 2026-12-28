@@ -965,7 +965,7 @@ test('keeps a whole event in one Excel file', async ({ page }, info) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/events', 'Events');
   const saved = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Backup: / }).first().click();
+  await page.getByRole('button', { name: /^Backup/ }).first().click();
   const file = await saved;
   expect(file.suggestedFilename()).toMatch(/ backup, \d{4}-\d\d-\d\d\.xlsx$/);
   await expect(page.getByText(/^The backup of .* is in your downloads$/)).toBeVisible();
@@ -987,8 +987,9 @@ test('keeps a whole event in one Excel file', async ({ page }, info) => {
 
 test('takes a room request from the public page and approves it', async ({ page, isMobile }) => {
   await signInAs(page, 'Test Owner');
-  await open(page, '/bookings?tab=requests', 'Bookings');
+  await open(page, '/requests', 'Requests');
   await expect(page.getByText('No requests yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Form and link' }).click();
   await page.getByText('Let guests ask for a room online').click();
   const link = await page.getByRole('link', { name: 'See the page' }).getAttribute('href');
 
@@ -1013,19 +1014,67 @@ test('takes a room request from the public page and approves it', async ({ page,
   await signInAs(page, 'Test Front Desk');
   await open(page, '/', 'Today');
   // The menu says that one waits
-  await expect(page.getByRole('navigation', { name: isMobile ? 'Main pages' : 'Pages', exact: true }).getByRole('link', { name: 'Bookings' })).toContainText('1 new');
+  await expect(page.getByRole('navigation', { name: isMobile ? 'Main pages' : 'Pages', exact: true }).getByRole(isMobile ? 'button' : 'link', { name: isMobile ? /^More/ : 'Requests' })).toContainText(isMobile ? 'waiting' : '1 new');
   await page.getByRole('link', { name: '1 new room request is waiting' }).click();
   await page.getByRole('button', { name: 'Approve Public Guest’s request' }).click();
   await pickRoom(page, 's201', 'S-201');
   await dialog(page).getByRole('button', { name: 'Reserve 2 beds' }).click();
   await expect(page.getByText('Public Guest has a bed in S-201')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Send receipt' })).toBeVisible();
-  await page.getByRole('button', { name: /^Reservations/ }).click();
+  // It's under Approved now, and the desk can't change the form
+  await expect(page.getByText('No new requests')).toBeVisible();
+  await page.getByRole('button', { name: /^Approved/ }).click();
+  await expect(page.getByRole('region', { name: 'Requests' })).toContainText('Public Guest');
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('nobody');
+  await expect(page.getByText('No request matches')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Form and link' })).toHaveCount(0);
+  await page.goto('./#/bookings?tab=requests'); // an old link
+  await expect(page.getByRole('heading', { level: 1, name: 'Requests' })).toBeVisible();
+  await open(page, '/bookings?tab=reservations', 'Bookings');
   await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Public');
   await expect(page.getByRole('button', { name: /^Check in Public/ })).toHaveCount(2);
 
   await expect(page.getByText('Let guests ask for a room online')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Bookings' }).filter({ visible: true })).not.toContainText('new');
+  await expect(page.getByRole('link', { name: 'Requests' }).filter({ visible: true })).toHaveCount(isMobile ? 0 : 1);
+  await expect(page.getByText(/^\d+ (new|waiting)$/)).toHaveCount(0);
+});
+
+test('an Owner chooses what the request form asks', async ({ page }, info) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/requests?tab=form', 'Requests');
+  await page.getByText('Let guests ask for a room online').click();
+  const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
+  await expect(page.getByRole('link', { name: 'Share by email' })).toHaveAttribute('href', new RegExp(`^mailto:.*${encodeURIComponent('#/request/')}`));
+  const card = page.getByRole('region', { name: 'Questions on the form' });
+  await expect(card.getByRole('button', { name: 'Save form' })).toBeDisabled();
+  await card.getByRole('group', { name: 'City' }).getByRole('button', { name: 'Required' }).click();
+  await card.getByRole('group', { name: 'Leaving date' }).getByRole('button', { name: 'Hide' }).click();
+  await card.getByRole('group', { name: 'Notes' }).getByRole('button', { name: 'Hide' }).click();
+  await card.getByText('Age group').click();
+  await card.getByText('Family members').click();
+  await card.getByLabel('Note at the top of the form (optional)').fill('Jay Swaminarayan!\nPlease bring your ID.');
+  await page.screenshot({ path: `screens/${info.project.name}/request-form-settings.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+  await card.getByRole('button', { name: 'Save form' }).click();
+  await expect(page.getByText('The form is saved')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Save form' })).toBeDisabled();
+
+  await page.goto(link);
+  await expect(page.getByText('Please bring your ID.')).toBeVisible();
+  for (const gone of ['Leaves on', 'Age group', /^Anything we should know/]) await expect(page.getByLabel(gone)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add a family member' })).toHaveCount(0);
+  await page.screenshot({ path: `screens/${info.project.name}/request-form-short.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+  await page.getByLabel('Your name').fill('Short Form');
+  await choose(page, 'Gender', 'Male');
+  await page.getByLabel('Phone', { exact: true }).fill('99999 55555');
+  await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
+  await page.getByRole('button', { name: 'Today' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByLabel('City', { exact: true })).toBeFocused(); // it has to be filled in
+  await page.getByLabel('City', { exact: true }).fill('Surat');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Your request is sent')).toBeVisible();
+  await open(page, '/requests', 'Requests');
+  await expect(page.getByRole('region', { name: 'Requests' })).toContainText('Short Form');
 });
 
 async function changeEvent(page: Page, name: string) {
@@ -1048,7 +1097,7 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
   }
 
   // A guest asks: everyone has their own days, and there is no room to choose
-  await open(page, '/bookings?tab=requests', 'Bookings');
+  await open(page, '/requests?tab=form', 'Requests');
   await page.getByText('Let guests ask for a room online').click();
   const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
   await page.goto(link);
@@ -1082,7 +1131,7 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
   await expect(page.getByText('Your request is sent')).toBeVisible();
 
   // The desk approves it with a room for each side, and the boy stays with his mother
-  await open(page, '/bookings?tab=requests', 'Bookings');
+  await open(page, '/requests', 'Requests');
   await expect(page.getByText(/Hema Joshi, female, .*, 8888866666/)).toBeVisible();
   await page.getByRole('button', { name: 'Approve Hari Joshi’s request' }).click();
   await expect(dialog(page).getByRole('switch', { name: 'Separate rooms for men and women' })).toBeChecked();

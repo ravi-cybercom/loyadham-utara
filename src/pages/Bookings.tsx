@@ -1,61 +1,52 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CalendarCheck, Check, CheckCircle2, FileUp, Users, X } from 'lucide-react';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { CalendarCheck, Check, FileUp, Users } from 'lucide-react';
 import { today } from '../../shared/dates';
-import { AGES, amountDue, dueState, GENDERS, rupees } from '../../shared/rules';
-import type { Bedding as Counts, Booking, Requests, RoomWithCounts } from '../../shared/types';
-import { GuestRow, MoveDialog, useBeddingKinds, useBeddingLeft, useForceable, WhatsAppLink, type Move } from '../components/bookings';
+import { AGES, amountDue, dueState, GENDERS } from '../../shared/rules';
+import type { Bedding as Counts, Booking, RoomWithCounts } from '../../shared/types';
+import { GuestRow, MoveDialog, useBeddingKinds, useBeddingLeft, useForceable, type Move } from '../components/bookings';
 import { ImportDialog } from '../components/excel';
 import { DateField, SearchBox, SelectField } from '../components/fields';
 import { NOT_PAID, payBody, PaymentFields, payNote } from '../components/payments';
 import { BadgeField, useBadges } from '../components/badge';
 import { CityField } from '../components/city';
-import { roomsOf } from '../components/family';
 import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
-import RequestList, { shareOut } from '../components/requests';
+import { Saved, shareOut } from '../components/requests';
 import { PassDialog, ScanButton } from '../components/scan';
 import { toast } from '../components/toast';
-import { Bedding, Button, Count, Editable, Empty, IconButton, Loaded, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
+import { Bedding, Button, Count, Editable, Empty, Loaded, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 
 type Kind = 'Walk-In' | 'Reservation';
-type Tab = Kind | 'Requests';
 
 export default function Bookings() {
   const [params, setParams] = useSearchParams();
-  const tab: Tab = ({ reservations: 'Reservation', requests: 'Requests' } as const)[params.get('tab') ?? ''] ?? 'Walk-In';
+  const tab: Kind = params.get('tab') === 'reservations' ? 'Reservation' : 'Walk-In';
   const active = useApi<Booking[]>('/api/bookings/active');
   const rooms = useApi<RoomWithCounts[]>('/api/rooms');
-  const asked = useApi<Requests>('/api/requests').data?.requests.filter(r => r.status === 'New').length;
   const held = active.data?.filter(b => b.status === 'Reserved').length;
   const [importing, setImporting] = useState(false);
   const [move, setMove] = useState<Move>(null);
   const pass = params.get('pass') ?? '';
   const setPass = (id: string) => setParams(old => { const next = new URLSearchParams(old); if (id) next.set('pass', id); else next.delete('pass'); return next; }, { replace: true });
-  const [approved, setApproved] = useState<Booking[]>([]);
-  const go = (t: Tab) => { setApproved([]); setParams(t === 'Walk-In' ? {} : { tab: t === 'Requests' ? 'requests' : 'reservations' }, { replace: true }); };
+  const go = (t: Kind) => setParams(t === 'Walk-In' ? {} : { tab: 'reservations' }, { replace: true });
+  // Where the requests were until December 2026
+  if (params.get('tab') === 'requests') return <Navigate to="/requests" replace />;
 
   return (
     <>
       <PageHead title="Bookings">
-        <Segments<Tab> label="Kind of booking" value={tab} onChange={go}
-          options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }, { value: 'Requests', label: 'Requests', count: asked || undefined }]} />
-        {tab !== 'Requests' && <ScanButton onFound={setPass} />}
-        {tab !== 'Requests' && <Button edits icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
+        <Segments<Kind> label="Kind of booking" value={tab} onChange={go}
+          options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }]} />
+        <ScanButton onFound={setPass} />
+        <Button edits icon={FileUp} onClick={() => setImporting(true)}>Import</Button>
       </PageHead>
-      {tab === 'Requests' ? (
-        <div className="max-w-3xl">
-          {approved.length > 0 && <Saved guests={approved} onClose={() => setApproved([])} />}
-          <RequestList rooms={rooms.data ?? []} onSaved={setApproved} />
-        </div>
-      ) : (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <Loaded state={rooms}>{list => <BookingForm key={`${tab}-${params.get('room')}`} kind={tab} rooms={list} room={params.get('room') ?? ''} />}</Loaded>
-          <Loaded state={active}>{list => <GuestList key={tab} kind={tab} bookings={list} />}</Loaded>
-        </div>
-      )}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <Loaded state={rooms}>{list => <BookingForm key={`${tab}-${params.get('room')}`} kind={tab} rooms={list} room={params.get('room') ?? ''} />}</Loaded>
+        <Loaded state={active}>{list => <GuestList key={tab} kind={tab} bookings={list} />}</Loaded>
+      </div>
       {pass && <PassDialog key={pass} id={pass} act={setMove} onClose={() => setPass('')} />}
       <MoveDialog move={move} onClose={() => setMove(null)} />
       {importing && <ImportDialog kind="guests" onClose={() => setImporting(false)} />}
@@ -157,21 +148,6 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
 }
 
 /** What was just saved, with its receipt. */
-function Saved({ guests, onClose }: { guests: Booking[]; onClose: () => void }) {
-  const [b] = guests;
-  return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-(--green) p-3 pl-4">
-      <CheckCircle2 size={20} className="flex-none text-(--green)" aria-hidden />
-      <div className="min-w-0 flex-1 basis-40">
-        <p className="font-semibold [overflow-wrap:anywhere]">{guests.map(g => g.guestName).join(', ')}</p>
-        <p className="text-[14px] text-muted">Booking {b.bookingId}, {roomsOf(guests)}{b.amountPaid > 0 && `, ${rupees(b.amountPaid)} paid`}</p>
-      </div>
-      <WhatsAppLink guests={guests} label="Send receipt" />
-      <IconButton icon={X} label="Hide this" onClick={onClose} />
-    </div>
-  );
-}
-
 function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
   const [q, setQ] = useState('');
   const [owing, setOwing] = useState(false);

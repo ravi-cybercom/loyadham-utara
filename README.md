@@ -21,6 +21,8 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 ## Also in the box
 
 - **Families:** one form for up to 20 people, in one room or in separate rooms for men and women, with one payment shared out among them. They can have the same phone number and dates or their own, and arrive, leave and cancel together or one by one.
+- **Guest pass:** the WhatsApp message for a reservation has a link to a QR code. **Scan pass** on **Today** or **Bookings** reads it with the camera and opens the check-in for that guest and their family. The code holds no name or phone number, and only someone who is signed in can see whose it is.
+- **Backup:** on **Events**, an Owner can save everything in an event as one Excel file. It is a copy to keep; the site can't load an event back from it.
 - **Rooms for men and for women:** a room is for anyone, only men or only women. Nobody else gets a bed there, except children, who can stay with either parent.
 - **Bedding:** **Services > Bedding** shows how many of each kind are left, each lot of stock that came in, and who left without giving theirs back. **Settings > Bedding** holds the kinds for the open event, like Mattress or Pillow. With none there, nobody is asked about bedding in that event. A new event starts with none, unless it is copied from another.
 - **Badges:** **Settings > Guest badges** holds marks for important guests, like VIP. A guest with one stands out in every list, their room shows it on **Occupancy**, and the site asks before someone without a badge gets a bed there. With no badges in the list, nothing about them shows.
@@ -31,7 +33,7 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 - **WhatsApp:** opens a chat with the receipt already written. Someone still presses Send there; nothing is sent by itself.
 - **Excel:** every list has an **Excel** button to save it. Rooms and guests can also come in from a file, all of it or none when a row has a fault.
 - **A new event** can start with the rooms, prices and staff of an old one.
-- **Room requests:** a public page where guests ask for a room. It is off until an Owner turns it on under **Bookings > Requests**. A request is no booking until someone approves it and picks a room.
+- **Room requests:** a public page where guests ask for a room. It is off until an Owner turns it on under **Requests > Form and link**, where they also choose what the form asks. A request is no booking until someone approves it and picks a room.
 - **Gujarati:** the whole site changes language in **Settings** or on the sign-in page, for that device only. Pages are written in English, and `src/i18n/gu.ts` holds the Gujarati for each text.
 
 ## Two ways to run it

@@ -341,6 +341,9 @@ const KINDS = `
 /** Every Editor had the Staff page before it could be chosen for each person. Rights from that time don't name it. */
 const STAFF_PAGE = `UPDATE event_users SET permissions = permissions || '{"staff": true}' WHERE role = 'Editor' AND NOT permissions ? 'staff'`;
 
+/** Requests were a part of the Bookings page before they got one of their own, so whoever had that page has both. */
+const REQUESTS_PAGE = `UPDATE event_users SET permissions = permissions || jsonb_build_object('requests', permissions->'bookings' = 'true') WHERE NOT permissions ? 'requests' AND permissions ? 'bookings'`;
+
 let ready: Promise<void> | undefined;
 
 /** Creates missing tables, once per server start. */
@@ -352,6 +355,7 @@ export function prepareDatabase(): Promise<void> {
     await client.query(LOTS);
     await client.query(KINDS);
     await client.query(STAFF_PAGE);
+    await client.query(REQUESTS_PAGE);
     await client.query(LOCK);
   }).catch(e => {
     ready = undefined;

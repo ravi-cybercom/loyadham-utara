@@ -1,5 +1,5 @@
 export type Role = 'Owner' | 'Editor' | 'Viewer';
-export type Permission = 'occupancy' | 'bookings' | 'services' | 'rooms' | 'history' | 'reports' | 'details' | 'staff' | 'events';
+export type Permission = 'occupancy' | 'bookings' | 'requests' | 'services' | 'rooms' | 'history' | 'reports' | 'details' | 'staff' | 'events';
 export type Permissions = Record<Permission, boolean>;
 
 export type BookingStatus = 'Checked In' | 'Reserved' | 'Checked Out' | 'Cancelled';
@@ -207,7 +207,21 @@ export interface GuestRequest {
 }
 export interface Requests { open: boolean; token: string; requests: GuestRequest[] }
 /** What the public page shows. */
-export interface RequestPage { name: string; place: string; startDate: string; endDate: string }
+export interface RequestPage { name: string; place: string; startDate: string; endDate: string; form: RequestForm }
+/** Whether the form asks for something, and whether it may be left empty */
+export type Ask = 'off' | 'optional' | 'must';
+/** What an Owner chose for the public form. Names, genders, a phone and the arrival day are always asked: a booking needs them. */
+export interface RequestForm {
+  /** shown above the questions; empty for none */
+  note: string;
+  city: Ask;
+  leave: Ask;
+  notes: Ask;
+  /** adult or child; without it everyone counts as an adult */
+  ages: boolean;
+  /** whether someone can ask for others too */
+  family: boolean;
+}
 
 export interface ImportResult { saved: number; updated: number; skipped: number; errors: { row: number; message: string }[] }
 
@@ -256,6 +270,8 @@ export interface Settings {
   badges: string[];
   /** where guests pay by UPI; an empty id shows no QR code */
   upi: { id: string; name: string };
+  /** the public page where guests ask for a room */
+  form: RequestForm;
 }
 
 export interface AuditEntry {
