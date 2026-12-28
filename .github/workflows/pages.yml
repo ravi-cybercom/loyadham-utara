@@ -69,7 +69,7 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           curl --fail-with-body --silent --show-error --retry 10 --retry-all-errors --retry-delay 6 "$URL/api/health"; echo
-          for path in dashboard bookings bookings/active bookings/x/pass events/x/backup names rooms staff users reports audit-logs; do
+          for path in dashboard bookings bookings/active bookings/x/pass events/x/backup changes names rooms staff users reports audit-logs; do
             code=$(curl --silent --output /dev/null --write-out '%{http_code}' "$URL/api/$path")
             echo "$path without signing in: $code"
             [ "$code" = 401 ]
@@ -78,6 +78,9 @@ jobs:
           allowed() { curl --silent --request OPTIONS --header "Origin: $1" --dump-header - --output /dev/null "$URL/api/auth/login" | grep -ic "^access-control-allow-origin: $1" || true; }
           [ "$(allowed "$site")" = 1 ]; echo "$site may use the server"
           [ "$(allowed https://elsewhere.example)" = 0 ]; echo "other sites may not"
+          curl --silent --header 'Accept-Encoding: gzip' --dump-header - --output /dev/null "$URL/api/rooms" | grep -i '^content-encoding: gzip' || echo 'answers are not compressed: check, because Neon counts what it sends'
+          tag=$(curl --silent --dump-header - --output /dev/null "$URL/api/health" | tr -d '\r' | sed -n 's/^etag: //Ip'); echo "mark: $tag"
+          echo "the same answer again: $(curl --silent --output /dev/null --write-out '%{http_code}' --header "If-None-Match: $tag" "$URL/api/health") (304 means it is not sent twice)"
           curl --silent --output /dev/null --write-out 'answer time: %{time_total}s\n' "$URL/api/health"
 
   site:

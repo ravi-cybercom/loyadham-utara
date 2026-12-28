@@ -698,6 +698,27 @@ describe.each(backends)('%s', (name, make) => {
     });
   });
 
+  it('says when something in the event changed', async () => {
+    const version = async (event = main) => (await ok('viewer', 'GET', '/api/changes', undefined, event)).version;
+    const first = await version();
+    expect(await version()).toBe(first);
+    const room = await ok('editor', 'POST', '/api/rooms', { number: 'CH-1', capacity: 2 });
+    const second = await version();
+    expect(second).not.toBe(first);
+    const b = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'CH-1' }));
+    const third = await version();
+    expect(third).not.toBe(second);
+    await ok('editor', 'DELETE', `/api/bookings/${b.id}`);
+    await ok('editor', 'DELETE', `/api/rooms/${room.id}`);
+    expect(await version()).not.toBe(third);
+    // Another event is not this one's business
+    const now2 = await version();
+    const other = await ok('owner', 'POST', '/api/events', { name: 'Elsewhere', place: 'Surat', startDate: now, endDate: now });
+    await ok('owner', 'POST', '/api/rooms', { number: 'EL-1', capacity: 1 }, other.id);
+    expect(await version()).toBe(now2);
+    await ok('owner', 'DELETE', `/api/events/${other.id}`, { name: 'Elsewhere' });
+  });
+
   describe('a backup of an event', () => {
     it('holds everything in that event and nothing of another, for Owners only', async () => {
       const [first, second] = [await ok('owner', 'POST', '/api/events', { name: 'Kept', place: 'Surat', startDate: now, endDate: now }), await ok('owner', 'POST', '/api/events', { name: 'Not kept', place: 'Surat', startDate: now, endDate: now })];
@@ -1146,7 +1167,9 @@ describe.each(backends)('%s', (name, make) => {
       for (const wrong of [{ people: [] }, { people: [{ guestName: ' ' }] }, { people: [{ guestName: 'No Gender' }] }, { contact: '123' }, { arrive: '' }, { arrive: day(-1) }, { arrive: day(100) }, { leave: day(0) }]) {
         expect((await ask(wrong)).status, JSON.stringify(wrong)).toBe(400);
       }
+      const before = (await ok('viewer', 'GET', '/api/changes')).version;
       for (let i = 0; i < 3; i++) expect((await ask()).status).toBeLessThan(300);
+      expect((await ok('viewer', 'GET', '/api/changes')).version).not.toBe(before);
       expect((await ask()).status).toBe(429);
       const { requests } = await list();
       expect(requests).toHaveLength(3);
@@ -1339,6 +1362,30 @@ describe.each(backends)('%s', (name, make) => {
         client.release();
       }
       expect((await ok('owner', 'GET', '/api/rooms')).some((r: { number: string }) => r.number === 'LOCK-1')).toBe(true);
+    });
+
+    it('sends a list once, small, and then only says that it is the same', async () => {
+      const { handle } = await import('../server/app.js');
+      const { gunzipSync } = await import('node:zlib');
+      const token = (await api.call(null, 'POST', '/api/auth/login', { email: 'editor@example.org', password: PASSWORD })).body.token;
+      const get = (more = {}) => handle(new Request('http://server.test/api/rooms', { headers: { Authorization: `Bearer ${token}`, 'X-Event': main, ...more } }));
+      const plain = await get();
+      const list = await plain.text();
+      expect(plain.headers.get('content-encoding')).toBeNull();
+      const packed = await get({ 'Accept-Encoding': 'gzip, deflate, br' });
+      expect(packed.headers.get('content-encoding')).toBe('gzip');
+      const bytes = Buffer.from(await packed.arrayBuffer());
+      expect(gunzipSync(bytes).toString()).toBe(list);
+      expect(bytes.length).toBeLessThan(list.length / 3);
+      const tag = packed.headers.get('etag')!;
+      for (const known of [tag, `W/${tag}`]) {
+        const same = await get({ 'If-None-Match': known });
+        expect(same.status).toBe(304);
+        expect(await same.text()).toBe('');
+      }
+      const room = await ok('editor', 'POST', '/api/rooms', { number: 'TAG-1', capacity: 1 });
+      expect((await get({ 'If-None-Match': tag })).status).toBe(200);
+      await ok('editor', 'DELETE', `/api/rooms/${room.id}`);
     });
 
     it('locks an account after five wrong passwords, and signs other devices out on a new one', async () => {

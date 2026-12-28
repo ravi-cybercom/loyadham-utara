@@ -1,7 +1,11 @@
+import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { can, ROUTES, type RouteKey, type Rule } from '../shared/access.js';
 import {
   checkNotOver, checkRoom, checkStaff, checkTicket, HttpError, nothingSaved, planRooms, sortRooms, sortTickets,
 } from '../shared/rules.js';
+import { today } from '../shared/dates.js';
 import type { ImportResult, Room, User } from '../shared/types.js';
 import { audit, getPool, prepareDatabase, toRoom, toStaff, toTicket, tx, type Db } from './db.js';
 import { changePassword, login, userFromHeader } from './auth.js';
@@ -233,6 +237,13 @@ route('GET /api/settings', ({ event }) => settings.settings(event));
 route('GET /api/settings/uses', ({ event }) => settings.uses(event));
 route('PUT /api/settings', ({ user, event, body }) => settings.save(user, event, body));
 
+// Every change writes a line in the log; only guests' requests from the public page don't
+route('GET /api/changes', async ({ event }) => {
+  const { rows: [n] } = await getPool().query(
+    'SELECT (SELECT COUNT(*) FROM audit_logs WHERE event_id = $1) AS log, (SELECT COUNT(*) FROM requests WHERE event_id = $1) AS requests', [event]);
+  return { version: `${n.log} ${n.requests} ${today()}` };
+});
+
 route('GET /api/names', ({ event }) => events.names(event));
 
 route('GET /api/audit-logs', async ({ event }) => {
@@ -314,19 +325,39 @@ function failure(e: Error & { code?: string; table?: string }) {
 const allowed = (origin: string) =>
   (process.env.ALLOWED_ORIGINS || '').split(',').some(o => o.trim().replace(/\/$/, '').toLowerCase() === origin.toLowerCase());
 
+const small = promisify(gzip);
+
+/** Sends as little as it can: nothing when the browser has this answer already, or else a compressed one. */
+async function pack(request: Request, status: number, data: unknown, headers: Headers): Promise<Response> {
+  const text = JSON.stringify(data);
+  headers.set('Content-Type', 'application/json');
+  if (request.method === 'GET' && status === 200) {
+    const tag = `"${createHash('sha1').update(text).digest('base64url')}"`;
+    headers.set('ETag', tag);
+    // Something on the way may add W/ in front of it
+    if (request.headers.get('if-none-match')?.replace(/^W\//, '') === tag) return new Response(null, { status: 304, headers });
+  }
+  if (text.length < 45 || !/\bgzip\b/.test(request.headers.get('accept-encoding') ?? '')) return new Response(text, { status, headers });
+  headers.set('Content-Encoding', 'gzip');
+  return new Response(new Uint8Array(await small(text)), { status, headers });
+}
+
 /** The whole server: a web request in, a web response out. Neon runs exactly this. */
 export async function handle(request: Request): Promise<Response> {
   const headers = new Headers({
-    'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Vary: 'Origin',
+    'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Vary: 'Origin, Accept-Encoding',
   });
   const origin = request.headers.get('origin');
-  if (origin && allowed(origin)) headers.set('Access-Control-Allow-Origin', origin);
+  if (origin && allowed(origin)) {
+    headers.set('Access-Control-Allow-Origin', origin);
+    headers.set('Access-Control-Expose-Headers', 'ETag');
+  }
   if (request.method === 'OPTIONS') {
     headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
-    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Event');
+    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match, X-Event');
     headers.set('Access-Control-Max-Age', '86400');
     return new Response(null, { status: 204, headers });
   }
   const { status, data } = await answer(request);
-  return Response.json(data, { status, headers });
+  return pack(request, status, data, headers);
 }

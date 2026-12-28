@@ -170,7 +170,7 @@ function GuestList({ kind, bookings }: { kind: Kind; bookings: Booking[] }) {
     <section className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <h2 className="text-[21px]">{walkIn ? 'Guests staying' : 'Reservations'} <Count n={list.length} /></h2>
-        <SearchBox label="Name, room, city or phone" className="flex-1 basis-52 sm:max-w-72" value={q} onChange={setQ} />
+        <SearchBox label="Name, room, city or phone" className="flex-1 basis-60 sm:max-w-72" value={q} onChange={setQ} />
         {owe > 0 && <button className="toggle-chip" aria-pressed={onlyOwing} onClick={() => setOwing(o => !o)}>Not paid <span className="font-normal">{owe}</span></button>}
       </div>
       {list.length ? <>

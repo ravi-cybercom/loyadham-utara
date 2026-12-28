@@ -341,6 +341,7 @@ const handlers: Record<RouteKey, Handler> = {
     return { success: true };
   },
 
+  'GET /api/changes': ({ data }) => ({ version: `${data.audit[0]?.id ?? ''} ${data.requests.length} ${today()}` }),
   'GET /api/dashboard': ({ data }) => {
     const came = data.bookings.flatMap(b => b.receipts).filter(x => x.date === today());
     return buildDashboard(counted(data), active(data), {

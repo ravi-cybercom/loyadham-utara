@@ -53,6 +53,9 @@ export const ROUTES = {
   // Everything in it, for one Excel file
   'GET /api/events/:id/backup': { roles: OWNER, global: true },
 
+  // A mark that differs once anything in the event has changed
+  'GET /api/changes': {},
+
   // Who the email addresses on bookings and payments belong to
   'GET /api/names': {},
 
