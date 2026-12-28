@@ -92,6 +92,14 @@ test('every page in Gujarati', async ({ page }, info) => {
   await shot('check-out');
   await page.getByRole('button', { name: 'ઇમ્પોર્ટ' }).click();
   await shot('import');
+  await go('/');
+  await page.getByRole('button', { name: 'પાસ સ્કેન કરો' }).click();
+  await expect(page.getByRole('dialog').getByText(/ફોટો પસંદ કરો\.$/)).toBeVisible();
+  await shot('scan');
+  await page.goto('./#/pass/00000000-0000-4000-8000-000000000999');
+  await check('pass');
+  await page.goto('./#/scan/00000000-0000-4000-8000-000000000999');
+  await shot('pass');
   await go('/bookings?tab=reservations');
   await page.getByRole('button', { name: /નું ચેક ઇન$/ }).nth(1).click();
   await shot('check-in');

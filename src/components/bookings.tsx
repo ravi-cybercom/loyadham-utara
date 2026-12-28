@@ -1,7 +1,7 @@
 // Pieces that more than one page uses to show and move bookings.
 import { useMemo, useRef, useState } from 'react';
 import { BedDouble, Check, Clock, MessageCircle, TriangleAlert } from 'lucide-react';
-import { showDate, showNear } from '../../shared/dates';
+import { showDate, showNear, today } from '../../shared/dates';
 import { ROUTES } from '../../shared/access';
 import { addUp, amountDue, beddingCount, beddingText, dueOut, dueState, occupancyStatus, rupees, withOwn } from '../../shared/rules';
 import type { Bedding as Counts, BeddingState, Booking, RoomWithCounts, Settings } from '../../shared/types';
@@ -76,6 +76,7 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
       })}
       footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy} icon={Check}>Check in</Button></>}>
       {error && <Notice tone="red">{error}</Notice>}
+      {booking.estCheckIn > today() && <Notice tone="amber">They are expected on {showDate(booking.estCheckIn)}, not today.</Notice>}
       <p className="mb-4 text-muted">{person(booking).join(', ')}</p>
       <div className="space-y-4">
         <FamilyList family={family} onChange={() => setPay(NOT_PAID)} />

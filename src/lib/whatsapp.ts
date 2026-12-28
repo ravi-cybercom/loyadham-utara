@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { showDate } from '../../shared/dates';
 import { amountDue, rupees } from '../../shared/rules';
 import type { Booking, EventInfo } from '../../shared/types';
+import { passLink } from './pass';
 
 /** A chat with this number, or a list of chats to choose from when there is no usable number. */
 export function whatsApp(phone: string, text: string) {
@@ -33,6 +34,8 @@ export function receipt(all: Booking[], event: Pick<EventInfo, 'name' | 'place'>
     ] : all.map(x => `${x.guestName}: room ${x.roomNo}, ${showDate(from(x))}${to(x) && ` to ${showDate(to(x))}`}`)),
     paid.length > 0 && `Paid: ${rupees(got)}${via ? ` (${via})` : ''}`,
     due > 0 && `Still to pay: ${rupees(due)}`,
+    // Whoever is still to come shows it at the desk
+    ...(b.status === 'Reserved' ? ['', 'Your pass. Open it and show the code at the desk when you arrive:', passLink(b.id)] : []),
   ].filter((line): line is string => typeof line === 'string').map((line, i) => (i ? t(line) : line)).join('\n');
 }
 

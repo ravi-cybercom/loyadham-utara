@@ -5,6 +5,7 @@ import {
 import type { ImportResult, Room, User } from '../shared/types.js';
 import { audit, getPool, prepareDatabase, toRoom, toStaff, toTicket, tx, type Db } from './db.js';
 import { changePassword, login, userFromHeader } from './auth.js';
+import { backup } from './backup.js';
 import * as bookings from './bookings.js';
 import * as events from './events.js';
 import * as requests from './requests.js';
@@ -59,12 +60,14 @@ route('GET /api/events', ({ user }) => events.list(user));
 route('POST /api/events', ({ user, body }) => events.create(user, body), 201);
 route('PUT /api/events/:id', ({ user, id, body }) => events.update(user, id, body));
 route('POST /api/events/:id/copy', ({ user, id, body }) => events.copy(user, id, body));
+route('GET /api/events/:id/backup', ({ id }) => backup(id));
 route('DELETE /api/events/:id', ({ user, id, body }) => events.remove(user, id, body));
 
 route('GET /api/dashboard', ({ event }) => bookings.dashboard(event));
 route('GET /api/reports', ({ event, query }) => bookings.report(event, query));
 
 route('GET /api/bookings/active', ({ event }) => bookings.active(event));
+route('GET /api/bookings/:id/pass', ({ event, id }) => bookings.pass(event, id));
 route('GET /api/bookings/choices', ({ event }) => bookings.choices(event));
 route('GET /api/bookings', ({ event, query }) => bookings.search(event, query));
 route('POST /api/bookings', ({ user, event, body }) => bookings.create(user, event, body), 201);

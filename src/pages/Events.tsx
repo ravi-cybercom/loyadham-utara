@@ -1,19 +1,32 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarPlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Download, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { eventState, rupees, type EventState } from '../../shared/rules';
-import type { EventDetails, EventInfo } from '../../shared/types';
+import type { Backup, EventDetails, EventInfo } from '../../shared/types';
 import { DateTile, EventFacts, StateChip } from '../components/events';
 import { DateField, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
 import { Button, Chip, Count, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api, refreshMe } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
+import { backupSheets, saveExcel } from '../lib/excel';
 import { useCan, useSession } from '../lib/session';
 
 const GROUPS: [EventState, string][] = [['current', 'Running now'], ['upcoming', 'Upcoming'], ['past', 'Past']];
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+/** Everything in the event as one Excel file, to keep. */
+function BackupButton({ event, label = 'Backup' }: { event: EventInfo; label?: string }) {
+  const { busy, error, run } = useAction();
+  return <>
+    <Button small icon={Download} busy={busy} onClick={() => run(async () => {
+      await saveExcel(`${event.name} backup`, backupSheets(await api<Backup>('GET', `/api/events/${event.id}/backup`)));
+      toast(`The backup of ${event.name} is in your downloads`);
+    })}>{label}<span className="sr-only">: {event.name}</span></Button>
+    {error && <span role="alert" className="w-full text-[14px] text-red">{error}</span>}
+  </>;
+}
 
 export default function Events() {
   const state = useApi<EventDetails[]>('/api/events');
@@ -57,10 +70,11 @@ export default function Events() {
                         </dl>
                         {owner && e.collected + e.due > 0 && <p className="text-[14px] text-muted"><strong className="text-ink">{rupees(e.collected)}</strong> received{e.due > 0 && `, ${rupees(e.due)} not paid yet`}</p>}
                         {e.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{e.notes}</p>}
-                        <div className="mt-auto flex min-h-11 items-center justify-between gap-2">
+                        <div className="mt-auto flex min-h-11 flex-wrap items-center gap-2">
                           <Button small onClick={() => open(e)}>{e.id === eventId ? 'Go to Today' : 'Open event'}<span className="sr-only">: {e.name}</span></Button>
+                          {owner && <BackupButton event={e} />}
                           {owner && (
-                            <div className="-mr-2 flex">
+                            <div className="-mr-2 ml-auto flex">
                               <IconButton icon={Pencil} label={`Edit ${e.name}`} onClick={() => setEditing(e)} />
                               <IconButton icon={Trash2} label={`Delete ${e.name}`} onClick={() => setDeleting(e)} />
                             </div>
@@ -146,6 +160,10 @@ function DeleteDialog({ event, onClose }: { event: EventDetails; onClose: () => 
         This deletes {many(event.rooms, 'room')} and {many(event.bookings, 'booking')}, with the event’s guests, staff, services, reports and settings.
         It can’t be undone. People keep their sign-in, but lose their place in this event.
       </p>
+      <div className="mb-5 rounded-[14px] border border-line p-4">
+        <p className="mb-3 text-[14px]">Keep a copy first. It holds everything in one Excel file, but the site can’t load an event back from it.</p>
+        <BackupButton event={event} label="Save a backup" />
+      </div>
       <TextField label={`Type “${event.name}” to delete it`} autoComplete="off" value={name} onChange={e => setName(e.target.value)} />
     </Dialog>
   );

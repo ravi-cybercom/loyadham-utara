@@ -4,13 +4,13 @@ import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shar
 import { addDays, today } from '../../shared/dates';
 import {
   addUp, amountDue, askOnce, badgeQuestion, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkMass, checkNotOver, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, massChanges, massQuestions, moveAll, noUses, renameKind, roomQuestions, paymentOf,
+  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, massChanges, massQuestions, moveAll, noPass, noUses, renameKind, roomQuestions, paymentOf,
   needsRepair, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
   takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type ListKey, type Place, type Step, type UsedBy, type Uses,
 } from '../../shared/rules';
 import { SAMPLE_EVENT, sampleData } from '../../shared/sample';
 import type {
-  Account, AuditEntry, BeddingLot, BeddingState, Booking, EventDetails, EventInfo, GuestRequest, ImportResult, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
+  Account, AuditEntry, Backup, BeddingLot, BeddingState, Booking, EventDetails, EventInfo, GuestRequest, ImportResult, Me, Page, Payment, Permissions, Role, Room, RoomWithCounts,
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
@@ -324,6 +324,15 @@ const handlers: Record<RouteKey, Handler> = {
     checkNotOver(event);
     return copyInto(store, user, event, body.from, body.staff === true);
   },
+  'GET /api/events/:id/backup': ({ store, id }): Backup => {
+    const e = find(store.events, id, 'event');
+    return {
+      event: info(e), rooms: sortRooms(e.rooms), bookings: [...e.bookings].sort((a, b) => a.bookingId - b.bookingId), tickets: sortTickets(e.tickets), lots: sortLots(e.lots),
+      staff: [...e.staff].sort((a, b) => a.name.localeCompare(b.name)), requests: [...e.requests].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), settings: e.settings,
+      users: store.people.filter(p => !p.owner && e.members[p.id]).map(p => ({ name: p.name, email: p.email, ...e.members[p.id] })).sort((a, b) => a.name.localeCompare(b.name)),
+      names: Object.fromEntries(store.people.filter(p => p.name).map(p => [p.email, p.name])),
+    };
+  },
   'DELETE /api/events/:id': ({ store, user, id, body }) => {
     const event = find(store.events, id, 'event');
     if (body.name !== event.name) throw new HttpError(400, 'Type the event’s name exactly to delete it');
@@ -353,6 +362,11 @@ const handlers: Record<RouteKey, Handler> = {
     ).sort((a, b) => firstDay(b).localeCompare(firstDay(a)) || b.bookingId - a.bookingId), query);
   },
   'GET /api/bookings/choices': ({ data }) => guestChoices(data.bookings.map(b => b.city), data.bookings.map(b => b.roomNo)),
+  'GET /api/bookings/:id/pass': ({ data, id }) => {
+    const b = data.bookings.find(x => x.id === id);
+    if (!b) throw noPass();
+    return [b, ...data.bookings.filter(x => x !== b && x.familyId && x.familyId === b.familyId).sort((x, y) => x.bookingId - y.bookingId)];
+  },
   'POST /api/bookings': call => book(call, call.body)[0],
   'POST /api/bookings/import': (call): ImportResult => {
     const { bookings, errors } = planGuests(call.body.rows, call.body.kind, call.data.rooms, active(call.data), call.user.email, call.data.settings);

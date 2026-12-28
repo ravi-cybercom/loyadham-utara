@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   addUp, askOnce, beddingCount, beddingText, badgeQuestion, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkMass, checkPayment, checkRoomChange, editBooking, familyBookings,
-  HttpError, guestChoices, inRoomFor, massChanges, massQuestions, moveAll, nothingSaved, paging, planGuests, reportRange, roomQuestions, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type Step,
+  HttpError, guestChoices, inRoomFor, massChanges, massQuestions, moveAll, noPass, nothingSaved, paging, planGuests, reportRange, roomQuestions, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
 import type { BeddingLot, BeddingState, Booking, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
@@ -37,6 +37,15 @@ export async function roomsWithCounts(event: string, db: Db = getPool()) {
 
 export async function active(event: string): Promise<Booking[]> {
   const { rows } = await getPool().query(`SELECT * FROM bookings WHERE event_id = $1 AND ${ACTIVE} ORDER BY created_at DESC`, [event]);
+  return rows.map(toBooking);
+}
+
+/** Everyone in the booking of a pass, the guest it was made for first. */
+export async function pass(event: string, id: string): Promise<Booking[]> {
+  const { rows } = await getPool().query(
+    `SELECT b.* FROM bookings b JOIN bookings p ON p.id::text = $2 AND p.event_id = $1 AND p.deleted_at IS NULL
+     WHERE b.event_id = $1 AND b.deleted_at IS NULL AND (b.id = p.id OR b.family_id = p.family_id) ORDER BY b.id <> p.id, b.booking_id`, [event, id]);
+  if (!rows.length) throw noPass();
   return rows.map(toBooking);
 }
 

@@ -673,6 +673,57 @@ describe.each(backends)('%s', (name, make) => {
     });
   });
 
+  describe('a guest’s pass', () => {
+    it('finds everyone in the booking, for the desk of that event only', async () => {
+      await ok('editor', 'POST', '/api/rooms', { number: 'PS-1', capacity: 4 });
+      const lead = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'PS-1', guestName: 'Pass Asha', bookingType: 'Reservation', estCheckIn: now, people: [{ guestName: 'Pass Nita', gender: 'Female' }] }));
+      const pass = (id: string, who: Who = 'desk', event = main) => api.call(who, 'GET', `/api/bookings/${id}/pass`, undefined, event);
+      const names = (r: Result) => r.body.map((b: { guestName: string; status: string }) => `${b.guestName} ${b.status}`);
+      const found = await pass(lead.id);
+      expect(names(found)).toEqual(['Pass Asha Reserved', 'Pass Nita Reserved']);
+      // Any of them may show it
+      expect(names(await pass(found.body[1].id))).toEqual(['Pass Nita Reserved', 'Pass Asha Reserved']);
+      await ok('desk', 'POST', `/api/bookings/${lead.id}/check-in`);
+      expect(names(await pass(lead.id))).toEqual(['Pass Asha Checked In', 'Pass Nita Reserved']);
+      const alone = await ok('desk', 'POST', '/api/bookings', guest({ roomNo: 'PS-1', guestName: 'Pass Alone', bookingType: 'Reservation', estCheckIn: now }));
+      expect(names(await pass(alone.id))).toEqual(['Pass Alone Reserved']);
+
+      expect((await pass(lead.id, 'viewer')).status).toBe(403);
+      const other = await ok('owner', 'POST', '/api/events', { name: 'Pass event', place: 'Surat', startDate: now, endDate: now });
+      for (const [id, event] of [[lead.id, other.id], [crypto.randomUUID(), main], ['not-an-id', main]]) expect((await pass(id, 'owner', event)).status, id).toBe(404);
+      await ok('owner', 'DELETE', `/api/events/${other.id}`, { name: 'Pass event' });
+      await ok('editor', 'DELETE', `/api/bookings/${alone.id}`);
+      expect((await pass(alone.id)).status).toBe(404);
+    });
+  });
+
+  describe('a backup of an event', () => {
+    it('holds everything in that event and nothing of another, for Owners only', async () => {
+      const [first, second] = [await ok('owner', 'POST', '/api/events', { name: 'Kept', place: 'Surat', startDate: now, endDate: now }), await ok('owner', 'POST', '/api/events', { name: 'Not kept', place: 'Surat', startDate: now, endDate: now })];
+      for (const [e, n] of [[first, 'K-1'], [second, 'N-1']] as const) {
+        await ok('owner', 'POST', '/api/rooms', { number: n, capacity: 2, price: 200 }, e.id);
+        const b = await ok('owner', 'POST', '/api/bookings', guest({ roomNo: n, guestName: `Guest ${n[0]}`, paid: true, amountPaid: 150, paidVia: 'UPI' }), e.id);
+        await ok('owner', 'POST', `/api/bookings/${b.id}/check-out`, {}, e.id);
+        await ok('owner', 'POST', '/api/maintenance', { roomNo: n, category: 'Cleaning', description: `Dust in ${n}`, priority: 'Low' }, e.id);
+        await ok('owner', 'POST', '/api/staff', { name: `Helper ${n[0]}` }, e.id);
+      }
+      await ok('owner', 'PUT', '/api/settings', { key: 'beddingKinds', add: 'Pillow' }, first.id);
+      await ok('owner', 'POST', '/api/bedding', { date: now, items: { Pillow: 7 } }, first.id);
+      const path = `/api/events/${first.id}/backup`;
+      const kept = await ok('owner', 'GET', path);
+      expect(kept).toMatchObject({
+        event: { name: 'Kept', place: 'Surat' }, rooms: [{ number: 'K-1' }], bookings: [{ guestName: 'Guest K', status: 'Checked Out', receipts: [{ amount: 150, via: 'UPI' }] }],
+        tickets: [{ description: 'Dust in K-1' }], staff: [{ name: 'Helper K' }], lots: [{ items: { Pillow: 7 } }], requests: [], users: [], settings: { beddingKinds: ['Pillow'] },
+      });
+      expect(JSON.stringify(kept)).not.toMatch(/N-1|Guest N|Helper N/);
+      expect(JSON.stringify(kept)).not.toMatch(/password|hash/i);
+      expect((await ok('owner', 'GET', `/api/events/${main}/backup`)).users.map((u: { email: string }) => u.email)).toContain('desk@example.org');
+      for (const who of ['editor', 'desk', 'viewer'] as const) expect((await api.call(who, 'GET', path)).status).toBe(403);
+      for (const id of [crypto.randomUUID(), 'nothing']) expect((await api.call('owner', 'GET', `/api/events/${id}/backup`)).status).toBe(404);
+      for (const e of [first, second]) await ok('owner', 'DELETE', `/api/events/${e.id}`, { name: e.name });
+    });
+  });
+
   describe('cash and UPI', () => {
     it('counts each kind of payment apart', async () => {
       const before = await ok('desk', 'GET', '/api/dashboard');

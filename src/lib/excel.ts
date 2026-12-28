@@ -1,8 +1,9 @@
 // Excel files, in and out. The two libraries load only when someone uses them.
 import { gujarati, t } from '../i18n';
 import { isDate, today } from '../../shared/dates';
-import type { Booking, Page, Report, RoomWithCounts, RoomWithGuests, StaffMember } from '../../shared/types';
-import { amountDue, stayDays, withOwn } from '../../shared/rules';
+import { PERMISSIONS } from '../../shared/access';
+import type { Asking, Backup, BeddingLot, Booking, GuestRequest, Page, Report, Room, RoomWithCounts, RoomWithGuests, StaffMember, Ticket } from '../../shared/types';
+import { amountDue, beddingText, stayDays, withOwn } from '../../shared/rules';
 import { api, HttpError } from './api';
 import type { Who } from './who';
 
@@ -43,7 +44,7 @@ export async function allPages<T>(path: (page: number) => string): Promise<T[]> 
 }
 
 // ── What each list holds ──────────────────────────────────────────────────────
-export const ROOM_COLUMNS: Column<RoomWithCounts>[] = [
+export const ROOM_COLUMNS: Column<Room>[] = [
   ['Room number', 14, r => r.number], ['Building', 22, r => r.dormName], ['Type', 14, r => r.type], ['Floor', 8, r => r.floor], ['Beds', 8, r => r.capacity],
   ['For', 10, r => t(r.forGender === 'Male' ? 'Men' : r.forGender === 'Female' ? 'Women' : 'Anyone')], ['Price per guest', 15, r => r.price], ['Open', 8, r => t(r.active ? 'Yes' : 'No')], ['Notes', 30, r => r.description],
 ];
@@ -59,7 +60,7 @@ const bookingColumns = (who: Who, kinds: string[], list: Booking[]): Column<Book
   ...kinds.map((k): Column<Booking> => [k, 10, b => b.bedding[k] ?? 0]), ['Notes', 30, b => b.notes],
 ];
 
-export const roomSheet = (rooms: RoomWithCounts[]) => sheet('Rooms', [...ROOM_COLUMNS, ...ROOM_COUNTS], rooms);
+export const roomSheet = (rooms: RoomWithCounts[]) => sheet<RoomWithCounts>('Rooms', [...ROOM_COLUMNS, ...ROOM_COUNTS], rooms);
 export const bookingSheet = (list: Booking[], who: Who, kinds: string[]) => sheet('Bookings', bookingColumns(who, withOwn(kinds, ...list.map(b => b.bedding)), list), list);
 export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
   ['Name', 26, s => s.name], ['Job', 20, s => s.role], ['Department', 18, s => s.department], ['Phone', 16, s => s.phone], ['Email', 28, s => s.email],
@@ -98,6 +99,40 @@ export function reportSheets(r: Report): Sheet[] {
     ], r.cities),
     sheet<Report['pending'][number]>('Still to arrive', [['City', 20, c => c.city], ['Male', 10, c => c.male], ['Female', 10, c => c.female], ['Other', 10, c => c.other], ['Total', 10, c => c.total]], r.pending),
   ];
+}
+
+/** Everything in an event. The lists with nothing in them are left out. */
+export function backupSheets(b: Backup): Sheet[] {
+  const { event, settings: s } = b;
+  const who: Who = email => b.names[email] ?? email;
+  const kinds = withOwn(s.beddingKinds, ...b.bookings.map(x => x.bedding));
+  const families = [...new Set(b.bookings.map(x => x.familyId).filter(Boolean))];
+  const paid = b.bookings.flatMap(x => x.receipts.map(r => ({ x, r }))).sort((x, y) => x.r.date.localeCompare(y.r.date));
+  const due = b.bookings.reduce((n, x) => n + amountDue(x), 0);
+  const about: [string, Value][] = [
+    ['Event name', event.name], ['Place', event.place], ['First day', day(event.startDate)], ['Last day', day(event.endDate)], ['Notes', event.notes],
+    ['Saved on', day(today())], ['Rooms', b.rooms.length], ['Bookings', b.bookings.length],
+    ['Received', paid.reduce((n, x) => n + x.r.amount, 0)], ['Still to receive', due],
+    ['Room types', s.roomTypes.join(', ')], ['Service kinds', s.maintCategories.join(', ')], ['Bedding', s.beddingKinds.join(', ')], ['Guest badges', s.badges.join(', ')],
+    ['UPI ID', s.upi.id], ['Name on the account', s.upi.name],
+  ];
+  const lists = [
+    sheet('Rooms', ROOM_COLUMNS, b.rooms),
+    sheet<Booking>('Guests', [...bookingColumns(who, kinds, b.bookings), ['Family', 12, x => (x.familyId ? families.indexOf(x.familyId) + 1 : undefined)],
+      ['Not returned', 20, x => beddingText(x.owes, kinds)], ['Added on', 13, x => day(x.createdAt.slice(0, 10))], ['Added by', 24, x => who(x.createdBy)]], b.bookings),
+    sheet<(typeof paid)[number]>('Payments', [['Date', 13, x => day(x.r.date)], ['Booking', 10, x => x.x.bookingId], ['Guest name', 26, x => x.x.guestName], ['Room number', 14, x => x.x.roomNo],
+      ['Amount paid', 13, x => x.r.amount], ['Paid by', 10, x => x.r.via], ['Taken by', 24, x => x.r.by && who(x.r.by)]], paid),
+    sheet<{ r: GuestRequest; p: Asking }>('Requests', [['Asked on', 13, x => day(x.r.createdAt.slice(0, 10))], ['Guest name', 26, x => x.p.guestName], ['Gender', 10, x => t(x.p.gender)], ['Age group', 11, x => t(x.p.ageCategory)],
+      ['City', 16, x => x.r.city], ['Phone', 16, x => x.p.contact || x.r.contact], ['Arrives on', 13, x => day(x.p.arrive)], ['Leaves on', 13, x => day(x.p.leave)], ['Status', 13, x => t(x.r.status)],
+      ['Room number', 14, x => x.r.roomNo], ['Handled by', 24, x => x.r.handledBy && who(x.r.handledBy)], ['Notes', 30, x => x.r.notes]], b.requests.flatMap(r => r.people.map(p => ({ r, p })))),
+    sheet<Ticket>('Services', [['Reported on', 13, x => day(x.dateReported)], ['Room number', 14, x => x.roomNo], ['Kind', 16, x => x.category], ['What’s wrong?', 36, x => x.description], ['Priority', 10, x => t(x.priority)], ['Status', 13, x => t(x.status)],
+      ['Reported by', 22, x => x.reportedBy], ['Assigned to', 22, x => x.assignedTo], ['Work started', 13, x => day(x.startDate)], ['Work finished', 13, x => day(x.endDate)], ['Comments', 30, x => x.comments]], b.tickets),
+    sheet<BeddingLot>('Bedding', [['Date', 13, x => day(x.date)], ...withOwn(s.beddingKinds, ...b.lots.map(x => x.items)).map((k): Column<BeddingLot> => [k, 12, x => x.items[k] ?? 0]), ['Notes', 30, x => x.note], ['Added by', 24, x => who(x.createdBy)]], b.lots),
+    staffSheet(b.staff),
+    sheet<Backup['users'][number]>('Users', [['Name', 26, x => x.name], ['Email', 28, x => x.email], ['Role', 10, x => t(x.role)],
+      ['Pages', 60, x => PERMISSIONS.filter(p => x.permissions[p.key]).map(p => t(p.label)).join(', ')]], b.users),
+  ];
+  return [sheet<(typeof about)[number]>('Event', [['Event', 24, x => t(x[0])], ['Details', 60, x => x[1]]], about.filter(x => x[1] !== undefined && x[1] !== '')), ...lists.filter(x => x.rows.length)];
 }
 
 // ── Reading a file ────────────────────────────────────────────────────────────

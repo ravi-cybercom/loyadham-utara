@@ -49,6 +49,8 @@ export const ROUTES = {
   'DELETE /api/events/:id': { roles: OWNER, global: true },
 
   'POST /api/events/:id/copy': { roles: OWNER, global: true },
+  // Everything in it, for one Excel file
+  'GET /api/events/:id/backup': { roles: OWNER, global: true },
 
   // Who the email addresses on bookings and payments belong to
   'GET /api/names': {},
@@ -64,6 +66,8 @@ export const ROUTES = {
   'GET /api/bookings/active': { any: ['bookings'] },
   'GET /api/bookings': { any: ['history'] },
   'GET /api/bookings/choices': { any: ['bookings', 'history'] },
+  // Everyone in the booking of a guest's pass
+  'GET /api/bookings/:id/pass': { any: ['bookings'] },
   'POST /api/bookings': { any: ['bookings'] },
   'POST /api/bookings/import': { any: ['bookings'] },
   // One change for many guests at once
