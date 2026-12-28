@@ -18,7 +18,7 @@ const dialog = (page: Page) => page.getByRole('dialog').last();
 /** A guest who is still to come, and the pass link in the message to them */
 async function somePass(page: Page) {
   await open(page, '/bookings?tab=reservations', 'Bookings');
-  const name = (await page.getByRole('button', { name: /^Check in ./ }).first().getAttribute('aria-label'))!.replace('Check in ', '');
+  const name = (await page.locator('li button[aria-label^="Check in "]').first().getAttribute('aria-label'))!.replace('Check in ', '');
   const href = await page.getByRole('link', { name: `Send ${name}’s receipt on WhatsApp` }).getAttribute('href');
   return { name, link: /http\S+#\/pass\/\S+/.exec(new URL(href!).searchParams.get('text')!)![0] };
 }

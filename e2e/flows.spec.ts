@@ -965,7 +965,7 @@ test('keeps a whole event in one Excel file', async ({ page }, info) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/events', 'Events');
   const saved = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Backup: / }).first().click();
+  await page.getByRole('button', { name: /^Backup/ }).first().click();
   const file = await saved;
   expect(file.suggestedFilename()).toMatch(/ backup, \d{4}-\d\d-\d\d\.xlsx$/);
   await expect(page.getByText(/^The backup of .* is in your downloads$/)).toBeVisible();
