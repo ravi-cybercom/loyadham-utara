@@ -1165,7 +1165,8 @@ test('an Owner chooses what the request form asks', async ({ page }, info) => {
   await expect(page.getByText('Your request is sent')).toBeVisible();
   await open(page, '/requests', 'Requests');
   await expect(page.getByRole('region', { name: 'Requests' })).toContainText('Short Form');
-  const asked = page.getByRole('region', { name: 'Requests' });
+  await page.getByRole('button', { name: 'See Short Form’s request' }).click();
+  const asked = dialog(page);
   await expect(asked).toContainText('How will you come? Train');
   await expect(asked).toContainText('Train number 12901');
   await page.screenshot({ path: `screens/${info.project.name}/request-answers.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
@@ -1277,7 +1278,9 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
 
   // The desk approves it with a room for each side, and the boy stays with his mother
   await open(page, '/requests', 'Requests');
-  await expect(page.getByText(/Hema Joshi, female, .*, 8888866666/)).toBeVisible();
+  await page.getByRole('button', { name: 'See Hari Joshi’s request' }).click();
+  await expect(dialog(page).getByText(/Hema Joshi \(Wife\), female, .*, 8888866666/)).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Approve Hari Joshi’s request' }).click();
   await expect(dialog(page).getByRole('switch', { name: 'Separate rooms for men and women' })).toBeChecked();
   const men = dialog(page).getByRole('combobox', { name: 'Room for men' });

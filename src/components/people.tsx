@@ -54,7 +54,7 @@ export function People({ people, days, same, onChange, onSame, arrives = true, m
         <fieldset key={i} className={`grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 rounded-[14px] border border-line p-4 ${open ? 'lg:grid-cols-4' : ''}`}>
           <legend className="sr-only">Family member {i + 2}</legend>
           {open && <div className="col-span-full -mb-1 flex items-center justify-between gap-3"><span className="font-semibold">Guest {i + 2}</span>{takeOff(i)}</div>}
-          <div className={open ? 'col-span-2' : 'col-span-full flex items-end gap-1'}>
+          <div className={open ? 'max-lg:col-span-2' : 'col-span-full flex items-end gap-1'}>
             <div className="min-w-0 flex-1"><TextField label={`Name of guest ${i + 2}`} required maxLength={100} autoFocus={!p.guestName} value={p.guestName} onChange={e => set(i, { guestName: e.target.value })} /></div>
             {!open && takeOff(i)}
           </div>

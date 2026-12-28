@@ -212,9 +212,9 @@ test('every page in Gujarati', async ({ page }, info) => {
   const back = page.url();
   await go('/requests');
   await check('requests-table');
-  await page.getByRole('button', { name: 'આશા પટેલની વિનંતી જુઓ' }).click();
+  await page.getByRole('button', { name: 'આશા પટેલ ની વિનંતી જુઓ' }).click();
   await shot('request');
-  await page.getByRole('dialog').getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
+  await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
   await shot('approve');
   // After its last day an event can only be looked at
   const dayFrom = (days: number) => new Date(Date.now() + 5.5 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10).split('-').reverse().join('/');

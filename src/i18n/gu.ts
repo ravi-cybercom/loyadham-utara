@@ -243,7 +243,7 @@ export const GU: Record<string, string> = {
   // ── All requests in one table, and how a family is related
   'Relation to you': 'તમારી સાથે સંબંધ', Relation: 'સંબંધ', Husband: 'પતિ', Wife: 'પત્ની', Father: 'પિતા', Mother: 'માતા', Son: 'પુત્ર', Daughter: 'પુત્રી', Brother: 'ભાઈ', Sister: 'બહેન',
   Grandfather: 'દાદા/નાના', Grandmother: 'દાદી/નાની', Grandson: 'પૌત્ર/દોહિત્ર', Granddaughter: 'પૌત્રી/દોહિત્રી', 'Other relative': 'અન્ય સંબંધી', Friend: 'મિત્ર',
-  'Please choose how {a} is related to you': '{1} સાથે તમારો સંબંધ પસંદ કરો', 'No city': 'શહેર નથી', Arrives: 'આગમન', Leaves: 'વિદાય', 'See {a}’s request': '{1}ની વિનંતી જુઓ', 'Would like {a}': '{1} જોઈએ છે',
+  'Please choose how {a} is related to you': '{1} સાથે તમારો સંબંધ પસંદ કરો', 'No city': 'શહેર નથી', Arrives: 'આગમન', Leaves: 'વિદાય', 'See {a}’s request': '{1} ની વિનંતી જુઓ', 'Would like {a}': '{1} જોઈએ છે',
   '{n} request(s), {n} people': '{1} વિનંતી, {2} લોકો', '{n} request(s), 1 person': '{1} વિનંતી, 1 વ્યક્તિ',
 
   // ── Questions of the Owner's own
