@@ -36,7 +36,8 @@ async function show(page: Page, link: string, picture?: string) {
   await expect(phone.getByRole('img', { name: 'Your pass code' })).toBeInViewport({ ratio: 1 });
   expect((await new AxeBuilder({ page: phone }).analyze()).violations.map(v => v.id)).toEqual([]);
   if (picture) await phone.screenshot({ path: picture, type: 'jpeg', quality: 70, scale: 'css' });
-  writeFileSync(SEEN, await phone.screenshot({ type: 'jpeg', quality: 90, scale: 'css', clip: { x: 0, y: 300, width: 412, height: 412 } }));
+  const code = (await phone.getByRole('img', { name: 'Your pass code' }).boundingBox())!;
+  writeFileSync(SEEN, await phone.screenshot({ type: 'jpeg', quality: 90, scale: 'css', clip: { x: Math.round(code.x) - 28, y: Math.round(code.y) - 28, width: 320, height: 320 } }));
   const whole = await phone.screenshot();
   expect(asked).toEqual([]);
   await guest.close();
