@@ -114,7 +114,7 @@ export function backupSheets(b: Backup): Sheet[] {
     ['Saved on', day(today())], ['Rooms', b.rooms.length], ['Bookings', b.bookings.length],
     ['Received', paid.reduce((n, x) => n + x.r.amount, 0)], ['Still to receive', due],
     ['Room types', s.roomTypes.join(', ')], ['Service kinds', s.maintCategories.join(', ')], ['Bedding', s.beddingKinds.join(', ')], ['Guest badges', s.badges.join(', ')],
-    ['UPI ID', s.upi.id], ['Name on the account', s.upi.name],
+    ['Note at the top of the form', s.form.note], ['UPI ID', s.upi.id], ['Name on the account', s.upi.name],
   ];
   const lists = [
     sheet('Rooms', ROOM_COLUMNS, b.rooms),

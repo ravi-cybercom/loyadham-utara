@@ -53,7 +53,7 @@ export async function storeAll(db: Db, event: string, values: Partial<Settings>)
 }
 
 export async function save(user: User, event: string, body: Record<string, unknown>) {
-  if (body.key === 'upi') {
+  if (body.key === 'upi' || body.key === 'form') {
     const { key, value } = checkSetting(body, user.role);
     await store(getPool(), event, key, value);
     await audit(getPool(), event, user.email, 'update_settings', 'settings', key, null, value);

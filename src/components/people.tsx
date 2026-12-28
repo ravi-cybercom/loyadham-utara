@@ -1,6 +1,7 @@
 import { UserPlus, X } from 'lucide-react';
 import { today } from '../../shared/dates';
 import { AGES, GENDERS, MAX_FAMILY } from '../../shared/rules';
+import type { Ask } from '../../shared/types';
 import { BadgeField } from './badge';
 import { DateField, SelectField } from './fields';
 import { Button, IconButton, PhoneField, TextField } from './ui';
@@ -24,9 +25,10 @@ const SameBox = ({ label, hint, checked, onChange }: { label: string; hint: stri
  * Everyone who came with the first guest. They share the city, and what `same` says.
  * `choose` leaves the gender open until someone picks it.
  */
-export function People({ people, days, same, onChange, onSame, arrives = true, max, choose, badges = [], badge = '' }: {
+export function People({ people, days, same, onChange, onSame, arrives = true, max, choose, badges = [], badge = '', ages = true, leaves = 'optional' }: {
   people: Member[]; /** the first guest's */ days: { arrive: string; leave: string }; same: Same; onChange: (p: Member[]) => void; onSame: (same: Same) => void;
   /** off when they all arrive now */ arrives?: boolean; /** the last day to arrive */ max?: string; choose?: boolean;
+  /** whether to ask who is a child, and when they leave */ ages?: boolean; leaves?: Ask;
   /** the event's badges, and the first guest's */ badges?: string[]; badge?: string;
 }) {
   const set = (i: number, patch: Partial<Member>) => onChange(people.map((p, n) => (n === i ? { ...p, ...patch } : p)));
@@ -54,12 +56,12 @@ export function People({ people, days, same, onChange, onSame, arrives = true, m
             <IconButton icon={X} label={`Take guest ${i + 2} off`} onClick={() => onChange(people.filter((_, n) => n !== i))} />
           </div>
           <SelectField label="Gender" options={choose ? CHOOSE : GENDERS} value={p.gender} onChange={v => set(i, { gender: v })} />
-          <SelectField label="Age group" options={AGES} value={p.ageCategory} onChange={v => set(i, { ageCategory: v })} />
+          {ages && <SelectField label="Age group" options={AGES} value={p.ageCategory} onChange={v => set(i, { ageCategory: v })} />}
           {!same.phone && <PhoneField wide autoComplete="off" value={p.contact} onChange={contact => set(i, { contact })} />}
           {!same.badge && <BadgeField badges={badges} value={p.badge} onChange={v => set(i, { badge: v })} />}
           {!same.dates && <>
             {arrives && <DateField label="Arrives on" required min={today()} max={max} value={p.arrive} onChange={v => set(i, { arrive: v })} />}
-            <DateField label="Leaves on" min={(arrives ? p.arrive : days.arrive) || today()} value={p.leave} onChange={v => set(i, { leave: v })} />
+            {leaves !== 'off' && <DateField label="Leaves on" required={leaves === 'must'} min={(arrives ? p.arrive : days.arrive) || today()} value={p.leave} onChange={v => set(i, { leave: v })} />}
           </>}
         </fieldset>
       ))}

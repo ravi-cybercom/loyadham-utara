@@ -4,7 +4,7 @@ import { addDays, daysBetween, isDate, showDate, today } from './dates.js';
 import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import { CITIES } from './cities.js';
 import type {
-  Bedding, BeddingLot, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestPage, Role,
+  Bedding, BeddingLot, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestForm, RequestPage, Role,
   Asking, Coming, GuestRequest, GuestChoices, ImportResult, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Ticket,
 } from './types.js';
 
@@ -26,8 +26,10 @@ export const DEFAULT_SETTINGS: Settings = {
   beddingKinds: [],
   badges: [],
   upi: { id: '', name: '' },
+  form: { note: '', city: 'optional', leave: 'optional', notes: 'optional', ages: true, family: true },
 };
 
+const ASKS = ['off', 'optional', 'must'] as const;
 export const GENDERS = ['Male', 'Female', 'Other'] as const;
 export const AGES = ['Adult', 'Child'] as const;
 export const BOOKING_STATUSES = ['Checked In', 'Reserved', 'Checked Out', 'Cancelled'] as const;
@@ -645,8 +647,14 @@ export function checkEmail(value: unknown): string {
 const UPI_ID = /^[\w.-]{2,100}@[a-z][\w.]{1,60}$/i;
 
 /** A setting that isn't a list */
-export function checkSetting(body: Body, role: Role): { key: 'upi'; value: Settings['upi'] } {
+export function checkSetting(body: Body, role: Role): { key: 'upi'; value: Settings['upi'] } | { key: 'form'; value: Settings['form'] } {
   const { key, value } = body;
+  if (key === 'form') {
+    if (role !== 'Owner') throw new HttpError(403, 'Only an Owner can change the request form');
+    const v = (value ?? {}) as Body;
+    const ask = (x: unknown) => oneOf(x, ASKS, 'Each question', 'optional');
+    return { key, value: { note: longText(v.note, 500), city: ask(v.city), leave: ask(v.leave), notes: ask(v.notes), ages: v.ages !== false, family: v.family !== false } };
+  }
   if (key === 'upi') {
     // Whoever changes this decides where the money goes
     if (role !== 'Owner') throw new HttpError(403, 'Only an Owner can change where UPI payments go');
@@ -746,8 +754,10 @@ export const upiLink = (upi: Settings['upi'], amount: number, note: string) =>
 // ── Requests from the public page ─────────────────────────────────────────────
 export type RequestFields = Pick<GuestRequest, 'people' | 'contact' | 'city' | 'arrive' | 'leave' | 'roomType' | 'notes'>;
 
-export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, now = today()): RequestFields {
+/** `form` says what the page asked for. Anything it didn't ask is left out, whoever sends it. */
+export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, form: RequestForm, now = today()): RequestFields {
   const sent = Array.isArray(body.people) ? body.people : [];
+  if (sent.length > 1 && !form.family) throw bad('Please send one request for each person');
   if (sent.length > MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
   if (sent.length && !text(body.contact, 40)) throw bad('Please enter your phone number');
   const contact = checkPhone(body.contact);
@@ -757,21 +767,26 @@ export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, now 
     // Rooms go by it, so nobody gets one by default
     if (!p.gender) throw bad('Please choose a gender for everyone');
     return {
-      guestName, gender: oneOf(p.gender, GENDERS, 'Gender', 'Male'), ageCategory: oneOf(p.ageCategory, AGES, 'Age group', 'Adult'),
+      guestName, gender: oneOf(p.gender, GENDERS, 'Gender', 'Male'), ageCategory: form.ages ? oneOf(p.ageCategory, AGES, 'Age group', 'Adult') : 'Adult',
       contact: i && p.contact !== undefined ? checkPhone(p.contact) : contact,
-      arrive: date(p.arrive || body.arrive, 'The arrival date'), leave: date(p.leave ?? body.leave, 'The departure date'),
+      arrive: date(p.arrive || body.arrive, 'The arrival date'), leave: form.leave === 'off' ? '' : date(p.leave ?? body.leave, 'The departure date'),
     };
   });
   if (!people.length) throw bad('Please enter your name');
   for (const p of people) {
     const fault = !p.arrive ? 'Please choose the day you arrive'
       : p.arrive < now || p.arrive > event.endDate ? 'Please choose an arrival day before the event ends'
-      : p.leave && p.leave < p.arrive ? 'The departure date is before the arrival date' : '';
+      : p.leave && p.leave < p.arrive ? 'The departure date is before the arrival date'
+      : form.leave === 'must' && !p.leave ? 'Please choose the day you leave' : '';
     if (fault) throw bad(people.length > 1 ? `${p.guestName}: ${fault}` : fault);
   }
+  const city = form.city === 'off' ? '' : text(body.city, 50);
+  if (form.city === 'must' && !city) throw bad('Please enter your city');
+  const notes = form.notes === 'off' ? '' : longText(body.notes, 500);
+  if (form.notes === 'must' && !notes) throw bad('Please fill in what we should know');
   const days = people.map(p => p.arrive).sort();
   const last = people.map(p => p.leave).sort();
-  return { people, contact, city: text(body.city, 50), arrive: days[0], leave: last[0] ? last[last.length - 1] : '', roomType: '', notes: longText(body.notes, 500) };
+  return { people, contact, city, arrive: days[0], leave: last[0] ? last[last.length - 1] : '', roomType: '', notes };
 }
 
 /** An approved request becomes a reservation for everyone on it, in one room or in one for each of them. */
@@ -786,7 +801,7 @@ export const requestBooking = (r: RequestFields, body: Body): Body => {
   };
 };
 
-export const requestPage = ({ name, place, startDate, endDate }: EventInfo): RequestPage => ({ name, place, startDate, endDate });
+export const requestPage = ({ name, place, startDate, endDate }: EventInfo, form: RequestForm): RequestPage => ({ name, place, startDate, endDate, form });
 
 // ── Rows from an Excel file ───────────────────────────────────────────────────
 export const MAX_ROWS = 1000;

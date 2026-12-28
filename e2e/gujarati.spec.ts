@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { watch } from './helpers';
 
-const PAGES = ['/', '/occupancy', '/bookings', '/bookings?tab=reservations', '/bookings?tab=requests', '/services', '/services?tab=bedding', '/guests',
+const PAGES = ['/', '/occupancy', '/bookings', '/bookings?tab=reservations', '/requests', '/requests?tab=form', '/services', '/services?tab=bedding', '/guests',
   '/reports', '/room-details', '/rooms', '/staff', '/users', '/settings', '/events'];
 
 /** Remembers every text on the screen that has a word of its own in English: names and other test data don't count. */
@@ -184,7 +184,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await go('/guests');
   await page.getByRole('button', { name: 'આશા પટેલ નું બુકિંગ સુધારો' }).click();
   await shot('edit-part');
-  await go('/bookings?tab=requests');
+  await go('/requests?tab=form');
   await page.getByText('મહેમાનો ઓનલાઇન રૂમ માગી શકે').click();
   await page.goto((await page.getByRole('link', { name: 'પેજ જુઓ' }).getAttribute('href'))!);
   await expect(page.getByLabel('તમારું નામ')).toBeVisible();
@@ -206,7 +206,7 @@ test('every page in Gujarati', async ({ page }, info) => {
   await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
   await expect(page.getByText('તમારી વિનંતી મોકલાઈ ગઈ')).toBeVisible();
   const back = page.url();
-  await go('/bookings?tab=requests');
+  await go('/requests');
   await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
   await shot('approve');
   // After its last day an event can only be looked at

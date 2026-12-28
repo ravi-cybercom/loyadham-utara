@@ -4,7 +4,7 @@ import { choose, open, signInAs, watch } from './helpers';
 
 const PAGES: [path: string, heading: string | RegExp][] = [
   ['/', 'Today'], ['/occupancy', 'Occupancy'], ['/bookings', 'Bookings'], ['/bookings?tab=reservations', 'Bookings'],
-  ['/bookings?tab=requests', 'Bookings'], ['/services', 'Services'], ['/services?tab=bedding', 'Services'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
+  ['/requests', 'Requests'], ['/requests?tab=form', 'Requests'], ['/services', 'Services'], ['/services?tab=bedding', 'Services'], ['/guests', 'Guests'], ['/reports', 'Reports'], ['/room-details', 'Room details'],
   ['/rooms', 'Rooms'], ['/staff', 'Staff'], ['/users', 'Users'], ['/settings', 'Settings'], ['/events', 'Events'],
 ];
 
@@ -125,7 +125,7 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await check(page, 'settings-upi', info.project.name);
 
   // The public page with a request on it, and what the desk sees
-  await open(page, '/bookings?tab=requests', 'Bookings');
+  await open(page, '/requests?tab=form', 'Requests');
   await page.getByText('Let guests ask for a room online').click();
   const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
   await page.goto(link);
@@ -147,7 +147,7 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect(page.getByText('Your request is sent')).toBeVisible();
   await check(page, 'public-page-sent', info.project.name);
-  await open(page, '/bookings?tab=requests', 'Bookings');
+  await open(page, '/requests', 'Requests');
   await check(page, 'requests', info.project.name);
   await page.getByRole('button', { name: /^Approve / }).click();
   await shot('approve');

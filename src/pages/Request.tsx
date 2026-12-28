@@ -41,6 +41,7 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
     </div>
   );
   const { guestName, gender, ageCategory, ...rest } = form;
+  const asks = page.form;
   return (
     <form className="grid grid-cols-2 gap-x-3 gap-y-4" onSubmit={e => {
       e.preventDefault();
@@ -55,15 +56,16 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       });
     }}>
       <p className="col-span-full -mt-4 text-muted"><strong className="text-ink" translate="no">{page.name}</strong><br /><span translate="no">{page.place}</span>, {showDays(page.startDate, page.endDate)}</p>
+      {asks.note && <p className="col-span-full rounded-[14px] bg-sunken px-4 py-3 whitespace-pre-line [overflow-wrap:anywhere]" translate="no">{asks.note}</p>}
       <TextField label="Your name" wide required maxLength={100} autoComplete="name" value={guestName} onChange={e => set({ guestName: e.target.value })} />
       <SelectField label="Gender" options={CHOOSE} value={gender} onChange={v => set({ gender: v })} />
-      <SelectField label="Age group" options={AGES} value={ageCategory} onChange={v => set({ ageCategory: v })} />
+      {asks.ages && <SelectField label="Age group" options={AGES} value={ageCategory} onChange={v => set({ ageCategory: v })} />}
       <PhoneField required autoComplete="tel" value={form.contact} onChange={contact => set({ contact })} />
-      <CityField value={form.city} onChange={city => set({ city })} />
+      {asks.city !== 'off' && <CityField required={asks.city === 'must'} value={form.city} onChange={city => set({ city })} />}
       <DateField label="Arrives on" required min={today()} max={page.endDate} value={form.arrive} onChange={v => set({ arrive: v })} />
-      <DateField label="Leaves on" min={form.arrive || today()} value={form.leave} onChange={v => set({ leave: v })} />
-      <People choose people={people} days={{ arrive: form.arrive, leave: form.leave }} same={same} onChange={setPeople} onSame={setSame} max={page.endDate} />
-      <TextArea label="Anything we should know? (optional)" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
+      {asks.leave !== 'off' && <DateField label="Leaves on" required={asks.leave === 'must'} min={form.arrive || today()} value={form.leave} onChange={v => set({ leave: v })} />}
+      {asks.family && <People choose ages={asks.ages} leaves={asks.leave} people={people} days={{ arrive: form.arrive, leave: form.leave }} same={same} onChange={setPeople} onSame={setSame} max={page.endDate} />}
+      {asks.notes !== 'off' && <TextArea label={asks.notes === 'must' ? 'What should we know?' : 'Anything we should know? (optional)'} required={asks.notes === 'must'} wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />}
       {/* People don't see this one; programs that fill in every form do */}
       <div className="sr-only" aria-hidden><input tabIndex={-1} autoComplete="off" name="website" value={form.website} onChange={e => set({ website: e.target.value })} /></div>
       <div className="col-span-full">

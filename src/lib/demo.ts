@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v12';
+const KEY = 'utara-test-data-v13';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -58,7 +58,7 @@ function fresh(): Store {
     ...emptyEvent(fixedId(101), SAMPLE_EVENT()),
     members: {
       [editor.id]: { role: 'Editor', permissions: permissionSet('all') },
-      [desk.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'services']) },
+      [desk.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'bookings', 'requests', 'services']) },
       [viewer.id]: { role: 'Viewer', permissions: permissionSet(['occupancy', 'reports']) },
     },
     rooms: sample.rooms.map(r => ({ id: newId(), ...r })),
@@ -591,9 +591,9 @@ const handlers: Record<RouteKey, Handler> = {
   'GET /api/settings/uses': ({ data }) => usesOf(data),
   'PUT /api/settings': call => {
     const { data, body } = call;
-    if (body.key === 'upi') {
+    if (body.key === 'upi' || body.key === 'form') {
       const { key, value } = checkSetting(body, call.user.role);
-      data.settings.upi = value;
+      Object.assign(data.settings, { [key]: value });
       log(call, 'update_settings', 'settings', key);
       return { key, value };
     }
@@ -619,8 +619,8 @@ const table = (Object.keys(ROUTES) as RouteKey[]).map(key => {
 function publicRequest(store: Store, method: string, token: string, body: Record<string, unknown>) {
   const event = store.events.find(e => e.requestToken === token && e.requestOpen && e.endDate >= today());
   if (!event) throw new HttpError(404, 'This event isn’t taking requests now');
-  if (method === 'GET') return requestPage(info(event));
-  const r = checkRequest(body, event);
+  if (method === 'GET') return requestPage(info(event), event.settings.form);
+  const r = checkRequest(body, event, event.settings.form);
   const phone = (value: string) => value.replace(/\D/g, '');
   if (event.requests.filter(x => x.status === 'New' && phone(x.contact) === phone(r.contact)).length >= 3) {
     throw new HttpError(429, 'We already have your request. Please wait for an answer.');
