@@ -230,7 +230,27 @@ export const GU: Record<string, string> = {
   'Please enter your city': 'તમારું શહેર લખો',
   'Please fill in what we should know': 'અમને શું જણાવવું છે તે લખો',
 
+  // ── Beds by date
+  'Count beds by date': 'તારીખ પ્રમાણે બેડ ગણો', 'Beds are counted by date now': 'હવે બેડ તારીખ પ્રમાણે ગણાય છે', 'Every booking takes a bed right away now': 'હવે દરેક બુકિંગ તરત જ બેડ રોકે છે',
+  'A bed is taken only on the days of the booking, and is free again on the day the guest leaves. Occupancy lets you choose a day.': 'બેડ ફક્ત બુકિંગના દિવસોમાં જ ભરેલો ગણાય છે, અને મહેમાન જાય તે દિવસે ફરી ખાલી થાય છે. ઓક્યુપન્સીમાં તમે દિવસ પસંદ કરી શકો છો.',
+  'Off: every guest and reservation takes a bed right away, whatever their dates are': 'બંધ: દરેક મહેમાન અને રિઝર્વેશન તરત જ બેડ રોકે છે, તારીખ ગમે તે હોય',
+  'Only an Owner can change how beds are counted': 'બેડ કેવી રીતે ગણાય તે ફક્ત ઓનર બદલી શકે',
+  'Beds on': 'બેડ આ તારીખે', 'This room is empty on this day': 'આ દિવસે આ રૂમ ખાલી છે', 'On other days': 'બીજા દિવસોમાં', '{n} more on other days': 'બીજા દિવસોમાં વધુ {1}', '{n} of {n} beds taken on {a}': '{3}એ {2}માંથી {1} બેડ ભરેલા',
+  '{n} for each guest, {n} of {n} beds taken on {a}': 'દરેક મહેમાનના {1}, {4}એ {3}માંથી {2} બેડ ભરેલા', 'No charge, {n} of {n} beds taken on {a}': 'મફત, {3}એ {2}માંથી {1} બેડ ભરેલા',
+  '{n} for each guest, {n} of {n} beds taken on {a}, so you’ll be asked before adding more': 'દરેક મહેમાનના {1}, {4}એ {3}માંથી {2} બેડ ભરેલા, એટલે વધુ ઉમેરતાં પહેલાં પૂછવામાં આવશે', 'No charge, {n} of {n} beds taken on {a}, so you’ll be asked before adding more': 'મફત, {3}એ {2}માંથી {1} બેડ ભરેલા, એટલે વધુ ઉમેરતાં પહેલાં પૂછવામાં આવશે',
+  'Room {a} has {n} free beds for {n} people on {a}': '{4}એ રૂમ {1}માં {3} લોકો માટે {2} બેડ ખાલી છે', 'Room {a} is full on {a} ({n} of {n} beds taken)': '{2}એ રૂમ {1} ભરેલો છે ({4}માંથી {3} બેડ ભરેલા)',
+
+  // ── Questions of the Owner's own
+  'Your own questions': 'તમારા પોતાના પ્રશ્નો', 'The answers show with the request, and go into the notes of the booking.': 'જવાબો વિનંતી સાથે દેખાય છે, અને બુકિંગની નોંધમાં ઉમેરાય છે.',
+  Question: 'પ્રશ્ન', 'Question {n}': 'પ્રશ્ન {1}', 'Remove question {n}': 'પ્રશ્ન {1} કાઢો', 'Add a question': 'પ્રશ્ન ઉમેરો', 'How will you travel here?': 'તમે અહીં કેવી રીતે આવશો?', 'Car, Bus, Train': 'કાર, બસ, ટ્રેન',
+  'Answers to choose from (optional)': 'પસંદ કરવાના જવાબો (મરજિયાત)', 'Put a comma between them. Leave it empty to let guests write their own answer.': 'વચ્ચે અલ્પવિરામ મૂકો. મહેમાનો પોતે જવાબ લખે તે માટે ખાલી રાખો.', 'Choose an answer': 'જવાબ પસંદ કરો', Answers: 'જવાબો', '{a} (optional)': '{1} (મરજિયાત)',
+  'The form can have at most {n} questions of your own': 'ફોર્મમાં તમારા વધુમાં વધુ {1} પ્રશ્નો હોઈ શકે', 'Please write every question, or remove the empty one': 'દરેક પ્રશ્ન લખો, અથવા ખાલી પ્રશ્ન કાઢી નાખો',
+  '{a}: give at least 2 answers to choose from, or none': '{1}: પસંદ કરવા ઓછામાં ઓછા 2 જવાબ આપો, અથવા એક પણ નહીં', '{a}: give at most 12 answers to choose from': '{1}: પસંદ કરવા વધુમાં વધુ 12 જવાબ આપો', '{a} is on the form twice': '{1} ફોર્મમાં બે વાર છે',
+  'Please answer this question: {a}': 'આ પ્રશ્નનો જવાબ આપો: {1}', 'Please choose one of the answers: {a}': 'આપેલા જવાબોમાંથી એક પસંદ કરો: {1}',
+
   // ── Backup
+  'It’s time for a new backup': 'નવો બેકઅપ લેવાનો સમય થયો છે', 'This event has no backup yet': 'આ ઇવેન્ટનો હજી બેકઅપ નથી', 'One Excel file keeps its guests, rooms and payments safe with you.': 'એક Excel ફાઇલમાં તેના મહેમાનો, રૂમ અને પેમેન્ટ તમારી પાસે સુરક્ષિત રહે છે.',
+  'The last one is from {a}. A new one keeps everything since then too.': 'છેલ્લો બેકઅપ {1}નો છે. નવામાં ત્યાર પછીનું બધું પણ રહેશે.', 'saved a backup of': 'નો બેકઅપ સેવ કર્યો',
   Backup: 'બેકઅપ', 'Save a backup': 'બેકઅપ સેવ કરો', '{a} backup': '{1} બેકઅપ', 'The backup of {a} is in your downloads': '{1}નો બેકઅપ તમારા ડાઉનલોડ્સમાં છે',
   'Keep a copy first. It holds everything in one Excel file, but the site can’t load an event back from it.': 'પહેલાં એક કૉપી રાખો. તેમાં બધું એક જ Excel ફાઇલમાં હોય છે, પણ સાઇટ તેમાંથી ઇવેન્ટ પાછી લાવી શકતી નથી.',
   'Saved on': 'સેવ કર્યા તારીખ', Details: 'વિગત', 'Added on': 'ઉમેર્યા તારીખ', 'Added by': 'ઉમેરનાર', 'Asked on': 'વિનંતી તારીખ', 'Handled by': 'જવાબ આપનાર', 'Reported on': 'નોંધ્યા તારીખ',

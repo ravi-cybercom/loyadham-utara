@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import readExcel, { readSheet } from 'read-excel-file/node';
 import writeExcel from 'write-excel-file/node';
 import { choose, open, showFilters, signInAs, watch } from './helpers';
+import { addDays, showDate, today } from '../shared/dates';
 
 let problems: string[];
 test.beforeEach(async ({ page }) => { problems = watch(page); });
@@ -486,6 +487,65 @@ test('leaves badges and payments out of Room details, its Excel file and its pri
   await expect(list.getByText(/not paid$/).first()).toBeAttached();
 });
 
+test('counts beds by date once an event switches that on', async ({ page }, info) => {
+  const shot = (name: string) => page.screenshot({ path: `screens/${info.project.name}/${name}.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+  const day = (n: number) => showDate(addDays(today(), n));
+  const type = async (label: string, value: string) => { await page.getByLabel(label, { exact: true }).fill(value); await page.getByLabel(label, { exact: true }).press('Tab'); };
+  const reserve = async (name: string, from: number, to: number) => {
+    await type('Arrives on', day(from));
+    await type('Leaves on', day(to));
+    await pickRoom(page, 'a203', 'A-203');
+    await page.getByLabel('Guest’s name').fill(name);
+    await page.getByRole('button', { name: 'Save reservation' }).click();
+  };
+  await signInAs(page, 'Test Owner');
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(page.getByLabel('Beds on')).toHaveCount(0);
+  const beds = Number(/of (\d+) beds/.exec(await page.getByRole('button', { name: /^A-203/ }).innerText())![1]);
+  await open(page, '/settings', 'Settings');
+  const toggle = page.getByRole('switch', { name: 'Count beds by date' });
+  await expect(toggle).not.toBeChecked();
+  await page.getByText('Count beds by date').click();
+  await expect(page.getByText('Beds are counted by date now')).toBeVisible();
+  await shot('beds-by-date-setting');
+
+  // A room that is full next week is still free today
+  await open(page, '/bookings?tab=reservations', 'Bookings');
+  for (let i = 0; i < beds; i++) {
+    await reserve(`Next Week ${'ABCDEFGH'[i]}`, 7, 9);
+    await expect(page.getByText(new RegExp(`Next Week ${'ABCDEFGH'[i]} is booked into A-203`))).toBeVisible();
+  }
+  await reserve('One Too Many', 8, 10);
+  await expect(page.getByText(`Room A-203 is full on ${day(8)} (${beds} of ${beds} beds taken)`)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByText(`${beds} of ${beds} beds taken on ${day(8)}, so you’ll be asked before adding more`)).toBeVisible();
+  await shot('beds-by-date-form');
+  await type('Arrives on', day(9));
+  await expect(page.getByText(`0 of ${beds} beds taken on ${day(9)}`)).toBeVisible();
+
+  await open(page, '/occupancy', 'Occupancy');
+  const room = page.getByRole('button', { name: /^A-203/ });
+  await expect(room).toContainText('Vacant');
+  await expect(room).toContainText(`${beds} more on other days`);
+  await type('Beds on', day(7));
+  await expect(room).toContainText('Full');
+  await shot('beds-by-date-occupancy');
+  await page.getByRole('button', { name: 'Today', exact: true }).last().click();
+  await room.click();
+  await expect(dialog(page).getByText('This room is empty', { exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('heading', { name: /On other days/ })).toBeVisible();
+  await expect(dialog(page)).toContainText('Next Week A');
+  await shot('beds-by-date-room');
+
+  // Off again: they take their beds right away
+  await open(page, '/settings', 'Settings');
+  await page.getByText('Count beds by date').click();
+  await expect(page.getByText('Every booking takes a bed right away now')).toBeVisible();
+  await open(page, '/occupancy', 'Occupancy');
+  await expect(page.getByLabel('Beds on')).toHaveCount(0);
+  await expect(room).toContainText('Full');
+});
+
 test('shows closed rooms by themselves', async ({ page }) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/occupancy', 'Occupancy');
@@ -961,6 +1021,25 @@ test('takes rooms and guests from Excel, and gives lists back', async ({ page })
   }
 });
 
+test('reminds Owners of a backup until they save one', async ({ page }) => {
+  await signInAs(page, 'Test Front Desk');
+  await expect(page.getByText('Beds free')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Backup' })).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('utara-session'));
+  await page.goto('about:blank');
+  await signInAs(page, 'Test Owner');
+  const note = page.getByRole('region', { name: 'Backup' });
+  await expect(note).toContainText('This event has no backup yet');
+  const saved = page.waitForEvent('download');
+  await note.getByRole('button', { name: /^Save a backup/ }).click();
+  await saved;
+  await expect(page.getByText(/is in your downloads$/)).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Beds free')).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
 test('keeps a whole event in one Excel file', async ({ page }, info) => {
   await signInAs(page, 'Test Owner');
   await open(page, '/events', 'Events');
@@ -1052,6 +1131,12 @@ test('an Owner chooses what the request form asks', async ({ page }, info) => {
   await card.getByRole('group', { name: 'Notes' }).getByRole('button', { name: 'Hide' }).click();
   await card.getByText('Age group').click();
   await card.getByText('Family members').click();
+  await card.getByRole('button', { name: 'Add a question' }).click();
+  await card.getByLabel('Question', { exact: true }).fill('How will you come?');
+  await card.getByLabel('Answers to choose from (optional)').fill('Car, Bus, Train');
+  await card.getByRole('group', { name: 'Your own questions' }).getByText('Required').click();
+  await card.getByRole('button', { name: 'Add a question' }).click();
+  await card.getByLabel('Question', { exact: true }).last().fill('Train number');
   await card.getByLabel('Note at the top of the form (optional)').fill('Jay Swaminarayan!\nPlease bring your ID.');
   await page.screenshot({ path: `screens/${info.project.name}/request-form-settings.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
   await card.getByRole('button', { name: 'Save form' }).click();
@@ -1072,9 +1157,17 @@ test('an Owner chooses what the request form asks', async ({ page }, info) => {
   await expect(page.getByLabel('City', { exact: true })).toBeFocused(); // it has to be filled in
   await page.getByLabel('City', { exact: true }).fill('Surat');
   await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Please answer this question: How will you come?')).toBeVisible();
+  await choose(page, 'How will you come?', 'Train');
+  await page.getByLabel('Train number (optional)').fill('12901');
+  await page.getByRole('button', { name: 'Send request' }).click();
   await expect(page.getByText('Your request is sent')).toBeVisible();
   await open(page, '/requests', 'Requests');
   await expect(page.getByRole('region', { name: 'Requests' })).toContainText('Short Form');
+  const asked = page.getByRole('region', { name: 'Requests' });
+  await expect(asked).toContainText('How will you come? Train');
+  await expect(asked).toContainText('Train number 12901');
+  await page.screenshot({ path: `screens/${info.project.name}/request-answers.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
 });
 
 async function changeEvent(page: Page, name: string) {

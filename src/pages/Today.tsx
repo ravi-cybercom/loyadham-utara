@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, ChevronRight, Inbox, Plus } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { amountDue, dueState, rupees } from '../../shared/rules';
+import { amountDue, dueState, roomOn, rupees } from '../../shared/rules';
 import type { Booking, Dashboard, Requests } from '../../shared/types';
 import { GuestRow, MoveDialog, type Move } from '../components/bookings';
+import { BackupNote } from '../components/backup';
 import { PassDialog, ScanButton } from '../components/scan';
 import { Button, Count, Empty, Loaded, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
@@ -13,6 +14,7 @@ import { useCan } from '../lib/session';
 export default function Today() {
   const state = useApi<Dashboard>('/api/dashboard');
   const canBook = useCan(ROUTES['POST /api/bookings']);
+  const canBackUp = useCan(ROUTES['GET /api/events/:id/backup']);
   const canAnswer = useCan(ROUTES['GET /api/requests']);
   const asked = useApi<Requests>(canAnswer ? '/api/requests' : null).data?.requests.filter(r => r.status === 'New').length ?? 0;
   const [move, setMove] = useState<Move>(null);
@@ -33,6 +35,7 @@ export default function Today() {
           <ChevronRight size={18} className="flex-none text-muted" aria-hidden />
         </Link>
       )}
+      {canBackUp && state.data && <BackupNote backup={state.data.backup} />}
       <Loaded state={state}>{data => <Overview data={data} act={canBook ? setMove : undefined} />}</Loaded>
       {pass && <PassDialog key={pass} id={pass} act={setMove} onClose={() => setPass('')} />}
       <MoveDialog move={move} onClose={() => setMove(null)} />
@@ -41,14 +44,14 @@ export default function Today() {
 }
 
 function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
-  const { rooms, today } = data;
+  const { rooms, today, byDate } = data;
   const everyone = useMemo(() => rooms.flatMap(r => r.guests), [rooms]);
   const s = useMemo(() => {
     const all = rooms.flatMap(r => r.guests);
     const state = (b: Booking) => dueState(b, today);
     const inHouse = all.filter(b => b.status === 'Checked In');
     const reserved = all.filter(b => b.status === 'Reserved');
-    const open = rooms.filter(r => r.active);
+    const open = rooms.filter(r => r.active).map(r => (byDate ? roomOn(r, today, today) : r));
     const late = (b: Booking) => (state(b) === 'overdue' ? 0 : 1);
     const sorted = (list: Booking[]) => list.filter(state).sort((a, b) => late(a) - late(b) || a.roomNo.localeCompare(b.roomNo, 'en', { numeric: true }));
     const buildings = new Map<string, { beds: number; taken: number }>();
@@ -68,7 +71,7 @@ function Overview({ data, act }: { data: Dashboard; act?: (m: Move) => void }) {
       charges: rooms.some(r => r.price > 0) || all.some(b => b.price > 0),
       repairs: rooms.filter(r => r.needsRepair),
     };
-  }, [rooms, today]);
+  }, [rooms, today, byDate]);
   const overdue = s.leaving.filter(b => dueState(b, today) === 'overdue').length;
   const lateArrivals = s.arriving.filter(b => dueState(b, today) === 'overdue').length;
 

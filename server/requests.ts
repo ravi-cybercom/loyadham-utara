@@ -42,8 +42,8 @@ export async function send(token: string, body: Body, address: string) {
     if (n.phone >= PER_PHONE) throw new HttpError(429, 'We already have your request. Please wait for an answer.');
     if (n.sender >= PER_SENDER || n.hour >= PER_HOUR) throw new HttpError(429, 'Too many requests came in. Please try again in an hour.');
     await db.query(
-      'INSERT INTO requests (event_id, people, contact, city, arrive, leave, room_type, notes, sender) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [event.id, JSON.stringify(r.people), r.contact, r.city, r.arrive, r.leave || null, r.roomType, r.notes, sender]);
+      'INSERT INTO requests (event_id, people, contact, city, arrive, leave, room_type, notes, sender, answers) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [event.id, JSON.stringify(r.people), r.contact, r.city, r.arrive, r.leave || null, r.roomType, r.notes, sender, JSON.stringify(r.answers)]);
   });
   return { success: true };
 }

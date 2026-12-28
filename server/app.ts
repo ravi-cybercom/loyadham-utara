@@ -64,7 +64,7 @@ route('GET /api/events', ({ user }) => events.list(user));
 route('POST /api/events', ({ user, body }) => events.create(user, body), 201);
 route('PUT /api/events/:id', ({ user, id, body }) => events.update(user, id, body));
 route('POST /api/events/:id/copy', ({ user, id, body }) => events.copy(user, id, body));
-route('GET /api/events/:id/backup', ({ id }) => backup(id));
+route('GET /api/events/:id/backup', ({ user, id }) => backup(user, id));
 route('DELETE /api/events/:id', ({ user, id, body }) => events.remove(user, id, body));
 
 route('GET /api/dashboard', ({ event }) => bookings.dashboard(event));
@@ -96,7 +96,7 @@ route('POST /api/requests/:id/approve', ({ user, event, id, body }) => requests.
 route('POST /api/requests/:id/refuse', ({ user, event, id }) => requests.refuse(user, event, id));
 
 // ── Rooms ─────────────────────────────────────────────────────────────────────
-route('GET /api/rooms', async ({ event }) => sortRooms(await bookings.roomsWithCounts(event)));
+route('GET /api/rooms', async ({ event }) => sortRooms(await bookings.roomList(event)));
 
 type RoomFields = ReturnType<typeof checkRoom>;
 async function addRoom(db: Db, user: User, event: string, r: RoomFields) {

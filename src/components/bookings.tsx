@@ -3,8 +3,8 @@ import { useMemo, useRef, useState } from 'react';
 import { BedDouble, Check, Clock, MessageCircle, TriangleAlert } from 'lucide-react';
 import { showDate, showNear, today } from '../../shared/dates';
 import { ROUTES } from '../../shared/access';
-import { addUp, amountDue, beddingCount, beddingText, dueOut, dueState, occupancyStatus, rupees, withOwn } from '../../shared/rules';
-import type { Bedding as Counts, BeddingState, Booking, RoomWithCounts, Settings } from '../../shared/types';
+import { addUp, amountDue, bedsFor, beddingCount, beddingText, dueOut, dueState, occupancyStatus, rupees, withOwn } from '../../shared/rules';
+import type { Bedding as Counts, BeddingState, Booking, Nights, RoomWithCounts, Settings } from '../../shared/types';
 import { api, HttpError } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan, useEvent, useOver } from '../lib/session';
@@ -65,17 +65,17 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
   const family = useFamily(booking, comesToo);
   const left = useBeddingLeft(kinds);
   const due = dueOf(family.all);
-  const { busy, error, run } = useAction();
+  const save = useForceable(async force => {
+    await api('POST', `/api/bookings/${booking.id}/check-in`, { bedding, ...payBody(pay), family: family.ids, force });
+    refresh();
+    toast(`${whom(family.all)} ${areIs(family.all)} checked in`);
+    onClose();
+  });
   return (
     <Dialog title={`Check in ${whom(family.all)}`} note={`Room ${booking.roomNo}`} width={460} onClose={onClose}
-      onSubmit={() => run(async () => {
-        await api('POST', `/api/bookings/${booking.id}/check-in`, { bedding, ...payBody(pay), family: family.ids });
-        refresh();
-        toast(`${whom(family.all)} ${areIs(family.all)} checked in`);
-        onClose();
-      })}
-      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={busy} icon={Check}>Check in</Button></>}>
-      {error && <Notice tone="red">{error}</Notice>}
+      onSubmit={save.submit}
+      footer={<><Button onClick={onClose}>Go back</Button><Button look="main" type="submit" busy={save.busy} icon={Check}>Check in</Button></>}>
+      {save.error && <Notice tone="red">{save.error}</Notice>}
       {booking.estCheckIn > today() && <Notice tone="amber">They are expected on {showDate(booking.estCheckIn)}, not today.</Notice>}
       <p className="mb-4 text-muted">{person(booking).join(', ')}</p>
       <div className="space-y-4">
@@ -83,6 +83,7 @@ export function CheckInDialog({ booking, onClose }: { booking: Booking; onClose:
         {due > 0 ? <PaymentFields price={due} people={family.all.length} before={partOf(family.all)} note={payNote(booking)} value={pay} onChange={setPay} /> : booking.paid && <PayChip booking={booking} />}
         <Bedding kinds={kinds} value={bedding} onChange={setBedding} hint={left} />
       </div>
+      {save.question}
     </Dialog>
   );
 }
@@ -241,8 +242,9 @@ export function GuestRow({ booking: b, act, all }: { booking: Booking; act?: (m:
 }
 
 // ── Choosing a room ───────────────────────────────────────────────────────────
-export function bedsText(r: RoomWithCounts) {
-  const free = r.capacity - r.checkedIn - r.reserved;
+/** `nights` are the days the bed is for, where the event counts beds by date; without them it's about today. */
+export function bedsText(r: RoomWithCounts, nights?: Nights[]) {
+  const free = r.capacity - bedsFor(r, nights).taken;
   if (!r.active) return { text: 'Closed', tone: 'grey' as const };
   if (free > 0) return { text: `${free} free`, tone: 'green' as const };
   return free === 0 ? { text: 'Full', tone: 'red' as const } : { text: `Over by ${-free}`, tone: 'purple' as const };
@@ -253,8 +255,8 @@ export function bedsText(r: RoomWithCounts) {
 export const ForChip = ({ room }: { room: Pick<RoomWithCounts, 'forGender'> }) => (room.forGender ? <Chip tone={room.forGender === 'Male' ? 'blue' : 'purple'}>{FOR[room.forGender]}</Chip> : null);
 export const FOR = { '': 'Anyone', Male: 'Men', Female: 'Women' } as const;
 
-export function RoomPicker({ rooms, value, onChange, repairs, label = 'Room' }: {
-  rooms: RoomWithCounts[]; value: string; onChange: (roomNo: string) => void; /** for a ticket, closed rooms count too */ repairs?: boolean; label?: string;
+export function RoomPicker({ rooms, value, onChange, repairs, nights, label = 'Room' }: {
+  rooms: RoomWithCounts[]; value: string; onChange: (roomNo: string) => void; /** for a ticket, closed rooms count too */ repairs?: boolean; /** the days they stay */ nights?: Nights[]; label?: string;
 }) {
   const [text, setText] = useState<string | null>(null);
   const [at, setAt] = useState(0);
@@ -275,7 +277,7 @@ export function RoomPicker({ rooms, value, onChange, repairs, label = 'Room' }: 
   };
 
   return (
-    <Field label={label} wide={!repairs} hint={picked && !open && !repairs && <RoomHint room={picked} />}>
+    <Field label={label} wide={!repairs} hint={picked && !open && !repairs && <RoomHint room={picked} nights={nights} />}>
       {id => (
         <div>
           <input ref={input} id={id} className="input" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
@@ -293,12 +295,12 @@ export function RoomPicker({ rooms, value, onChange, repairs, label = 'Room' }: 
           {open && (
             <Drop anchor={input} list id={`${id}-list`} role="listbox" aria-label="Rooms">
               {found.map((r, i) => {
-                const beds = bedsText(r);
+                const beds = bedsText(r, nights);
                 return (
                   <div key={r.id} id={`${id}-${i}`} role="option" aria-selected={i === at} data-at={i === at || undefined} className="option !font-normal" onClick={() => pick(r)}>
                     <span className="font-semibold">{r.number}</span>
                     <span className="min-w-0 flex-1 truncate text-[14px] text-muted">{r.dormName}, {r.type}{r.price > 0 && `, ${rupees(r.price)}`}</span>
-                    {r.badges.map(b => <Badge key={b} name={b} />)}
+                    {bedsFor(r, nights).badges.map(b => <Badge key={b} name={b} />)}
                     <ForChip room={r} />
                     <Chip tone={beds.tone}>{beds.text}</Chip>
                   </div>
@@ -313,13 +315,13 @@ export function RoomPicker({ rooms, value, onChange, repairs, label = 'Room' }: 
   );
 }
 
-function RoomHint({ room }: { room: RoomWithCounts }) {
-  const taken = room.checkedIn + room.reserved;
+function RoomHint({ room, nights }: { room: RoomWithCounts; nights?: Nights[] }) {
+  const { taken, day, badges } = bedsFor(room, nights);
   const status = occupancyStatus(taken, room.capacity);
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <span className="flex gap-1.5"><BedDouble size={15} className="mt-0.5 flex-none" aria-hidden /><span>      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}</span></span>
-      {room.badges.map(b => <Badge key={b} name={b} />)}
+      <span className="flex gap-1.5"><BedDouble size={15} className="mt-0.5 flex-none" aria-hidden /><span>      {room.price > 0 ? `${rupees(room.price)} for each guest, ` : 'No charge, '}{taken} of {room.capacity} beds taken{day && ` on ${showDate(day)}`}{status === 'Full' || status === 'Overbooked' ? ', so you’ll be asked before adding more' : ''}</span></span>
+      {badges.map(b => <Badge key={b} name={b} />)}
       <ForChip room={room} />
     </span>
   );

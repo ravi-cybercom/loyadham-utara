@@ -1,11 +1,20 @@
 // Everything in one event, for the Excel file an Owner keeps.
 import { HttpError, sortRooms, sortTickets } from '../shared/rules.js';
-import type { Backup } from '../shared/types.js';
-import { toBooking, toLot, toRequest, toRoom, toStaff, toTicket, tx } from './db.js';
+import type { Backup, User } from '../shared/types.js';
+import { audit, getPool, toBooking, toLot, toRequest, toRoom, toStaff, toTicket, tx } from './db.js';
 import { toEvent } from './events.js';
 import { settings } from './settings.js';
 
-export const backup = (id: string): Promise<Backup> => tx(async db => {
+/** Everything, noted as backed up now, so that Today knows when the next one is due. */
+export async function backup(user: User, id: string): Promise<Backup> {
+  const at = new Date();
+  const all = await read(id);
+  await getPool().query('UPDATE events SET backup_at = $2 WHERE id = $1', [id, at]);
+  await audit(getPool(), id, user.email, 'backup_event', 'events', id, null, { name: all.event.name });
+  return all;
+}
+
+const read = (id: string): Promise<Backup> => tx(async db => {
   // One moment for all of the lists, also while the desks go on working
   await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
   const { rows: [event] } = await db.query('SELECT * FROM events WHERE id::text = $1', [id]);

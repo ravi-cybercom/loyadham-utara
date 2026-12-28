@@ -101,7 +101,14 @@ export interface RoomWithCounts extends Room {
   needsRepair: boolean;
   /** the badges of the guests who have a bed here now */
   badges: string[];
+  /** who has a bed on which days, where the event counts beds by date */
+  stays?: Stays[];
 }
+
+/** The days someone has a bed: from the first up to the day before `to`. Without `to`, until they check out. */
+export interface Nights { from: string; to: string }
+/** Several guests with the same days */
+export interface Stays extends Nights { status: BookingStatus; badge: string; n: number }
 
 /** What one guest owes for their stay, and what was received. In whole rupees. */
 export interface Payment {
@@ -163,6 +170,10 @@ export interface RoomWithGuests extends RoomWithCounts {
 export interface Dashboard {
   today: string;
   rooms: RoomWithGuests[];
+  /** the event counts beds by date */
+  byDate: boolean;
+  /** the day of the last backup, and whether it's time for a new one */
+  backup: { last: string; due: boolean };
   /** money received today */
   collected: number;
   collectedUpi: number;
@@ -200,6 +211,8 @@ export interface GuestRequest {
   leave: string;
   roomType: string;
   notes: string;
+  /** to the Owner's own questions, in the words they had then */
+  answers: Answer[];
   status: 'New' | 'Approved' | 'Refused';
   handledBy: string;
   /** where they got a bed, one or more rooms */
@@ -208,6 +221,9 @@ export interface GuestRequest {
 export interface Requests { open: boolean; token: string; requests: GuestRequest[] }
 /** What the public page shows. */
 export interface RequestPage { name: string; place: string; startDate: string; endDate: string; form: RequestForm }
+export interface Answer { question: string; answer: string }
+/** A question of the Owner's own. With `choices` guests pick one of them; without, they write. */
+export interface Question { id: string; text: string; must: boolean; choices: string[] }
 /** Whether the form asks for something, and whether it may be left empty */
 export type Ask = 'off' | 'optional' | 'must';
 /** What an Owner chose for the public form. Names, genders, a phone and the arrival day are always asked: a booking needs them. */
@@ -221,6 +237,7 @@ export interface RequestForm {
   ages: boolean;
   /** whether someone can ask for others too */
   family: boolean;
+  questions: Question[];
 }
 
 export interface ImportResult { saved: number; updated: number; skipped: number; errors: { row: number; message: string }[] }
@@ -272,6 +289,8 @@ export interface Settings {
   upi: { id: string; name: string };
   /** the public page where guests ask for a room */
   form: RequestForm;
+  /** counts a bed only on the days someone has it; off: every guest and reservation takes one right away */
+  bedsByDate: boolean;
 }
 
 export interface AuditEntry {

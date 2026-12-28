@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { BedDouble, Copy, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { rupees } from '../../shared/rules';
+import { today } from '../../shared/dates';
+import { bedsFor, rupees } from '../../shared/rules';
 import type { RoomWithCounts, Settings } from '../../shared/types';
 import { bedsText, FOR, ForChip } from '../components/bookings';
 import { ExportButton, ImportDialog } from '../components/excel';
@@ -53,7 +54,7 @@ export default function Rooms() {
       <Loaded state={state}>{() => (
         <div className="card overflow-hidden">
           {shown.length ? (
-            <table className="table table-cards">
+            <table className="table table-cards table-short">
               <thead><tr><th>Room</th><th>Building</th><th>Type</th><th>For</th><th className="num">Floor</th><th className="num">Beds</th><th className="num">Price a guest</th><th>Now</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {shown.map(r => {
@@ -61,13 +62,13 @@ export default function Rooms() {
                   return (
                     <tr key={r.id}>
                       <td className="lead font-semibold">{r.number}</td>
-                      <td data-label="Building">{r.dormName || '–'}</td>
+                      <td data-label="Building" className={r.dormName ? '' : 'max-md:hidden'}>{r.dormName || '–'}</td>
                       <td data-label="Type">{r.type}</td>
-                      <td data-label="For">{r.forGender ? <ForChip room={r} /> : <span className="text-muted">Anyone</span>}</td>
+                      <td data-label="For" className={r.forGender ? '' : 'max-md:hidden'}>{r.forGender ? <ForChip room={r} /> : <span className="text-muted">Anyone</span>}</td>
                       <td data-label="Floor" className="num">{r.floor}</td>
                       <td data-label="Beds" className="num">{r.capacity}</td>
-                      <td data-label="Price a guest" className="num">{r.price ? rupees(r.price) : <span className="text-muted">Free</span>}</td>
-                      <td data-label="Now"><Chip tone={beds.tone}>{beds.text}</Chip></td>
+                      <td data-label="Price a guest" className={`num ${r.price ? '' : 'max-md:hidden'}`}>{r.price ? rupees(r.price) : <span className="text-muted">Free</span>}</td>
+                      <td data-label="Now" className="side"><Chip tone={beds.tone}>{beds.text}</Chip></td>
                       {canEdit && (
                         <td className="actions">
                           <IconButton edits icon={Pencil} label={`Edit room ${r.number}`} onClick={() => setEditing(r)} />
@@ -133,7 +134,7 @@ function RoomDialog({ room, dorms, onClose }: { room?: RoomWithCounts; dorms: st
   const { busy, error, run } = useAction();
   const known = settings?.roomTypes ?? [];
   const types = form.type && !known.includes(form.type) ? [form.type, ...known] : known;
-  const taken = room ? room.checkedIn + room.reserved : 0;
+  const taken = room ? bedsFor(room, [{ from: today(), to: '' }]).taken : 0;
 
   return (
     <Dialog title={room ? `Edit room ${room.number}` : 'Add a room'} onClose={onClose}

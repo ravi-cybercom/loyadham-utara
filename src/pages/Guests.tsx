@@ -103,21 +103,21 @@ export default function Guests() {
           <Pager top page={page} pages={pages} total={total} onPage={setPage} />
           {data.length ? (
             <Scroll label="Bookings">
-              <table className="table table-cards">
+              <table className="table table-cards table-short">
                 <thead><tr><th>{mass ? <span className="flex items-center gap-3"><span className="flex max-md:hidden"><SelectBox label="Select everyone on this page" {...onPage(data, mass)} onChange={on => tick(data, on)} /></span>Guest</span> : 'Guest'}</th><th>Room</th><th>City</th><th className="num">Days</th><th>Stay</th><th>Status</th><th>Payment</th>{act && <th><span className="sr-only">Actions</span></th>}</tr></thead>
                 <tbody>
                   {data.map(b => (
                     <tr key={b.id} className={`${opens ? 'row-press' : ''} ${mass?.has(b.id) ? 'row-ticked' : ''}`} onClick={opens ? e => { if (pressed(e)) { if (mass) tick([b], !mass.has(b.id)); else setEditing(b); } } : undefined}>
                       <td className="lead"><div className={mass ? 'flex items-center gap-3' : undefined}>{mass && <SelectBox label={`Select ${b.guestName}`} checked={mass.has(b.id)} onChange={on => tick([b], on)} />}<div><div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">{b.guestName}<Badge name={b.badge} /></div><div className="text-[13px] font-normal whitespace-nowrap text-muted">No. {b.bookingId}, {b.bookingType === 'Walk-In' ? 'walk-in' : 'reservation'}</div></div></div></td>
                       <td data-label="Room" className="whitespace-nowrap">{b.roomNo}</td>
-                      <td data-label="City"><div>{b.city || '–'}<div className="text-[13px] whitespace-nowrap text-muted">{b.contact}</div></div></td>
-                      <td data-label="Days" className="num">{stayDays(b) ?? <span className="text-muted">–</span>}</td>
-                      <td data-label="Stay" className="whitespace-nowrap"><div>
+                      <td data-label="City" className={b.city || b.contact ? '' : 'max-md:hidden'}><div className="max-md:flex max-md:flex-wrap max-md:gap-x-3">{b.city || '–'}<div className="text-[13px] whitespace-nowrap text-muted max-md:text-[14px]">{b.contact}</div></div></td>
+                      <td data-label="Days" className={`num ${stayDays(b) === null ? 'max-md:hidden' : ''}`}>{stayDays(b) ?? <span className="text-muted">–</span>}</td>
+                      <td data-label="Stay" className="whitespace-nowrap"><div className="max-md:flex max-md:gap-x-1.5">
                         {b.checkIn ? showDate(b.checkIn) : <span className="text-muted">due {showDate(b.estCheckIn)}</span>}
-                        {(b.checkOut || b.status === 'Checked In') && <div className="text-[13px] text-muted">{b.checkOut ? `to ${showDate(b.checkOut)}` : 'still here'}</div>}
+                        {(b.checkOut || b.status === 'Checked In') && <div className="text-[13px] text-muted max-md:text-[14px]">{b.checkOut ? `to ${showDate(b.checkOut)}` : 'still here'}</div>}
                       </div></td>
-                      <td data-label="Status"><BookingChip status={b.status} /></td>
-                      <td data-label="Payment">{b.price || b.paid ? <div className="flex flex-wrap gap-1 max-md:justify-end"><PayChip booking={b} /></div> : <span className="text-muted">–</span>}</td>
+                      <td data-label="Status" className="side"><BookingChip status={b.status} /></td>
+                      <td data-label="Payment" className={b.price || b.paid ? '' : 'max-md:hidden'}>{b.price || b.paid ? <div className="flex flex-wrap gap-1"><PayChip booking={b} /></div> : <span className="text-muted">–</span>}</td>
                       {act && (
                         <td className="actions">
                           {b.status !== 'Cancelled' && <WhatsAppLink guests={familyOf(b, data)} />}

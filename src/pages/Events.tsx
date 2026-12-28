@@ -1,32 +1,20 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarPlus, Download, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { eventState, rupees, type EventState } from '../../shared/rules';
-import type { Backup, EventDetails, EventInfo } from '../../shared/types';
+import type { EventDetails, EventInfo } from '../../shared/types';
+import { BackupButton } from '../components/backup';
 import { DateTile, EventFacts, StateChip } from '../components/events';
 import { DateField, SelectField } from '../components/fields';
 import { toast } from '../components/toast';
 import { Button, Chip, Count, Dialog, Empty, IconButton, Loaded, Notice, PageHead, Switch, TextArea, TextField, useAction } from '../components/ui';
 import { api, refreshMe } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
-import { backupSheets, saveExcel } from '../lib/excel';
 import { useCan, useSession } from '../lib/session';
 
 const GROUPS: [EventState, string][] = [['current', 'Running now'], ['upcoming', 'Upcoming'], ['past', 'Past']];
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
-
-/** Everything in the event as one Excel file, to keep. */
-function BackupButton({ event, label = 'Backup' }: { event: EventInfo; label?: string }) {
-  const { busy, error, run } = useAction();
-  return <>
-    <Button small icon={Download} busy={busy} onClick={() => run(async () => {
-      await saveExcel(`${event.name} backup`, backupSheets(await api<Backup>('GET', `/api/events/${event.id}/backup`)));
-      toast(`The backup of ${event.name} is in your downloads`);
-    })}>{label}<span className="sr-only">: {event.name}</span></Button>
-    {error && <span role="alert" className="w-full text-[14px] text-red">{error}</span>}
-  </>;
-}
 
 export default function Events() {
   const state = useApi<EventDetails[]>('/api/events');
