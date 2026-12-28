@@ -14,6 +14,7 @@ import { roomsOf } from '../components/family';
 import { ALL_SAME, ownPhone, People, type Member } from '../components/people';
 import { RoomPlanFields, useRoomPlan } from '../components/roomplan';
 import RequestList, { shareOut } from '../components/requests';
+import { PassDialog, ScanButton } from '../components/scan';
 import { toast } from '../components/toast';
 import { Bedding, Button, Count, Editable, Empty, IconButton, Loaded, Notice, PageHead, PhoneField, Segments, TextArea } from '../components/ui';
 import { api } from '../lib/api';
@@ -30,6 +31,9 @@ export default function Bookings() {
   const asked = useApi<Requests>('/api/requests').data?.requests.filter(r => r.status === 'New').length;
   const held = active.data?.filter(b => b.status === 'Reserved').length;
   const [importing, setImporting] = useState(false);
+  const [move, setMove] = useState<Move>(null);
+  const pass = params.get('pass') ?? '';
+  const setPass = (id: string) => setParams(old => { const next = new URLSearchParams(old); if (id) next.set('pass', id); else next.delete('pass'); return next; }, { replace: true });
   const [approved, setApproved] = useState<Booking[]>([]);
   const go = (t: Tab) => { setApproved([]); setParams(t === 'Walk-In' ? {} : { tab: t === 'Requests' ? 'requests' : 'reservations' }, { replace: true }); };
 
@@ -38,6 +42,7 @@ export default function Bookings() {
       <PageHead title="Bookings">
         <Segments<Tab> label="Kind of booking" value={tab} onChange={go}
           options={[{ value: 'Walk-In', label: 'Check in now' }, { value: 'Reservation', label: 'Reservations', count: held }, { value: 'Requests', label: 'Requests', count: asked || undefined }]} />
+        {tab !== 'Requests' && <ScanButton onFound={setPass} />}
         {tab !== 'Requests' && <Button edits icon={FileUp} onClick={() => setImporting(true)}>Import</Button>}
       </PageHead>
       {tab === 'Requests' ? (
@@ -51,6 +56,8 @@ export default function Bookings() {
           <Loaded state={active}>{list => <GuestList key={tab} kind={tab} bookings={list} />}</Loaded>
         </div>
       )}
+      {pass && <PassDialog key={pass} id={pass} act={setMove} onClose={() => setPass('')} />}
+      <MoveDialog move={move} onClose={() => setMove(null)} />
       {importing && <ImportDialog kind="guests" onClose={() => setImporting(false)} />}
     </>
   );

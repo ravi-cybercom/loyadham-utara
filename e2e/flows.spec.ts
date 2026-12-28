@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readSheet } from 'read-excel-file/node';
+import readExcel, { readSheet } from 'read-excel-file/node';
 import writeExcel from 'write-excel-file/node';
 import { choose, open, showFilters, signInAs, watch } from './helpers';
 
@@ -959,6 +959,30 @@ test('takes rooms and guests from Excel, and gives lists back', async ({ page })
     await page.getByRole('button', { name: 'Excel', exact: true }).click();
     expect((await readSheet(await (await list).path())).length, path).toBeGreaterThan(3);
   }
+});
+
+test('keeps a whole event in one Excel file', async ({ page }, info) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/events', 'Events');
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Backup: / }).first().click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/ backup, \d{4}-\d\d-\d\d\.xlsx$/);
+  await expect(page.getByText(/^The backup of .* is in your downloads$/)).toBeVisible();
+  const sheets = await readExcel(await file.path());
+  expect(sheets.map(x => x.sheet)).toEqual(['Event', 'Rooms', 'Guests', 'Payments', 'Services', 'Bedding', 'Staff', 'Users']);
+  const of = (name: string) => { const [head, ...rows] = sheets.find(x => x.sheet === name)!.data; return rows.map(row => Object.fromEntries(head.map((h, i) => [String(h), row[i]]))); };
+  const about = Object.fromEntries(of('Event').map(x => [String(x.Event), x.Details]));
+  expect(of('Rooms')).toHaveLength(about.Rooms as number);
+  expect(of('Guests')).toHaveLength(about.Bookings as number);
+  expect(of('Payments').reduce((n, x) => n + Number(x['Amount paid']), 0)).toBe(about.Received);
+  expect(new Set(of('Guests').map(x => x.Status))).toContain('Checked Out');
+  // It's offered once more before an event goes
+  await page.getByRole('button', { name: /^Delete / }).last().click();
+  await page.screenshot({ path: `screens/${info.project.name}/delete-event.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
+  const again = page.waitForEvent('download');
+  await dialog(page).getByRole('button', { name: /^Save a backup/ }).click();
+  await again;
 });
 
 test('takes a room request from the public page and approves it', async ({ page, isMobile }) => {

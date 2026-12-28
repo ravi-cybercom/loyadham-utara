@@ -457,6 +457,9 @@ export function checkEdit(sent: unknown, stored: string) {
   }
 }
 
+/** The pass is from another event, or its booking was deleted. */
+export const noPass = () => new HttpError(404, 'This pass isn’t from this event, or its booking was deleted');
+
 /** When the guest is expected to leave. */
 export const dueOut = (b: Pick<Booking, 'estCheckOut' | 'checkOut'>) => b.estCheckOut || b.checkOut;
 

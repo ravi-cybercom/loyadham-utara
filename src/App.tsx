@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { t } from './i18n';
 import { can } from '../shared/access';
 import { CalendarX } from 'lucide-react';
@@ -25,6 +25,7 @@ const pages: Record<string, ComponentType> = {
   '/settings': lazy(() => import('./pages/Settings')),
 };
 const Request = lazy(() => import('./pages/Request'));
+const Pass = lazy(() => import('./pages/Pass'));
 const ChangePassword = lazy(() => import('./pages/ChangePassword'));
 
 function SignedIn({ children }: { children: ReactNode }) {
@@ -59,12 +60,17 @@ function Page({ path }: { path: string }) {
   return <Suspense fallback={<div className="skeleton h-64" role="status" aria-label="Loading" />}><View key={path === '/events' ? path : event?.id} /></Suspense>;
 }
 
+/** A pass that was scanned with the phone's own camera */
+const Scanned = () => <Navigate to={`/bookings?pass=${useParams().id}`} replace />;
+
 export default function App() {
   return (
     <HashRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/request/:token" element={<Suspense><Request /></Suspense>} />
+        <Route path="/pass/:id" element={<Suspense><Pass /></Suspense>} />
+        <Route path="/scan/:id" element={<Scanned />} />
         <Route path="/change-password" element={<SignedIn><Suspense><ChangePassword /></Suspense></SignedIn>} />
         <Route element={<SignedIn><Layout /></SignedIn>}>
           {NAV.map(({ to }) => <Route key={to} path={to} element={<Page path={to} />} />)}

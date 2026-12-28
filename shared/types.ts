@@ -48,6 +48,23 @@ export interface EventDetails extends EventInfo {
   due: number;
 }
 
+/** All that belongs to one event, to keep in a file. */
+export interface Backup {
+  event: EventInfo;
+  rooms: Room[];
+  /** all of them, also those who left or cancelled */
+  bookings: Booking[];
+  tickets: Ticket[];
+  lots: BeddingLot[];
+  staff: StaffMember[];
+  requests: GuestRequest[];
+  /** Owners aren't here: they have every event */
+  users: { name: string; email: string; role: Role; permissions: Permissions }[];
+  settings: Settings;
+  /** who the emails on the records belong to */
+  names: Record<string, string>;
+}
+
 /** What the site learns at sign-in. */
 export interface Me { user: User; events: MyEvent[] }
 

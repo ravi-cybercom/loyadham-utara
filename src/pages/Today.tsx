@@ -5,6 +5,7 @@ import { ROUTES } from '../../shared/access';
 import { amountDue, dueState, rupees } from '../../shared/rules';
 import type { Booking, Dashboard, Requests } from '../../shared/types';
 import { GuestRow, MoveDialog, type Move } from '../components/bookings';
+import { PassDialog, ScanButton } from '../components/scan';
 import { Button, Count, Empty, Loaded, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -14,12 +15,14 @@ export default function Today() {
   const canBook = useCan(ROUTES['POST /api/bookings']);
   const asked = useApi<Requests>(canBook ? '/api/requests' : null).data?.requests.filter(r => r.status === 'New').length ?? 0;
   const [move, setMove] = useState<Move>(null);
+  const [pass, setPass] = useState('');
   const navigate = useNavigate();
 
   return (
     <>
       <PageHead title="Today" beside
         note={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}>
+        {canBook && <ScanButton onFound={setPass} />}
         {canBook && <Button edits look="main" icon={Plus} onClick={() => navigate('/bookings')}>New booking</Button>}
       </PageHead>
       {asked > 0 && (
@@ -30,6 +33,7 @@ export default function Today() {
         </Link>
       )}
       <Loaded state={state}>{data => <Overview data={data} act={canBook ? setMove : undefined} />}</Loaded>
+      {pass && <PassDialog key={pass} id={pass} act={setMove} onClose={() => setPass('')} />}
       <MoveDialog move={move} onClose={() => setMove(null)} />
     </>
   );
