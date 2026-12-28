@@ -63,7 +63,8 @@ jobs:
       - run: npx vite build --outDir dist-server-site
         env:
           VITE_API_URL: http://localhost:3001
-      - run: npx playwright install --with-deps chromium-headless-shell
+      # This download stops halfway now and then, so it gets three tries
+      - run: for n in 1 2 3; do timeout --kill-after=5 100 npx playwright install --with-deps chromium-headless-shell && exit 0; done; exit 1
       - run: npm run test:browser -- --project "${{ matrix.project }}" ${{ matrix.part && format('--shard {0}/2', matrix.part) || '' }}
         env:
           DATABASE_URL: postgres://postgres@localhost:5432/utara_site
