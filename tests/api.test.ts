@@ -1228,7 +1228,7 @@ describe.each(backends)('%s', (name, make) => {
     let token = '';
     const day = (n: number) => addDays(now, n);
     const ask = (over = {}, at = token) => api.call(null, 'POST', `/api/public/${at}`, {
-      people: [{ guestName: 'Web Visitor', gender: 'Female' }, { guestName: 'Web Child', gender: 'Male', ageCategory: 'Child' }], contact: '98765 43210', city: 'Webtown', arrive: day(1), leave: day(3), roomType: 'General', notes: 'Ground floor please', ...over,
+      people: [{ guestName: 'Web Visitor', gender: 'Female' }, { guestName: 'Web Child', gender: 'Male', ageCategory: 'Child', relation: 'Son' }], contact: '98765 43210', city: 'Webtown', arrive: day(1), leave: day(3), roomType: 'General', notes: 'Ground floor please', ...over,
     });
     const list = () => ok('desk', 'GET', '/api/requests');
 
@@ -1250,7 +1250,7 @@ describe.each(backends)('%s', (name, make) => {
     });
 
     it('checks what people send and keeps floods out', async () => {
-      for (const wrong of [{ people: [] }, { people: [{ guestName: ' ' }] }, { people: [{ guestName: 'No Gender' }] }, { contact: '123' }, { arrive: '' }, { arrive: day(-1) }, { arrive: day(100) }, { leave: day(0) }]) {
+      for (const wrong of [{ people: [] }, { people: [{ guestName: ' ' }] }, { people: [{ guestName: 'No Gender' }] }, { people: [{ guestName: 'One', gender: 'Male' }, { guestName: 'Not Related', gender: 'Male' }] }, { people: [{ guestName: 'One', gender: 'Male' }, { guestName: 'Badly Related', gender: 'Male', relation: 'Boss' }] }, { contact: '123' }, { arrive: '' }, { arrive: day(-1) }, { arrive: day(100) }, { leave: day(0) }]) {
         expect((await ask(wrong)).status, JSON.stringify(wrong)).toBe(400);
       }
       const before = (await ok('viewer', 'GET', '/api/changes')).version;
@@ -1305,7 +1305,9 @@ describe.each(backends)('%s', (name, make) => {
       expect((await list()).requests.filter((r: { status: string }) => r.status === 'New')).toHaveLength(3);
       const b = await ok('desk', 'POST', `/api/requests/${one.id}/approve`, { roomNo: 'W-1', paid: true, amountPaid: 200, paidVia: 'UPI' });
       expect(b).toMatchObject({ guestName: 'Web Visitor', status: 'Reserved', roomNo: 'W-1', estCheckIn: day(1), estCheckOut: day(3), notes: 'Ground floor please', amountPaid: 100 });
-      expect((await ok('editor', 'GET', '/api/bookings?city=Webtown')).total).toBe(2);
+      const both = await ok('editor', 'GET', '/api/bookings?city=Webtown');
+      expect(both.total).toBe(2);
+      expect(both.data.find((x: { guestName: string }) => x.guestName === 'Web Child').notes).toBe('Son of Web Visitor');
       expect((await api.call('desk', 'POST', `/api/requests/${one.id}/approve`, { roomNo: 'W-1', force: true })).status).toBe(409);
       await ok('desk', 'POST', `/api/requests/${two.id}/refuse`);
       expect((await api.call('desk', 'POST', `/api/requests/${two.id}/refuse`)).status).toBe(409);
@@ -1403,7 +1405,7 @@ describe.each(backends)('%s', (name, make) => {
 
     it('approves a request with a room and days for each person', async () => {
       const { token } = await ok('owner', 'PUT', '/api/requests/link', { open: true });
-      const ask = (people: object[]) => api.call(null, 'POST', `/api/public/${token}`, { people, contact: '90000 11111', city: 'Asktown', arrive: day(1), leave: day(3) });
+      const ask = (all: object[]) => api.call(null, 'POST', `/api/public/${token}`, { people: all.map((p, i) => (i ? { relation: 'Sister', ...p } : p)), contact: '90000 11111', city: 'Asktown', arrive: day(1), leave: day(3) });
       expect((await ask([man, { ...woman, arrive: day(2), leave: day(1) }])).body.error).toBe('Rekha Woman: The departure date is before the arrival date');
       expect((await ask([man, { ...woman, arrive: day(99) }])).status).toBe(400);
       expect((await ask([man, { ...woman, contact: '55' }])).status).toBe(400);

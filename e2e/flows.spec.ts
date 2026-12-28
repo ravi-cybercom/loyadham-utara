@@ -1082,7 +1082,7 @@ test('takes a room request from the public page and approves it', async ({ page,
   await choose(page, 'Gender', 'Female');
   await page.getByRole('button', { name: 'Add a family member' }).click();
   await page.getByLabel('Name of guest 2').fill('Public Child');
-  await choose(page.getByRole('group', { name: 'Family member 2' }), 'Gender', 'Male');
+  await choose(page.getByRole('group', { name: 'Family member 2' }), 'Relation to you', 'Son');
   await choose(page.getByRole('group', { name: 'Family member 2' }), 'Age group', 'Child');
   await page.getByLabel('Phone', { exact: true }).fill('99999 88888');
   await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
@@ -1101,6 +1101,7 @@ test('takes a room request from the public page and approves it', async ({ page,
   await expect(page.getByText('Public Guest has a bed in S-201')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Send receipt' })).toBeVisible();
   // It's under Approved now, and the desk can't change the form
+  await page.getByRole('button', { name: /^New/ }).click();
   await expect(page.getByText('No new requests')).toBeVisible();
   await page.getByRole('button', { name: /^Approved/ }).click();
   await expect(page.getByRole('region', { name: 'Requests' })).toContainText('Public Guest');
@@ -1164,7 +1165,8 @@ test('an Owner chooses what the request form asks', async ({ page }, info) => {
   await expect(page.getByText('Your request is sent')).toBeVisible();
   await open(page, '/requests', 'Requests');
   await expect(page.getByRole('region', { name: 'Requests' })).toContainText('Short Form');
-  const asked = page.getByRole('region', { name: 'Requests' });
+  await page.getByRole('button', { name: 'See Short Form’s request' }).click();
+  const asked = dialog(page);
   await expect(asked).toContainText('How will you come? Train');
   await expect(asked).toContainText('Train number 12901');
   await page.screenshot({ path: `screens/${info.project.name}/request-answers.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
@@ -1176,6 +1178,56 @@ async function changeEvent(page: Page, name: string) {
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByRole('button', { name: new RegExp(`^${name}.*Change event$`) })).toBeVisible();
 }
+
+test('lists every request in one table, by city, and keeps the form light', async ({ page }, info) => {
+  await signInAs(page, 'Test Owner');
+  await open(page, '/requests?tab=form', 'Requests');
+  await page.getByText('Let guests ask for a room online').click();
+  const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
+  await page.evaluate(() => localStorage.setItem('utara-theme', 'dark'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('about:blank');
+  await page.goto(link);
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dark');
+  // The form has the whole width
+  if (info.project.name !== 'phone') expect((await page.locator('form').boundingBox())!.width).toBeGreaterThan(page.viewportSize()!.width * 0.85);
+  await page.screenshot({ path: `screens/${info.project.name}/form-light.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+
+  for (const [name, city, phone, family] of [['Kiran Rana', 'Surat', '90000 10001', true], ['Mina Rana', 'surat', '90000 10002', false], ['Jigar Soni', 'Navsari', '90000 10003', false]] as const) {
+    await page.getByLabel('Your name').fill(name);
+    await choose(page, 'Gender', 'Male');
+    await page.getByLabel('Phone', { exact: true }).fill(phone);
+    await page.getByLabel('City', { exact: true }).fill(city);
+    await page.getByLabel('Arrives on', { exact: true }).fill(showDate(today()));
+    if (family) {
+      await page.getByRole('button', { name: 'Add a family member' }).click();
+      await page.getByLabel('Name of guest 2').fill('Hetal Rana');
+      await choose(page, 'Relation to you', 'Wife');
+      await page.screenshot({ path: `screens/${info.project.name}/form-family.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+    }
+    await page.getByRole('button', { name: 'Send request' }).click();
+    await page.getByRole('button', { name: 'Send another request' }).click();
+  }
+
+  // Dark again everywhere else
+  await page.goto('about:blank');
+  await open(page, '/requests', 'Requests');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByText('3 requests, 4 people')).toBeVisible();
+  await page.screenshot({ path: `screens/${info.project.name}/requests-table.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+  const cities = page.getByRole('combobox').filter({ hasText: 'All cities' });
+  await cities.click();
+  await page.getByRole('option', { name: /^surat \(2\)$/i }).click();
+  await expect(page.getByText('2 requests, 3 people')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'See Jigar Soni’s request' })).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /Kiran Rana/ })).toContainText('1 man, 1 woman');
+  await page.getByRole('button', { name: 'See Kiran Rana’s request' }).click();
+  await expect(dialog(page)).toContainText('Hetal Rana (Wife)');
+  await dialog(page).getByRole('button', { name: 'Refuse Kiran Rana’s request' }).click();
+  await dialog(page).getByRole('button', { name: 'Refuse', exact: true }).click();
+  await expect(dialog(page).getByRole('link', { name: 'Tell them' })).toBeVisible();
+});
 
 test('gives men and women of a family their own rooms and dates', async ({ page }) => {
   const day = (n: number) => new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10).split('-').reverse().join('/');
@@ -1202,6 +1254,7 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
     await page.getByRole('button', { name: 'Add a family member' }).click();
     const card = page.getByRole('group', { name: `Family member ${n}` });
     await card.getByLabel(`Name of guest ${n}`).fill(name);
+    await choose(card, 'Relation to you', n === 2 ? 'Wife' : 'Son');
     await choose(card, 'Gender', gender);
   }
   await choose(page.getByRole('group', { name: 'Family member 3' }), 'Age group', 'Child');
@@ -1225,7 +1278,9 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
 
   // The desk approves it with a room for each side, and the boy stays with his mother
   await open(page, '/requests', 'Requests');
-  await expect(page.getByText(/Hema Joshi, female, .*, 8888866666/)).toBeVisible();
+  await page.getByRole('button', { name: 'See Hari Joshi’s request' }).click();
+  await expect(dialog(page).getByText(/Hema Joshi \(Wife\), female, .*, 8888866666/)).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Approve Hari Joshi’s request' }).click();
   await expect(dialog(page).getByRole('switch', { name: 'Separate rooms for men and women' })).toBeChecked();
   const men = dialog(page).getByRole('combobox', { name: 'Room for men' });

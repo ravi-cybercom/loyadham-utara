@@ -428,7 +428,7 @@ export const toRequest = (r: Row): GuestRequest => ({
   id: r.id,
   createdAt: r.created_at.toISOString(),
   // Before everyone had days and a phone of their own, the request held them for all
-  people: r.people.map((p: Row) => ({ ...p, arrive: p.arrive ?? r.arrive, leave: p.leave ?? r.leave ?? '', contact: p.contact ?? r.contact })),
+  people: r.people.map((p: Row) => ({ ...p, arrive: p.arrive ?? r.arrive, leave: p.leave ?? r.leave ?? '', contact: p.contact ?? r.contact, relation: p.relation ?? '' })),
   contact: r.contact,
   city: r.city,
   arrive: r.arrive,

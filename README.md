@@ -34,7 +34,7 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 - **WhatsApp:** opens a chat with the receipt already written. Someone still presses Send there; nothing is sent by itself.
 - **Excel:** every list has an **Excel** button to save it. Rooms and guests can also come in from a file, all of it or none when a row has a fault.
 - **A new event** can start with the rooms, prices and staff of an old one.
-- **Room requests:** a public page where guests ask for a room. It is off until an Owner turns it on under **Requests > Form and link**, where they also choose what the form asks and can add up to eight questions of their own. A request is no booking until someone approves it and picks a room.
+- **Room requests:** a public page where guests ask for a room. It is off until an Owner turns it on under **Requests > Form and link**, where they also choose what the form asks and can add up to eight questions of their own. The form asks how each family member is related to the sender. All requests are in one table with a city filter. A request is no booking until someone approves it and picks a room.
 - **Gujarati:** the whole site changes language in **Settings** or on the sign-in page, for that device only. Pages are written in English, and `src/i18n/gu.ts` holds the Gujarati for each text.
 
 ## Two ways to run it

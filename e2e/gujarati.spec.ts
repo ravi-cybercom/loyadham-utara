@@ -201,12 +201,19 @@ test('every page in Gujarati', async ({ page }, info) => {
     await page.getByRole('combobox', { name: 'સ્ત્રી/પુરુષ' }).nth(i).click();
     await page.getByRole('option', { name: gender, exact: true }).click();
   }
+  await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
+  await expect(page.getByText('ભરત પટેલ સાથે તમારો સંબંધ પસંદ કરો')).toBeVisible();
+  await page.getByRole('combobox', { name: 'તમારી સાથે સંબંધ' }).click();
+  await page.getByRole('option', { name: 'પતિ', exact: true }).click();
   await page.getByRole('checkbox', { name: /^બધા માટે સરખી તારીખ/ }).uncheck();
   await page.getByRole('checkbox', { name: /^બધા માટે સરખો ફોન/ }).uncheck();
   await page.getByRole('button', { name: 'વિનંતી મોકલો' }).click();
   await expect(page.getByText('તમારી વિનંતી મોકલાઈ ગઈ')).toBeVisible();
   const back = page.url();
   await go('/requests');
+  await check('requests-table');
+  await page.getByRole('button', { name: 'આશા પટેલ ની વિનંતી જુઓ' }).click();
+  await shot('request');
   await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
   await shot('approve');
   // After its last day an event can only be looked at

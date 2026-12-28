@@ -155,6 +155,9 @@ export const Count = ({ n }: { n: ReactNode }) => (
   <span className="ml-1 inline-block min-w-6 rounded-full bg-accent-soft px-2 text-center align-middle text-[14px] leading-6 font-semibold tracking-normal text-accent">{n}</span>
 );
 
+/** A press on the row itself: its buttons do their own work, and marking a phone number to copy it isn't a press. */
+export const pressed = (e: MouseEvent) => !(e.target as Element).closest('button, a, input') && !window.getSelection()?.toString();
+
 /** A wide table that scrolls inside its card, by finger, mouse or arrow keys. */
 export const Scroll = ({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) => (
   <div role="region" aria-label={label} tabIndex={0} className={`relative overflow-auto ${className}`}>{children}</div>

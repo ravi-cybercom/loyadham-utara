@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useState } from 'react';
 import { IndianRupee, ListChecks, Pencil, Trash2, Users, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate } from '../../shared/dates';
@@ -12,7 +12,7 @@ import { DateField, Filter, Filters, PickField, SearchBox } from '../components/
 import { MassBar, SelectBox } from '../components/mass';
 import { PayChip, PayDialog } from '../components/payments';
 import { toast } from '../components/toast';
-import { Badge, BookingChip, Button, Confirm, Empty, IconButton, Loaded, Notice, PageHead, Pager, Scroll, useAction } from '../components/ui';
+import { Badge, BookingChip, Button, Confirm, Empty, IconButton, Loaded, Notice, PageHead, Pager, pressed, Scroll, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { query, refresh, useApi, useDebounced } from '../lib/data';
 import { allPages, bookingSheet } from '../lib/excel';
@@ -21,9 +21,6 @@ import { useWho } from '../lib/who';
 import { familyOf } from '../lib/whatsapp';
 
 const NONE = { q: '', room: '', roomType: '', badge: '', city: '', status: '', bookingType: '', gender: '', payment: '', from: '', to: '' };
-
-/** A press on the row itself: its buttons do their own work, and marking a phone number to copy it isn't a press. */
-const pressed = (e: MouseEvent) => !(e.target as Element).closest('button, a, input') && !window.getSelection()?.toString();
 
 /** The box for the whole page: all of them, or only some */
 const onPage = (data: Booking[], mass: Map<string, Booking>) => {
