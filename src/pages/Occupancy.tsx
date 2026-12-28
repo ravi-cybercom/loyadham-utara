@@ -2,10 +2,11 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BedDouble, Clock, DoorClosed, Plus, TriangleAlert, Wrench } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { addUp, amountDue, dueState, occupancyStatus, rupees, beddingText } from '../../shared/rules';
-import type { Dashboard, RoomWithGuests } from '../../shared/types';
+import { showDate } from '../../shared/dates';
+import { addUp, amountDue, dueState, occupancyStatus, roomOn, rupees, beddingText } from '../../shared/rules';
+import type { Booking, Dashboard, RoomWithGuests } from '../../shared/types';
 import { FOR, ForChip, MoveDialog, RoomGuests, useBeddingKinds, type Move } from '../components/bookings';
-import { Filter, Filters, SearchBox } from '../components/fields';
+import { DateField, Filter, Filters, SearchBox } from '../components/fields';
 import { Badge, Button, Chip, Count, Dialog, Empty, Loaded, OCCUPANCY_TONE, PageHead, Stat } from '../components/ui';
 import { useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -22,6 +23,9 @@ const remembered = (): Filters => {
   }
 };
 
+/** `other` are its guests on other days than the one shown, where the event counts beds by date */
+type RoomShown = RoomWithGuests & { other?: Booking[] };
+
 export default function Occupancy() {
   const state = useApi<Dashboard>('/api/dashboard');
   const canBook = useCan(ROUTES['POST /api/bookings']);
@@ -29,26 +33,41 @@ export default function Occupancy() {
   const [open, setOpen] = useState<string | null>(null);
   const [move, setMove] = useState<Move>(null);
   const navigate = useNavigate();
+  const [picked, setDay] = useState('');
+  const { data } = state;
+  const day = data && picked > data.today ? picked : data?.today ?? '';
+  const later = !!data?.byDate && day > data.today;
+  const rooms: RoomShown[] | undefined = useMemo(() => (data?.byDate ? data.rooms.map(r => roomOn(r, day, data.today)) : data?.rooms), [data, day]);
 
   const change = (patch: Partial<Filters>) => {
     const next = { ...filters, ...patch };
     setFilters(next);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* storage is blocked */ }
   };
-  const room = state.data?.rooms.find(r => r.id === open);
+  const room = rooms?.find(r => r.id === open);
 
   return (
     <>
       <PageHead title="Occupancy" />
-      <Loaded state={state} rows={8}>{data => <Grid data={data} filters={filters} change={change} onOpen={setOpen} />}</Loaded>
+      {data?.byDate && (
+        <div className="mb-5 flex max-w-sm items-end gap-2">
+          <div className="min-w-0 flex-1"><DateField label="Beds on" min={data.today} value={day} onChange={setDay} /></div>
+          {later && <Button onClick={() => setDay('')}>Today</Button>}
+        </div>
+      )}
+      <Loaded state={state} rows={8}>{data => <Grid rooms={rooms ?? data.rooms} today={data.today} filters={filters} change={change} onOpen={setOpen} />}</Loaded>
       {room && !move && (
         <Dialog title={`Room ${room.number}`} width={1080} onClose={() => setOpen(null)}
-          note={`${room.dormName ? `${room.dormName}, ` : ''}${room.type}, ${room.guests.length} of ${room.capacity} beds taken${room.price ? `, ${rupees(room.price)} a guest` : ''}${room.forGender ? `, only for ${FOR[room.forGender].toLowerCase()}` : ''}`}
-          footer={canBook && room.active && <Button edits look="main" icon={Plus} onClick={() => navigate(`/bookings?room=${encodeURIComponent(room.number)}`)}>Add a guest</Button>}>
+          note={`${room.dormName ? `${room.dormName}, ` : ''}${room.type}, ${room.guests.length} of ${room.capacity} beds taken${later ? ` on ${showDate(day)}` : ''}${room.price ? `, ${rupees(room.price)} a guest` : ''}${room.forGender ? `, only for ${FOR[room.forGender].toLowerCase()}` : ''}`}
+          footer={canBook && room.active && <Button edits look="main" icon={Plus} onClick={() => navigate(`/bookings?${later ? `tab=reservations&day=${day}&` : ''}room=${encodeURIComponent(room.number)}`)}>Add a guest</Button>}>
           {room.description && <p className="mb-3 text-muted">{room.description}</p>}
           {room.guests.length
             ? <div className="-mx-5 -my-2 overflow-x-auto"><RoomGuests bookings={room.guests} act={canBook ? setMove : undefined} /></div>
-            : <Empty icon={BedDouble} title={room.active ? 'This room is empty' : 'This room is closed'} />}
+            : <Empty icon={BedDouble} title={!room.active ? 'This room is closed' : later ? 'This room is empty on this day' : 'This room is empty'} />}
+          {!!room.other?.length && <>
+            <h3 className="mt-6 mb-3 text-[17px]">On other days <Count n={room.other.length} /></h3>
+            <div className="-mx-5 -mb-2 overflow-x-auto border-t border-line"><RoomGuests bookings={room.other} act={canBook ? setMove : undefined} /></div>
+          </>}
         </Dialog>
       )}
       <MoveDialog move={move} onClose={() => setMove(null)} />
@@ -58,8 +77,7 @@ export default function Occupancy() {
 
 const unique = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
-function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: Filters; change: (p: Partial<Filters>) => void; onOpen: (id: string) => void }) {
-  const { rooms, today } = data;
+function Grid({ rooms, today, filters: f, change, onOpen }: { rooms: RoomShown[]; today: string; filters: Filters; change: (p: Partial<Filters>) => void; onOpen: (id: string) => void }) {
   const lists = useMemo(() => ({
     dorms: unique(rooms.map(r => r.dormName)),
     types: unique(rooms.map(r => r.type)),
@@ -96,7 +114,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
       && (!f.reserved || r.reserved > 0)
       && (!f.due || r.guests.some(g => dueState(g, today)))
       && (!unpaid || r.guests.some(g => amountDue(g) > 0))
-      && (!q || r.number.toLowerCase().includes(q) || r.guests.some(g => g.guestName.toLowerCase().includes(q))));
+      && (!q || r.number.toLowerCase().includes(q) || [...r.guests, ...(r.other ?? [])].some(g => g.guestName.toLowerCase().includes(q))));
   }, [rooms, today, f, dorm, type, city, badge, unpaid, who, closed]);
 
   const count = (n: (r: RoomWithGuests) => number) => shown.reduce((sum, r) => sum + n(r), 0);
@@ -146,7 +164,7 @@ function Grid({ data, filters: f, change, onOpen }: { data: Dashboard; filters: 
   );
 }
 
-const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: RoomWithGuests; today: string; onOpen: (id: string) => void }) {
+const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: RoomShown; today: string; onOpen: (id: string) => void }) {
   const taken = r.guests.length;
   const status = occupancyStatus(taken, r.capacity);
   const due = r.guests.map(g => dueState(g, today));
@@ -169,6 +187,7 @@ const RoomCard = memo(function RoomCard({ room: r, today, onOpen }: { room: Room
       {r.badges.length > 0 && <span className="flex flex-wrap gap-1.5">{r.badges.map(b => <Badge key={b} name={b} />)}</span>}
       <Beds checkedIn={r.checkedIn} reserved={r.reserved} capacity={r.capacity} />
       <span className="text-[14px]"><strong>{taken}</strong> of {r.capacity} beds{r.reserved > 0 && <span className="text-blue">, {r.reserved} reserved</span>}</span>
+      {!!r.other?.length && <span className="text-[14px] text-muted">{r.other.length} more on other days</span>}
       {people.length > 0 && <span className="text-[14px] text-muted">{people.join(', ')}</span>}
       {bedding && <span className="text-[13px] text-muted max-sm:hidden">{bedding}</span>}
       {(due.some(Boolean) || r.needsRepair || owing > 0) && (

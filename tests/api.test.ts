@@ -1052,6 +1052,92 @@ describe.each(backends)('%s', (name, make) => {
     await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Badges' });
   });
 
+  it('counts beds by date, only where an event switched that on', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Dated', place: 'Surat', startDate: now, endDate: addDays(now, 30) });
+    const day = (n: number) => addDays(now, n);
+    const shown = (n: number) => day(n).split('-').reverse().join('/');
+    const here = (method: string, path: string, body?: unknown) => ok('owner', method, path, body, event.id);
+    const call = (method: string, path: string, body?: unknown, who: Who = 'owner') => api.call(who, method, path, body, event.id);
+    const reserve = (from: number, to: number | null, over = {}) =>
+      call('POST', '/api/bookings', guest({ bookingType: 'Reservation', roomNo: 'D-1', checkIn: '', estCheckIn: day(from), estCheckOut: to === null ? '' : day(to), ...over }));
+    const room = async () => (await here('GET', '/api/rooms')).find((r: { number: string }) => r.number === 'D-1');
+    const byDate = (value: boolean) => here('PUT', '/api/settings', { key: 'bedsByDate', value });
+    for (const number of ['D-1', 'D-2']) await here('POST', '/api/rooms', { number, capacity: 1 });
+
+    // Off, as every event starts: a reservation takes the bed right away
+    expect((await here('GET', '/api/settings')).bedsByDate).toBe(false);
+    const first = (await reserve(7, 9)).body;
+    expect((await reserve(1, 3)).body).toMatchObject({ code: 'ROOM_FULL', error: 'Room D-1 is full (1 of 1 beds taken)' });
+    expect(await room()).toMatchObject({ checkedIn: 0, reserved: 1 });
+    expect((await room()).stays).toBeUndefined();
+    expect((await here('GET', '/api/dashboard')).byDate).toBe(false);
+    expect((await call('PUT', '/api/settings', { key: 'bedsByDate', value: true }, 'desk')).status).toBe(403);
+
+    // On: only on the days of the booking, and not on the day someone leaves
+    await byDate(true);
+    expect((await here('GET', '/api/dashboard')).byDate).toBe(true);
+    expect((await room()).stays).toEqual([{ from: day(7), to: day(9), status: 'Reserved', badge: '', n: 1 }]);
+    const before = (await reserve(1, 7, { guestName: 'Comes Before' }));
+    expect(before.status).toBe(201);
+    expect((await reserve(9, 11, { guestName: 'Comes After' })).status).toBe(201);
+    expect((await reserve(10, 12)).body).toMatchObject({ code: 'ROOM_FULL', error: `Room D-1 is full on ${shown(10)} (1 of 1 beds taken)` });
+    expect((await reserve(8, null)).body.error).toContain(`full on ${shown(8)}`);
+    expect((await reserve(14, 16, { people: [{ guestName: 'Second One', gender: 'Male' }] })).body.error).toBe(`Room D-1 has 1 free beds for 2 people on ${shown(14)}`);
+
+    // Longer needs the extra days; shorter, or another change, needs nothing
+    const edit = (id: string, body: object) => call('PUT', `/api/bookings/${id}`, body);
+    expect((await edit(before.body.id, { estCheckOut: day(8) })).body).toMatchObject({ code: 'ROOM_FULL', error: `Room D-1 is full on ${shown(7)} (1 of 1 beds taken)` });
+    expect((await edit(before.body.id, { estCheckOut: '' })).body.code).toBe('ROOM_FULL');
+    expect((await edit(before.body.id, { estCheckOut: day(5), notes: 'Shorter' })).status).toBe(200);
+    expect((await edit(before.body.id, { estCheckOut: day(7) })).status).toBe(200);
+    expect((await edit(first.id, { roomNo: 'D-2' })).status).toBe(200);
+    expect((await edit(first.id, { roomNo: 'D-1' })).status).toBe(200);
+
+    // Coming in early takes the bed from today on
+    const walk = (await call('POST', '/api/bookings', guest({ roomNo: 'D-1', guestName: 'Here Today', estCheckOut: day(1) }))).body;
+    expect(walk.status).toBe('Checked In');
+    expect((await call('POST', `/api/bookings/${before.body.id}/check-in`, {})).body).toMatchObject({ code: 'ROOM_FULL', error: `Room D-1 is full on ${shown(0)} (1 of 1 beds taken)` });
+    expect((await call('POST', '/api/bookings/mass', { action: 'check_in', date: now, ids: [before.body.id] })).body.code).toBe('ROOM_FULL');
+    await here('POST', `/api/bookings/${walk.id}/check-out`);
+    expect((await call('POST', `/api/bookings/${before.body.id}/check-in`, {})).body.status).toBe('Checked In');
+    // Without a leaving day someone stays until they check out
+    expect((await call('POST', '/api/bookings', guest({ roomNo: 'D-2', guestName: 'Open End' }))).status).toBe(201);
+    expect((await reserve(20, 22, { roomNo: 'D-2' })).body.code).toBe('ROOM_FULL');
+    expect((await reserve(20, 22, { roomNo: 'D-2', force: true })).status).toBe(201);
+
+    // An Excel file fills the beds day by day too
+    const file = (arrive: number, leave: number) => ({ roomNo: 'D-1', guestName: 'From File', arrive: day(arrive), leave: day(leave) });
+    expect((await here('POST', '/api/bookings/import', { rows: [file(13, 15), file(14, 16)] })).errors).toMatchObject([{ row: 3 }]);
+    expect((await here('POST', '/api/bookings/import', { rows: [file(13, 15), file(15, 16)] })).saved).toBe(2);
+
+    // Badges only matter to guests who are there on the same days
+    await here('PUT', '/api/settings', { key: 'badges', add: 'VIP' });
+    await here('POST', '/api/rooms', { number: 'D-3', capacity: 5 });
+    expect((await reserve(1, 3, { roomNo: 'D-3', badge: 'VIP' })).status).toBe(201);
+    expect((await reserve(3, 5, { roomNo: 'D-3' })).status).toBe(201);
+    expect((await reserve(2, 4, { roomNo: 'D-3' })).body.code).toBe('ROOM_KEPT');
+
+    // Off again: everything counts as before
+    await byDate(false);
+    expect((await room()).stays).toBeUndefined();
+    expect((await reserve(25, 26)).body.error).toBe('Room D-1 is full (5 of 1 beds taken)');
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Dated' });
+  });
+
+  it('says when a backup is due', async () => {
+    const event = await ok('owner', 'POST', '/api/events', { name: 'Kept', place: 'Surat', startDate: now, endDate: now });
+    const state = async () => (await ok('owner', 'GET', '/api/dashboard', undefined, event.id)).backup;
+    expect(await state()).toEqual({ last: '', due: false });
+    await ok('owner', 'POST', '/api/rooms', { number: 'K-1', capacity: 2 }, event.id);
+    await ok('owner', 'POST', '/api/bookings', guest({ roomNo: 'K-1' }), event.id);
+    expect(await state()).toEqual({ last: '', due: true });
+    const { version } = await ok('owner', 'GET', '/api/changes', undefined, event.id);
+    await ok('owner', 'GET', `/api/events/${event.id}/backup`);
+    expect(await state()).toEqual({ last: now, due: false });
+    expect((await ok('owner', 'GET', '/api/changes', undefined, event.id)).version).not.toBe(version);
+    await ok('owner', 'DELETE', `/api/events/${event.id}`, { name: 'Kept' });
+  });
+
   it('adds bedding in lots', async () => {
     const { stock, lots } = await ok('desk', 'GET', '/api/bedding');
     const add = (body: object, who: Who = 'editor') => api.call(who, 'POST', '/api/bedding', body);
@@ -1178,7 +1264,7 @@ describe.each(backends)('%s', (name, make) => {
     });
 
     it('asks what the Owner chose, and nothing else', async () => {
-      const form = (value: object) => ({ key: 'form', value: { note: '', city: 'optional', leave: 'optional', notes: 'optional', ages: true, family: true, ...value } });
+      const form = (value: object) => ({ key: 'form', value: { note: '', city: 'optional', leave: 'optional', notes: 'optional', ages: true, family: true, questions: [], ...value } });
       for (const who of ['editor', 'desk'] as const) expect((await api.call(who, 'PUT', '/api/settings', form({ city: 'off' }))).status).toBe(403);
       expect((await api.call('owner', 'PUT', '/api/settings', form({ city: 'sometimes' }))).status).toBe(400);
       const one = { people: [{ guestName: 'Form Visitor', gender: 'Female' }], contact: '91234 56780' };
@@ -1226,6 +1312,31 @@ describe.each(backends)('%s', (name, make) => {
       const after = (await list()).requests;
       expect(after.map((r: { status: string }) => r.status).sort()).toEqual(['Approved', 'New', 'Refused', 'Refused']);
       expect(after.find((r: { status: string }) => r.status === 'Approved')).toMatchObject({ handledBy: 'desk@example.org', roomNo: 'W-1' });
+    });
+
+    it('asks the Owner’s own questions, and keeps the answers with the booking', async () => {
+      const set = (questions: unknown) => api.call('owner', 'PUT', '/api/settings', { key: 'form', value: { questions } });
+      for (const wrong of [[{ text: ' ' }], [{ text: 'Bus?', choices: ['Yes'] }], [{ text: 'Bus?' }, { text: 'bus?' }], Array.from({ length: 9 }, (_, i) => ({ text: `Question ${i}` }))]) expect((await set(wrong)).status, JSON.stringify(wrong)).toBe(400);
+      const { value } = (await set([{ id: 'a', text: ' How will  you come? ', must: true, choices: ['Car', 'Bus', 'Bus', ''] }, { id: 'a', text: 'Train number?' }])).body;
+      expect(value.questions).toMatchObject([{ id: 'a', text: 'How will you come?', must: true, choices: ['Car', 'Bus'] }, { text: 'Train number?', must: false, choices: [] }]);
+      const second = value.questions[1].id;
+      expect(second).not.toBe('a');
+      expect((await api.call(null, 'GET', `/api/public/${token}`)).body.form.questions).toEqual(value.questions);
+
+      const asked = { people: [{ guestName: 'Rail Rider', gender: 'Male' }], contact: '98250 77001', notes: 'Late' };
+      expect((await ask(asked)).body.error).toBe('Please answer this question: How will you come?');
+      expect((await ask({ ...asked, answers: { a: 'Plane' } })).body.error).toContain('one of the answers');
+      expect((await ask({ ...asked, answers: { a: 'Bus', [second]: ' 12901 ', other: 'x' } })).status).toBeLessThan(300);
+      await set([]);
+      const { requests } = await ok('desk', 'GET', '/api/requests');
+      const r = requests.find((x: { people: { guestName: string }[] }) => x.people[0].guestName === 'Rail Rider');
+      // The questions left the form since, but not what was answered
+      expect(r.answers).toEqual([{ question: 'How will you come?', answer: 'Bus' }, { question: 'Train number?', answer: '12901' }]);
+      await ok('owner', 'POST', '/api/rooms', { number: 'Q-1', capacity: 1 });
+      const b = await ok('desk', 'POST', `/api/requests/${r.id}/approve`, { roomNo: 'Q-1' });
+      expect(b.notes).toBe('Late\nHow will you come? Bus\nTrain number? 12901');
+      await ok('desk', 'POST', `/api/bookings/${b.id}/cancel`);
+      await ok('owner', 'PUT', '/api/settings', { key: 'form', value: { city: 'optional', leave: 'optional', notes: 'optional' } });
     });
   });
 

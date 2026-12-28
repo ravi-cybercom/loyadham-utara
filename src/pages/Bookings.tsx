@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { CalendarCheck, Check, FileUp, Users } from 'lucide-react';
-import { today } from '../../shared/dates';
-import { AGES, amountDue, dueState, GENDERS } from '../../shared/rules';
+import { isDate, today } from '../../shared/dates';
+import { AGES, amountDue, dueState, GENDERS, nightsOf } from '../../shared/rules';
 import type { Bedding as Counts, Booking, RoomWithCounts } from '../../shared/types';
 import { GuestRow, MoveDialog, useBeddingKinds, useBeddingLeft, useForceable, type Move } from '../components/bookings';
 import { ImportDialog } from '../components/excel';
@@ -44,7 +44,7 @@ export default function Bookings() {
         <Button edits icon={FileUp} onClick={() => setImporting(true)}>Import</Button>
       </PageHead>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <Loaded state={rooms}>{list => <BookingForm key={`${tab}-${params.get('room')}`} kind={tab} rooms={list} room={params.get('room') ?? ''} />}</Loaded>
+        <Loaded state={rooms}>{list => <BookingForm key={`${tab}-${params.get('room')}-${params.get('day')}`} kind={tab} rooms={list} room={params.get('room') ?? ''} day={params.get('day') ?? ''} />}</Loaded>
         <Loaded state={active}>{list => <GuestList key={tab} kind={tab} bookings={list} />}</Loaded>
       </div>
       {pass && <PassDialog key={pass} id={pass} act={setMove} onClose={() => setPass('')} />}
@@ -59,8 +59,8 @@ const blank = (kind: Kind) => ({
   checkIn: kind === 'Walk-In' ? today() : '', estCheckIn: kind === 'Reservation' ? today() : '', estCheckOut: '', notes: '', badge: '', bedding: {} as Counts,
 });
 
-function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[]; room: string }) {
-  const [form, setForm] = useState(() => ({ ...blank(kind), gender: (rooms.find(r => r.number === room)?.forGender || 'Male') as string }));
+function BookingForm({ kind, rooms, room, day }: { kind: Kind; rooms: RoomWithCounts[]; room: string; /** when they arrive, for a reservation started from Occupancy */ day: string }) {
+  const [form, setForm] = useState(() => ({ ...blank(kind), ...(kind === 'Reservation' && isDate(day) && day > today() ? { estCheckIn: day } : {}), gender: (rooms.find(r => r.number === room)?.forGender || 'Male') as string }));
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const walkIn = kind === 'Walk-In';
   const [people, setPeople] = useState<Member[]>([]);
@@ -108,7 +108,11 @@ function BookingForm({ kind, rooms, room }: { kind: Kind; rooms: RoomWithCounts[
     // After the question about a full room is gone, if there was one
     setTimeout(() => document.getElementById('guest-name')?.focus(), 50);
   });
-  const roomFields = <RoomPlanFields plan={plan} onPick={r => {
+  const nights = everyone.map((_, i) => {
+    const own = i && !same.dates ? people[i - 1] : null;
+    return nightsOf({ status: walkIn ? 'Checked In' : 'Reserved', checkIn: form.checkIn, estCheckIn: own?.arrive || form.estCheckIn, estCheckOut: own?.leave ?? form.estCheckOut });
+  });
+  const roomFields = <RoomPlanFields plan={plan} nights={nights} onPick={r => {
     setPay(NOT_PAID);
     if (plan.free && r.forGender && form.ageCategory !== 'Child') set({ gender: r.forGender });
   }} />;

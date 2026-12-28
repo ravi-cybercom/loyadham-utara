@@ -3,8 +3,8 @@
 import { can, permissionSet, ROUTES, type RouteKey, type Rule } from '../../shared/access';
 import { addDays, today } from '../../shared/dates';
 import {
-  addUp, amountDue, askOnce, badgeQuestion, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkMass, checkNotOver, checkPassword, checkPayment, checkPlaces,
-  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, editBooking, familyBookings, HttpError, guestChoices, inRoomFor, joinLists, massChanges, massQuestions, moveAll, noPass, noUses, renameKind, roomQuestions, paymentOf,
+  addUp, amountDue, askOnce, backupState, badgeQuestion, badgesOf, beddingCount, beddingText, bookingFilters, buildDashboard, buildReport, byRoom, checkEdit, checkEmail, checkEvent, checkFits, checkLot, checkMass, checkNotOver, checkPassword, checkPayment, checkPlaces,
+  checkRequest, checkRoom, changeList, checkRoomChange, checkSetting, checkUnused, checkStaff, checkTicket, checkUser, DEFAULT_SETTINGS, earlyQuestions, editBooking, familyBookings, groupStays, HttpError, guestChoices, isOneSetting, inRoomFor, joinLists, massChanges, massQuestions, moveAll, needsBed, noPass, noUses, renameKind, roomQuestions, paymentOf,
   needsRepair, nothingSaved, paging, planGuests, planRooms, reportRange, requestBooking, requestPage, sortEvents, sortRooms, sortTickets, splitPayment, stockOf,
   takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type ListKey, type Place, type Step, type UsedBy, type Uses,
 } from '../../shared/rules';
@@ -14,7 +14,7 @@ import type {
   Requests, Settings, StaffMember, Ticket, User,
 } from '../../shared/types';
 
-const KEY = 'utara-test-data-v13';
+const KEY = 'utara-test-data-v14';
 
 interface Member { role: Role; permissions: Permissions }
 /** One event with everything that belongs to it. */
@@ -30,6 +30,8 @@ interface Data extends EventInfo {
   requestOpen: boolean;
   requestToken: string;
   audit: AuditEntry[];
+  /** when an Owner last saved a backup; empty for never */
+  backupAt?: string;
 }
 interface Person { id: string; email: string; name: string; owner: boolean; forceChangePw: boolean; createdAt: string }
 interface Store {
@@ -166,6 +168,7 @@ const counted = (data: Data): RoomWithCounts[] => data.rooms.map(r => {
     reserved: here.filter(b => b.status === 'Reserved').length,
     badges: badgesOf(here.filter(b => takesBed(b.status))),
     needsRepair: data.tickets.some(t => t.roomNo === r.number && needsRepair(t)),
+    ...(data.settings.bedsByDate ? { stays: groupStays(here.filter(b => takesBed(b.status))) } : {}),
   };
 });
 
@@ -174,7 +177,7 @@ const active = (data: Data) => data.bookings.filter(b => takesBed(b.status));
 function claimBed(data: Data, roomNo: string, who: (InRoom & Pick<Booking, 'gender' | 'ageCategory'>)[], except?: string) {
   const room = data.rooms.find(r => r.number === roomNo) ?? null;
   if (room) checkFits(room, who);
-  const questions = roomQuestions(room, active(data).filter(b => b.roomNo === roomNo && b.id !== except), who);
+  const questions = roomQuestions(room, active(data).filter(b => b.roomNo === roomNo && b.id !== except), who, data.settings.bedsByDate);
   return { room: room!, questions };
 }
 
@@ -200,6 +203,9 @@ const move = (step: Step) => (call: Call) => {
     ? data.bookings.filter(b => b.familyId === lead.familyId && b !== lead && b.status === lead.status && (!ids || ids.includes(b.id))) : [];
   const all = [lead, ...others];
   const changes = moveAll(step, all, body, user.email, data.settings.beddingKinds);
+  if (step === 'check_in' && data.settings.bedsByDate && body.force !== true) {
+    askOnce(earlyQuestions(all, all.map((b, i) => ({ ...b, ...changes[i] })), active(data), data.rooms));
+  }
   all.forEach((b, i) => change(call, b, step, changes[i]));
   return lead;
 };
@@ -324,8 +330,10 @@ const handlers: Record<RouteKey, Handler> = {
     checkNotOver(event);
     return copyInto(store, user, event, body.from, body.staff === true);
   },
-  'GET /api/events/:id/backup': ({ store, id }): Backup => {
+  'GET /api/events/:id/backup': ({ store, user, id }): Backup => {
     const e = find(store.events, id, 'event');
+    log({ data: e, user }, 'backup_event', 'events', id, e.name);
+    e.backupAt = e.audit[0].timestamp;
     return {
       event: info(e), rooms: sortRooms(e.rooms), bookings: [...e.bookings].sort((a, b) => a.bookingId - b.bookingId), tickets: sortTickets(e.tickets), lots: sortLots(e.lots),
       staff: [...e.staff].sort((a, b) => a.name.localeCompare(b.name)), requests: [...e.requests].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), settings: e.settings,
@@ -345,6 +353,7 @@ const handlers: Record<RouteKey, Handler> = {
   'GET /api/dashboard': ({ data }) => {
     const came = data.bookings.flatMap(b => b.receipts).filter(x => x.date === today());
     return buildDashboard(counted(data), active(data), {
+      byDate: data.settings.bedsByDate, backup: backupState(data.backupAt ?? '', data.audit.find(a => a.action !== 'backup_event')?.timestamp ?? '', data.bookings.length > 0),
       collected: sum(came.map(x => x.amount)), collectedUpi: sum(came.filter(x => x.via === 'UPI').map(x => x.amount)),
     });
   },
@@ -384,7 +393,8 @@ const handlers: Record<RouteKey, Handler> = {
     const m = checkMass(body, data.settings.badges);
     const before = data.bookings.filter(b => m.ids.includes(b.id));
     const after = massChanges(m, before);
-    if (m.action === 'badge' && body.force !== true) askOnce(massQuestions(before, after, active(data)));
+    if (m.action === 'badge' && body.force !== true) askOnce(massQuestions(before, after, active(data), data.settings.bedsByDate));
+    if (m.action === 'check_in' && data.settings.bedsByDate && body.force !== true) askOnce(earlyQuestions(before, after, active(data), data.rooms));
     for (const b of after) change(call, find(data.bookings, b.id, 'booking'), m.action === 'badge' ? 'update_booking' : m.action, b);
     return { saved: after.length, skipped: m.ids.length - after.length };
   },
@@ -425,12 +435,14 @@ const handlers: Record<RouteKey, Handler> = {
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
     const who = [{ ...b, familyId: before.familyId }];
     const claim = movesIn ? claimBed(data, b.roomNo, who, id) : null;
+    const here = data.rooms.find(r => r.number === b.roomNo);
     if (body.force !== true) {
-      askOnce(claim ? claim.questions : takesBed(b.status) && !b.badge !== !before.badge
-        ? badgeQuestion(b.roomNo, active(data).filter(x => x.roomNo === b.roomNo && x.id !== id), who) : []);
+      const byDate = data.settings.bedsByDate;
+      const longer = needsBed(before, b, byDate);
+      const others = longer || (takesBed(b.status) && !b.badge !== !before.badge) ? active(data).filter(x => x.roomNo === b.roomNo && x.id !== id) : [];
+      askOnce(claim ? claim.questions : longer && here ? roomQuestions({ ...here, active: true }, others, who, true) : badgeQuestion(b.roomNo, others, who, byDate));
     }
     const room = claim?.room;
-    const here = data.rooms.find(r => r.number === b.roomNo);
     if (!movesIn && here && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) checkFits(here, [b]);
     return change(call, before, 'update_booking', { ...b, ...checkPayment(room ? inRoomFor(paymentOf(before), room.price) : paymentOf(before), body, call.user.email) });
   },
@@ -592,7 +604,7 @@ const handlers: Record<RouteKey, Handler> = {
   'GET /api/settings/uses': ({ data }) => usesOf(data),
   'PUT /api/settings': call => {
     const { data, body } = call;
-    if (body.key === 'upi' || body.key === 'form') {
+    if (isOneSetting(body.key)) {
       const { key, value } = checkSetting(body, call.user.role);
       Object.assign(data.settings, { [key]: value });
       log(call, 'update_settings', 'settings', key);
@@ -657,7 +669,8 @@ export async function demoRequest(method: string, url: string, body: unknown, to
     });
     // Copy first, so a page can't change stored data by accident
     const copy = structuredClone(result);
-    if (method !== 'GET') save(store);
+    // A backup is the one thing to read that leaves a note
+    if (method !== 'GET' || pathname.endsWith('/backup')) save(store);
     return copy;
   }
   throw new HttpError(404, 'Not found');

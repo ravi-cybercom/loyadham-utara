@@ -1,10 +1,10 @@
 // What guests asked for on the public page, and the link to that page.
 import { useState } from 'react';
-import { CheckCircle2, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, X } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate, showNear } from '../../shared/dates';
-import { rupees } from '../../shared/rules';
-import type { Ask, Booking, GuestRequest, RequestForm, Requests, RoomWithCounts } from '../../shared/types';
+import { MAX_QUESTIONS, nightsOf, rupees } from '../../shared/rules';
+import type { Ask, Booking, Question, GuestRequest, RequestForm, Requests, RoomWithCounts } from '../../shared/types';
 import { t } from '../i18n';
 import { api } from '../lib/api';
 import { refresh } from '../lib/data';
@@ -18,7 +18,7 @@ import { SearchBox } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
-import { Button, Chip, Confirm, Dialog, Editable, Empty, IconButton, Notice, Segments, Switch, TextArea, useAction } from './ui';
+import { Button, Chip, Confirm, Dialog, Editable, Empty, IconButton, Notice, Segments, Switch, TextArea, TextField, useAction } from './ui';
 
 /** Who was just given a bed, with their receipt to send */
 export function Saved({ guests, onClose }: { guests: Booking[]; onClose: () => void }) {
@@ -141,12 +141,56 @@ export function FormCard({ form: saved }: { form: RequestForm }) {
           <div className="px-4 py-1.5"><Switch label="Age group" hint={form.ages ? 'Guests say who is a child' : 'Off: everyone counts as an adult'} checked={form.ages} onChange={ages => set({ ages })} /></div>
           <div className="px-4 py-1.5"><Switch label="Family members" hint={form.family ? 'One person can ask for the whole family' : 'Off: each person sends their own request'} checked={form.family} onChange={family => set({ family })} /></div>
         </div>
-        <div className="mt-4"><TextArea label="Note at the top of the form (optional)" rows={3} maxLength={500} value={form.note} onChange={e => set({ note: e.target.value })} /></div>
+        <Questions list={form.questions} onChange={questions => set({ questions })} />
+        <div className="mt-6"><TextArea label="Note at the top of the form (optional)" rows={3} maxLength={500} value={form.note} onChange={e => set({ note: e.target.value })} /></div>
         <div className="mt-4"><Button type="submit" look="main" busy={busy} disabled={!changed}>Save form</Button></div>
       </form></Editable>
     </section>
   );
 }
+
+/** What the Owner asks besides, such as the train someone comes with */
+function Questions({ list, onChange }: { list: Question[]; onChange: (list: Question[]) => void }) {
+  const set = (i: number, patch: Partial<Question>) => onChange(list.map((q, at) => (at === i ? { ...q, ...patch } : q)));
+  return (
+    <div role="group" aria-label="Your own questions" className="mt-6">
+      <h3 className="text-[17px]">Your own questions</h3>
+      <p className="mt-0.5 mb-3 text-[14px] text-muted">The answers show with the request, and go into the notes of the booking.</p>
+      {list.length > 0 && <ul className="mb-3 space-y-3">
+        {list.map((q, i) => (
+          <li key={q.id} className="rounded-[14px] border border-line p-4 pt-3">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="font-semibold">Question {i + 1}</span>
+              <IconButton icon={Trash2} label={`Remove question ${i + 1}`} onClick={() => onChange(list.filter((_, at) => at !== i))} />
+            </div>
+            <div className="grid gap-3">
+              <TextField label="Question" required maxLength={80} placeholder="How will you travel here?" value={q.text} onChange={e => set(i, { text: e.target.value })} />
+              <Choices value={q.choices} onChange={choices => set(i, { choices })} />
+              <Switch label="Required" checked={q.must} onChange={must => set(i, { must })} />
+            </div>
+          </li>
+        ))}
+      </ul>}
+      {list.length < MAX_QUESTIONS
+        ? <Button icon={Plus} onClick={() => onChange([...list, { id: Math.random().toString(36).slice(2, 10), text: '', must: false, choices: [] }])}>Add a question</Button>
+        : <p className="text-[14px] text-muted">{`The form can have at most ${MAX_QUESTIONS} questions of your own`}</p>}
+    </div>
+  );
+}
+
+/** Written on one line, as that is the fastest way to type a few words */
+function Choices({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  return <TextField label="Answers to choose from (optional)" maxLength={400} placeholder="Car, Bus, Train" hint="Put a comma between them. Leave it empty to let guests write their own answer."
+    value={text} onChange={e => { setText(e.target.value); onChange(e.target.value.split(',').map(x => x.trim()).filter(Boolean)); }} />;
+}
+
+/** What they answered to those questions */
+const Answers = ({ of }: { of: GuestRequest['answers'] }) => (of.length ? (
+  <dl className="my-1 space-y-0.5 text-[14px]" translate="no">
+    {of.map(a => <div key={a.question} className="[overflow-wrap:anywhere]"><dt className="inline text-muted">{a.question}</dt> <dd className="inline">{a.answer}</dd></div>)}
+  </dl>
+) : null);
 
 const kind = (p: GuestRequest['people'][number]) => (p.ageCategory === 'Child' ? `child (${p.gender.toLowerCase()})` : p.gender.toLowerCase());
 
@@ -177,6 +221,7 @@ function Row({ request: r, onApprove, onRefuse }: { request: GuestRequest; onApp
       {allSame(r)
         ? <p className="text-[14px] text-muted">Arrives {showNear(r.arrive)}{r.leave && `, leaves ${showNear(r.leave)}`}{r.roomType && `, would like ${r.roomType}`}</p>
         : <Each of={r} />}
+      <Answers of={r.answers} />
       {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]">{r.notes}</p>}
       <p className="text-[13px] text-muted">Sent {showDate(r.createdAt.slice(0, 10))}{r.handledBy && `, answered by ${who(r.handledBy)}`}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -212,8 +257,9 @@ function ApproveDialog({ request: r, rooms, onSaved, onClose }: { request: Guest
       {save.error && <Notice tone="red">{save.error}</Notice>}
       <div className="grid gap-4">
         {n > 1 || !r.notes ? <Each of={r} /> : null}
+        <Answers of={r.answers} />
         {r.notes && <p className="text-[14px] [overflow-wrap:anywhere]" translate="no">{r.notes}</p>}
-        <RoomPlanFields plan={plan} onPick={() => setPay(NOT_PAID)} />
+        <RoomPlanFields plan={plan} nights={r.people.map(p => nightsOf({ status: 'Reserved', checkIn: '', estCheckIn: p.arrive, estCheckOut: p.leave }))} onPick={() => setPay(NOT_PAID)} />
         <BadgeField badges={badges} value={badge} onChange={setBadge} />
         {price > 0 && <PaymentFields price={price} people={n} note={payNote({ guestName: r.people[0].guestName, roomNo: plan.roomNos[0] })} value={pay} onChange={setPay} />}
       </div>

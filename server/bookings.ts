@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  addUp, askOnce, beddingCount, beddingText, badgeQuestion, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkMass, checkPayment, checkRoomChange, editBooking, familyBookings,
-  HttpError, guestChoices, inRoomFor, massChanges, massQuestions, moveAll, noPass, nothingSaved, paging, planGuests, reportRange, roomQuestions, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type Step,
+  addUp, askOnce, backupState, beddingCount, beddingText, badgeQuestion, bookingFilters, byRoom, buildDashboard, buildReport, checkEdit, checkFits, checkLot, checkMass, checkPayment, checkRoomChange, earlyQuestions, editBooking, familyBookings, groupStays,
+  HttpError, guestChoices, inRoomFor, massChanges, massQuestions, moveAll, needsBed, noPass, nothingSaved, paging, planGuests, reportRange, roomQuestions, splitPayment, stockOf, takesBed, tidyCities, unpaid, type BookingFields, type InRoom, type Step,
 } from '../shared/rules.js';
 import { today } from '../shared/dates.js';
 import type { BeddingLot, BeddingState, Booking, ImportResult, Page, Payment, Room, User } from '../shared/types.js';
@@ -15,7 +15,8 @@ const LIVE = `deleted_at IS NULL`;
 const ACTIVE = `deleted_at IS NULL AND status IN ('Checked In','Reserved')`;
 export const OWES = `NOT paid AND price > 0 AND status <> 'Cancelled'`;
 
-export async function roomsWithCounts(event: string, db: Db = getPool()) {
+/** With `byDate`, each room also has the days its beds are taken. */
+export async function roomsWithCounts(event: string, db: Db = getPool(), byDate = false) {
   const { rows } = await db.query(`
     SELECT r.*,
       COALESCE(b.checked_in, 0) AS checked_in,
@@ -32,8 +33,12 @@ export async function roomsWithCounts(event: string, db: Db = getPool()) {
       FROM bookings WHERE event_id = $1 AND ${ACTIVE} GROUP BY room_no
     ) b ON b.room_no = r.number
     WHERE r.event_id = $1`, [event]);
-  return rows.map(toRoomWithCounts);
+  const rooms = rows.map(toRoomWithCounts);
+  if (!byDate) return rooms;
+  const guests = new Map(byRoom(await sleepers(db, event)));
+  return rooms.map(r => ({ ...r, stays: groupStays(guests.get(r.number) ?? []) }));
 }
+export const roomList = async (event: string) => roomsWithCounts(event, getPool(), (await settings(event)).bedsByDate);
 
 export async function active(event: string): Promise<Booking[]> {
   const { rows } = await getPool().query(`SELECT * FROM bookings WHERE event_id = $1 AND ${ACTIVE} ORDER BY created_at DESC`, [event]);
@@ -49,23 +54,27 @@ export async function pass(event: string, id: string): Promise<Booking[]> {
   return rows.map(toBooking);
 }
 
+const iso = (time: Date | null) => time?.toISOString() ?? '';
 export async function dashboard(event: string) {
-  const [rooms, guests, money] = await Promise.all([roomsWithCounts(event), active(event),
+  const [rooms, guests, { bedsByDate: byDate }, saved, money] = await Promise.all([roomsWithCounts(event), active(event), settings(event),
+    getPool().query(
+      `SELECT backup_at, EXISTS (SELECT 1 FROM bookings WHERE event_id = $1 AND ${LIVE}) AS bookings,
+         (SELECT MAX(timestamp) FROM audit_logs WHERE event_id = $1 AND action <> 'backup_event') AS changed FROM events WHERE id = $1`, [event]),
     getPool().query(
       `SELECT COALESCE(SUM((x->>'amount')::int), 0)::int AS n, COALESCE(SUM((x->>'amount')::int) FILTER (WHERE x->>'via' = 'UPI'), 0)::int AS upi
        FROM bookings, jsonb_array_elements(receipts) x WHERE event_id = $1 AND ${LIVE} AND x->>'date' = $2`, [event, today()])]);
-  return buildDashboard(rooms, guests, { collected: money.rows[0].n, collectedUpi: money.rows[0].upi });
+  return buildDashboard(rooms, guests, { collected: money.rows[0].n, collectedUpi: money.rows[0].upi, byDate, backup: backupState(iso(saved.rows[0].backup_at), iso(saved.rows[0].changed), saved.rows[0].bookings) });
 }
 
 type Sleeper = InRoom & Pick<Booking, 'gender' | 'ageCategory'>;
 
 /** Locks the room row, so two desks can't both take the last bed. Answers with what to ask the desk first, if anything. */
-async function claimBed(db: Db, event: string, roomNo: string, who: Sleeper[], except?: string) {
+async function claimBed(db: Db, event: string, roomNo: string, who: Sleeper[], byDate: boolean, except?: string) {
   const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 AND number = $2 FOR UPDATE', [event, roomNo]);
   const room = rows[0] ? toRoom(rows[0]) : null;
   if (room) checkFits(room, who);
   const here = (await sleepers(db, event, roomNo)).filter(b => b.id !== except);
-  const questions = roomQuestions(room, here, who);
+  const questions = roomQuestions(room, here, who, byDate);
   return { room: room!, questions };
 }
 
@@ -106,11 +115,12 @@ async function cities(db: Db, event: string): Promise<string[]> {
 
 /** Books everyone on the form, in the rooms they were given: all of them or no one. */
 export async function createIn(db: Db, user: User, event: string, body: Body): Promise<Booking[]> {
-  const all = tidyCities(familyBookings(body, await heldSettings(db, event)), await cities(db, event));
+  const lists = await heldSettings(db, event);
+  const all = tidyCities(familyBookings(body, lists), await cities(db, event));
   const rooms = new Map<string, Room>();
   const questions = [];
   for (const [roomNo, who] of byRoom(all)) {
-    const claim = await claimBed(db, event, roomNo, who);
+    const claim = await claimBed(db, event, roomNo, who, lists.bedsByDate);
     rooms.set(roomNo, claim.room);
     questions.push(...claim.questions);
   }
@@ -154,13 +164,17 @@ export async function update(user: User, event: string, id: string, body: Body):
     const edited = editBooking(before, body, lists);
     // Someone who only puts the capital letters right must be able to
     const b = edited.city.toLowerCase() === before.city.toLowerCase() ? edited : tidyCities([edited], await cities(db, event))[0];
+    const byDate = lists.bedsByDate;
     const movesIn = takesBed(b.status) && (b.roomNo !== before.roomNo || !takesBed(before.status));
     // A badge that comes or goes can put them with people they shouldn't be with, just like a move
     const who = [{ ...b, familyId: before.familyId }];
-    const claim = movesIn ? await claimBed(db, event, b.roomNo, who, id) : null;
+    const claim = movesIn ? await claimBed(db, event, b.roomNo, who, byDate, id) : null;
     if (body.force !== true) {
-      askOnce(claim ? claim.questions : takesBed(b.status) && !b.badge !== !before.badge
-        ? badgeQuestion(b.roomNo, (await sleepers(db, event, b.roomNo)).filter(x => x.id !== id), who) : []);
+      // More days need the bed on those days too. It isn't a move, so the price and the room's own rules stay as they were.
+      const longer = !claim && needsBed(before, b, byDate);
+      const others = !claim && (longer || (takesBed(b.status) && !b.badge !== !before.badge)) ? (await sleepers(db, event, b.roomNo)).filter(x => x.id !== id) : [];
+      const { rows } = longer ? await db.query('SELECT * FROM rooms WHERE event_id = $1 AND number = $2 FOR UPDATE', [event, b.roomNo]) : { rows: [] };
+      askOnce(claim ? claim.questions : rows[0] ? roomQuestions({ ...toRoom(rows[0]), active: true }, others, who, true) : badgeQuestion(b.roomNo, others, who, byDate));
     }
     const room = claim?.room;
     if (!movesIn && takesBed(b.status) && (b.gender !== before.gender || b.ageCategory !== before.ageCategory)) {
@@ -183,14 +197,20 @@ export async function update(user: User, event: string, id: string, body: Body):
   });
 }
 
+const tooEarly = async (db: Db, event: string, before: Booking[], after: Booking[]) => {
+  const { rows } = await db.query('SELECT * FROM rooms WHERE event_id = $1 AND number = ANY($2) ORDER BY id FOR UPDATE', [event, [...new Set(after.map(b => b.roomNo))]]);
+  return earlyQuestions(before, after, await sleepers(db, event), rows.map(toRoom));
+};
+
 /** One change for many guests, all in one go. Those it isn't for are skipped and counted. */
 export const mass = (user: User, event: string, body: Body) => tx(async db => {
-  const { badges } = await heldSettings(db, event);
+  const { badges, bedsByDate } = await heldSettings(db, event);
   const m = checkMass(body, badges);
   const { rows } = await db.query(`SELECT * FROM bookings WHERE event_id = $1 AND id = ANY($2::uuid[]) AND ${LIVE} ORDER BY booking_id FOR UPDATE`, [event, m.ids]);
   const before = rows.map(toBooking);
   const after = massChanges(m, before);
-  if (m.action === 'badge' && body.force !== true) askOnce(massQuestions(before, after, await sleepers(db, event)));
+  if (m.action === 'badge' && body.force !== true) askOnce(massQuestions(before, after, await sleepers(db, event), bedsByDate));
+  if (m.action === 'check_in' && bedsByDate && body.force !== true) askOnce(await tooEarly(db, event, before, after));
   const had = new Map(before.map(b => [b.id, b]));
   await db.query(
     `UPDATE bookings b SET badge = x.badge, status = x.status, check_in = NULLIF(x."checkIn", '')::date, check_out = NULLIF(x."checkOut", '')::date,
@@ -206,7 +226,7 @@ export const mass = (user: User, event: string, body: Body) => tx(async db => {
 
 /** Moves a booking along. `family` takes the people who booked with them along: the ids in a list, or true for all at the same point. */
 const move = (step: Step) => (user: User, event: string, id: string, body: Body): Promise<Booking> => tx(async db => {
-  const { beddingKinds: kinds } = await heldSettings(db, event);
+  const { beddingKinds: kinds, bedsByDate } = await heldSettings(db, event);
   const lead = await lockBooking(db, event, id);
   const all = [lead];
   const ids = Array.isArray(body.family) ? body.family.filter(x => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)) : null;
@@ -217,6 +237,7 @@ const move = (step: Step) => (user: User, event: string, id: string, body: Body)
     all.push(...rows.map(toBooking));
   }
   const changes = moveAll(step, all, body, user.email, kinds);
+  if (step === 'check_in' && bedsByDate && body.force !== true) askOnce(await tooEarly(db, event, all, all.map((b, i) => ({ ...b, ...changes[i] }))));
   const moved: Booking[] = [];
   for (const [i, before] of all.entries()) {
     const b = { ...before, ...changes[i] };

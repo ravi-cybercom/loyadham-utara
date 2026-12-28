@@ -1,6 +1,6 @@
 // Changing anything about one booking, from Guests or wherever the guest is shown.
 import { useState } from 'react';
-import { AGES, BOOKING_STATUSES, GENDERS, withOwn } from '../../shared/rules';
+import { AGES, BOOKING_STATUSES, GENDERS, NOTES_MAX, nightsOf, withOwn, withoutStay } from '../../shared/rules';
 import type { Booking, RoomWithCounts } from '../../shared/types';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
@@ -40,7 +40,7 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
       {save.error && <Notice tone="red">{save.error}</Notice>}
       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
         <TextField label="Guest’s name" wide required maxLength={100} value={form.guestName} onChange={e => set({ guestName: e.target.value })} />
-        <RoomPicker rooms={rooms} value={form.roomNo} onChange={roomNo => set({ roomNo })} />
+        <RoomPicker rooms={rooms.map(r => withoutStay(r, booking))} nights={[nightsOf(form)]} value={form.roomNo} onChange={roomNo => set({ roomNo })} />
         <SelectField label="Gender" options={GENDERS} value={form.gender} onChange={v => set({ gender: v })} />
         <SelectField label="Age group" options={AGES} value={form.ageCategory} onChange={v => set({ ageCategory: v })} />
         <CityField value={form.city} onChange={city => set({ city })} />
@@ -53,7 +53,7 @@ export default function EditDialog({ booking, onClose }: { booking: Booking; onC
         {(form.status === 'Reserved' || form.status === 'Cancelled') && <>{day('Arrives on', 'estCheckIn')}{day('Leaves on', 'estCheckOut', form.estCheckIn)}</>}
         {pays && <PaymentFields price={price} note={payNote(form)} value={pay} onChange={setPay} />}
         <Bedding kinds={withOwn(kinds, booking.bedding)} value={form.bedding} onChange={bedding => set({ bedding })} />
-        <TextArea label="Notes" wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />
+        <TextArea label="Notes" wide rows={2} maxLength={NOTES_MAX} value={form.notes} onChange={e => set({ notes: e.target.value })} />
       </div>
       <ul className="mt-4 list-disc space-y-1 pl-5 text-[14px] text-muted [overflow-wrap:anywhere]" aria-label="Who did what">
         {payLines(booking, who).map((line, i) => <li key={i}><Facts of={line} /></li>)}

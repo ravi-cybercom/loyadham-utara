@@ -5,7 +5,7 @@ import { PERMISSIONS, ROLES, permissionSet } from './access.js';
 import { CITIES } from './cities.js';
 import type {
   Bedding, BeddingLot, Booking, BookingStatus, Dashboard, EventInfo, GenderCount, Money, OccupancyStatus, Payment, Permissions, Person, Report, RequestForm, RequestPage, Role,
-  Asking, Coming, GuestRequest, GuestChoices, ImportResult, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Ticket,
+  Asking, Coming, GuestRequest, GuestChoices, ImportResult, Nights, Room, RoomWithCounts, Receipt, RoomWithGuests, Settings, StaffMember, Stays, Ticket,
 } from './types.js';
 
 export class HttpError extends Error {
@@ -26,7 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   beddingKinds: [],
   badges: [],
   upi: { id: '', name: '' },
-  form: { note: '', city: 'optional', leave: 'optional', notes: 'optional', ages: true, family: true },
+  form: { note: '', city: 'optional', leave: 'optional', notes: 'optional', ages: true, family: true, questions: [] },
+  bedsByDate: false,
 };
 
 const ASKS = ['off', 'optional', 'must'] as const;
@@ -157,6 +158,10 @@ export function editBooking(existing: Booking, body: Body, lists: Choices, now =
   return checkBooking({ ...existing, ...body, bookingType: body.bookingType ?? existing.bookingType }, own, now, existing);
 }
 
+/** Room for the notes of a request with an answer to every question on its form */
+export const NOTES_MAX = 2500;
+export const MAX_QUESTIONS = 8;
+
 function checkBooking(b: Body, lists: Choices, now: string, had?: Booking): BookingFields {
   const guestName = cleanName(b.guestName);
   const roomNo = text(b.roomNo, 20);
@@ -178,7 +183,7 @@ function checkBooking(b: Body, lists: Choices, now: string, had?: Booking): Book
     bookingType: oneOf(b.bookingType, ['Walk-In', 'Reservation'] as const, 'Booking type', 'Walk-In'),
     badge: oneIn(lists.badges, b.badge, 'badges', '', had?.badge),
     bedding: checkBedding(b.bedding, lists.beddingKinds),
-    notes: longText(b.notes, 500),
+    notes: longText(b.notes, NOTES_MAX),
   }, now);
 }
 
@@ -326,11 +331,11 @@ export function massChanges(mass: Mass, selected: Booking[]): Booking[] {
 }
 
 /** What to ask when badges come or go: `active` is everyone who has a bed, as it was. */
-export function massQuestions(before: Booking[], after: Booking[], active: Booking[]): Question[] {
+export function massQuestions(before: Booking[], after: Booking[], active: Booking[], byDate: boolean): Question[] {
   const had = new Map(before.map(b => [b.id, b]));
   const changed = after.filter(b => takesBed(b.status) && !b.badge !== !had.get(b.id)!.badge);
   const ids = new Set(after.map(b => b.id));
-  return byRoom(changed).flatMap(([roomNo, who]) => badgeQuestion(roomNo, active.filter(b => b.roomNo === roomNo && !ids.has(b.id)), who));
+  return byRoom(changed).flatMap(([roomNo, who]) => badgeQuestion(roomNo, active.filter(b => b.roomNo === roomNo && !ids.has(b.id)), who, byDate));
 }
 
 // ── Bedding ───────────────────────────────────────────────────────────────────
@@ -378,28 +383,122 @@ function notReturned(sent: unknown, given: Bedding): Bedding {
 
 export const takesBed = (status: BookingStatus) => status === 'Checked In' || status === 'Reserved';
 
+// ── Beds by date ──────────────────────────────────────────────────────────────
+// An event can switch this on in Settings. Without it, everyone who is staying or has a
+// reservation takes a bed right away, whatever their days are.
+type Stay = Pick<Booking, 'status' | 'checkIn' | 'estCheckIn' | 'estCheckOut'>;
+
+/**
+ * The days someone has their bed. It is free again on the day they leave, once they have checked out.
+ * Someone who is late, to come or to leave, keeps it until the desk says what happened.
+ */
+export function nightsOf(b: Stay, now = today()): Nights {
+  const from = b.status === 'Reserved' && b.estCheckIn > now ? b.estCheckIn : now;
+  const to = b.estCheckOut;
+  if (to && to < now) return { from, to: '' };
+  return { from, to: to && to <= from ? addDays(from, 1) : to };
+}
+export const hasBedOn = ({ from, to }: Nights, day: string) => from <= day && (!to || day < to);
+const overlap = (a: Nights, b: Nights) => (!a.to || b.from < a.to) && (!b.to || a.from < b.to);
+/** Whether an edit gives someone their bed on days they didn't have it */
+const staysLonger = (before: Nights, after: Nights) => after.from < before.from || (!!before.to && (!after.to || after.to > before.to));
+
+/** The day with the most beds taken while any of `who` is there. Those are left out of `taken`. */
+export function fullestDay(here: (Nights & { n?: number })[], who: Nights[]) {
+  let most = { day: who[0].from, taken: 0, coming: 0 };
+  // The count only goes up on a day when someone comes
+  for (const day of new Set([...who, ...here].map(s => s.from))) {
+    const coming = who.filter(s => hasBedOn(s, day)).length;
+    if (!coming) continue;
+    const taken = here.reduce((sum, s) => sum + (hasBedOn(s, day) ? s.n ?? 1 : 0), 0);
+    if (taken + coming > most.taken + most.coming) most = { day, taken, coming };
+  }
+  return most;
+}
+
+/** Guests with the same days together, to send with the room */
+export function groupStays(guests: Booking[], now = today()): Stays[] {
+  const groups = new Map<string, Stays>();
+  for (const b of guests) {
+    const nights = nightsOf(b, now);
+    const key = [b.status, b.badge, nights.from, nights.to].join('|');
+    const has = groups.get(key);
+    if (has) has.n++;
+    else groups.set(key, { ...nights, status: b.status, badge: b.badge, n: 1 });
+  }
+  return [...groups.values()];
+}
+
+/** A room as it is on one day: only who has a bed then counts. The others are in `other`. */
+export function roomOn(room: RoomWithGuests, day: string, now = today()): RoomWithGuests & { other: Booking[] } {
+  const guests = room.guests.filter(b => hasBedOn(nightsOf(b, now), day));
+  return {
+    ...room, guests, badges: badgesOf(guests), other: room.guests.filter(b => !guests.includes(b)),
+    checkedIn: guests.filter(b => b.status === 'Checked In').length, reserved: guests.filter(b => b.status === 'Reserved').length,
+  };
+}
+
+/** The room as it would be without this booking, for the desk to choose where it goes */
+export function withoutStay(room: RoomWithCounts, b: Booking): RoomWithCounts {
+  if (!room.stays || room.number !== b.roomNo || !takesBed(b.status)) return room;
+  const own = groupStays([b])[0];
+  return { ...room, stays: room.stays.map(s => (s.status === own.status && s.badge === own.badge && s.from === own.from && s.to === own.to ? { ...s, n: s.n - 1 } : s)).filter(s => s.n > 0) };
+}
+
+/** What to show for a room while someone chooses one: for their days where the event counts beds by date. */
+export function bedsFor(room: RoomWithCounts, nights: Nights[] = []): { taken: number; badges: string[]; day: string } {
+  if (!room.stays) return { taken: room.checkedIn + room.reserved, badges: room.badges, day: '' };
+  const who = nights.length ? nights : [{ from: today(), to: addDays(today(), 1) }];
+  const { taken, day } = fullestDay(room.stays, who);
+  return { taken, day, badges: badgesOf(room.stays.filter(s => who.some(w => overlap(s, w)))) };
+}
+
 /** Someone who has a bed in a room, or is about to get one */
-export type InRoom = Pick<Booking, 'guestName' | 'badge'> & { familyId?: string };
+export type InRoom = Pick<Booking, 'guestName' | 'badge'> & Stay & { familyId?: string };
 interface Question { code: 'ROOM_FULL' | 'ROOM_KEPT'; text: string }
 
 /**
  * What to ask before these people, who come together, get a bed in the room: it has too few beds,
  * or it would mix a guest with a badge and one without, who aren't one family.
  */
-export function roomQuestions(room: Pick<Room, 'number' | 'capacity' | 'active'> | null, here: InRoom[], who: InRoom[]): Question[] {
+export function roomQuestions(room: Pick<Room, 'number' | 'capacity' | 'active'> | null, here: InRoom[], who: InRoom[], byDate: boolean): Question[] {
   if (!room) throw bad('That room doesn’t exist');
   if (!room.active) throw new HttpError(409, `Room ${room.number} is closed`);
   const ask: Question[] = [];
-  if (here.length + who.length > room.capacity) {
+  if (byDate) {
+    const { day, taken, coming } = fullestDay(here.map(b => nightsOf(b)), who.map(b => nightsOf(b)));
+    if (taken + coming > room.capacity) {
+      ask.push({ code: 'ROOM_FULL', text: coming > 1
+        ? `Room ${room.number} has ${Math.max(0, room.capacity - taken)} free beds for ${coming} people on ${showDate(day)}`
+        : `Room ${room.number} is full on ${showDate(day)} (${taken} of ${room.capacity} beds taken)` });
+    }
+  } else if (here.length + who.length > room.capacity) {
     ask.push({ code: 'ROOM_FULL', text: who.length > 1
       ? `Room ${room.number} has ${Math.max(0, room.capacity - here.length)} free beds for ${who.length} people`
       : `Room ${room.number} is full (${here.length} of ${room.capacity} beds taken)` });
   }
-  return [...ask, ...badgeQuestion(room.number, here, who)];
+  return [...ask, ...badgeQuestion(room.number, here, who, byDate)];
+}
+
+/** Whether an edited booking has to be checked against the room again: they move in, or stay on days they didn't have. */
+export const needsBed = (before: Booking, after: Stay & Pick<Booking, 'roomNo'>, byDate: boolean) =>
+  takesBed(after.status) && (after.roomNo !== before.roomNo || !takesBed(before.status) || (byDate && staysLonger(nightsOf(before), nightsOf(after))));
+
+/** What to ask when reservations come in before their day, into rooms that others have until then. `active` is everyone who has a bed. */
+export function earlyQuestions(before: Booking[], after: Booking[], active: Booking[], rooms: Room[]): Question[] {
+  const had = new Map(before.map(b => [b.id, b]));
+  const early = after.filter(b => needsBed(had.get(b.id)!, b, true));
+  const ids = new Set(early.map(b => b.id));
+  return byRoom(early).flatMap(([roomNo, who]) => {
+    const room = rooms.find(r => r.number === roomNo);
+    // They have the bed already, so a room that closed since then is no reason to stop them
+    return room ? roomQuestions({ ...room, active: true }, active.filter(b => b.roomNo === roomNo && !ids.has(b.id)), who, true) : [];
+  });
 }
 
 /** Whether these people would mix guests with a badge and without one who aren't one family */
-export function badgeQuestion(roomNo: string, here: InRoom[], who: InRoom[]): Question[] {
+export function badgeQuestion(roomNo: string, all: InRoom[], who: InRoom[], byDate: boolean): Question[] {
+  const here = byDate ? all.filter(h => who.some(w => overlap(nightsOf(h), nightsOf(w)))) : all;
   const theirFamilies = new Set(who.map(w => w.familyId).filter(Boolean));
   const others = here.filter(h => !h.familyId || !theirFamilies.has(h.familyId));
   const important = others.filter(h => h.badge);
@@ -503,7 +602,7 @@ const byNumber = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 export const sortRooms = <T extends Pick<Room, 'dormName' | 'number'>>(rooms: T[]): T[] =>
   [...rooms].sort((a, b) => byNumber.compare(a.dormName, b.dormName) || byNumber.compare(a.number, b.number));
 
-export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], money: { collected: number; collectedUpi: number }, now = today()): Dashboard {
+export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], money: Pick<Dashboard, 'collected' | 'collectedUpi' | 'byDate' | 'backup'>, now = today()): Dashboard {
   const guests = new Map<string, Booking[]>();
   for (const b of active) {
     const list = guests.get(b.roomNo);
@@ -515,6 +614,16 @@ export function buildDashboard(rooms: RoomWithCounts[], active: Booking[], money
     guests: (guests.get(r.number) ?? []).sort((a, b) => a.guestName.localeCompare(b.guestName)),
   }));
   return { today: now, rooms: withGuests, ...money };
+}
+
+const WEEK = 7 * 86_400_000;
+/**
+ * Whether an event needs a new backup: it has bookings, and changed since the last one, which is a week old
+ * or was never made. Times are ISO; `last` and `changed` may be empty.
+ */
+export function backupState(last: string, changed: string, bookings: boolean, now = Date.now()): Dashboard['backup'] {
+  const old = !last || (changed > last && now - Date.parse(last) >= WEEK);
+  return { last: last && today(new Date(last)), due: bookings && old };
 }
 
 // ── Services ──────────────────────────────────────────────────────────────────
@@ -647,13 +756,48 @@ export function checkEmail(value: unknown): string {
 const UPI_ID = /^[\w.-]{2,100}@[a-z][\w.]{1,60}$/i;
 
 /** A setting that isn't a list */
-export function checkSetting(body: Body, role: Role): { key: 'upi'; value: Settings['upi'] } | { key: 'form'; value: Settings['form'] } {
+function checkQuestions(value: unknown): RequestForm['questions'] {
+  const list = Array.isArray(value) ? value as Body[] : [];
+  if (list.length > MAX_QUESTIONS) throw bad(`The form can have at most ${MAX_QUESTIONS} questions of your own`);
+  const all = list.map((q, i) => {
+    const words = text(q?.text, 80);
+    if (!words) throw bad('Please write every question, or remove the empty one');
+    const choices = [...new Set((Array.isArray(q.choices) ? q.choices : []).map(c => text(c, 40)).filter(Boolean))];
+    if (choices.length === 1) throw bad(`${words}: give at least 2 answers to choose from, or none`);
+    if (choices.length > 12) throw bad(`${words}: give at most 12 answers to choose from`);
+    return { id: /^[a-z0-9]{1,12}$/.test(String(q.id)) ? String(q.id) : `q${i}`, text: words, must: q.must === true, choices };
+  });
+  const seen = new Set<string>();
+  for (const q of all) {
+    if (seen.has(q.text.toLowerCase())) throw bad(`${q.text} is on the form twice`);
+    seen.add(q.text.toLowerCase());
+  }
+  // An id says which answer belongs to which question
+  return all.map((q, i) => (all.findIndex(x => x.id === q.id) === i ? q : { ...q, id: `${q.id.slice(0, 9)}x${i}` }));
+}
+
+function checkAnswers(sent: unknown, questions: RequestForm['questions']): GuestRequest['answers'] {
+  const given = (sent ?? {}) as Body;
+  return questions.flatMap(q => {
+    const answer = text(given[q.id], 150);
+    if (!answer && q.must) throw bad(`Please answer this question: ${q.text}`);
+    if (answer && q.choices.length && !q.choices.includes(answer)) throw bad(`Please choose one of the answers: ${q.text}`);
+    return answer ? [{ question: q.text, answer }] : [];
+  });
+}
+
+export const isOneSetting = (key: unknown) => key === 'upi' || key === 'form' || key === 'bedsByDate';
+export function checkSetting(body: Body, role: Role): { [K in 'upi' | 'form' | 'bedsByDate']: { key: K; value: Settings[K] } }['upi' | 'form' | 'bedsByDate'] {
   const { key, value } = body;
+  if (key === 'bedsByDate') {
+    if (role !== 'Owner') throw new HttpError(403, 'Only an Owner can change how beds are counted');
+    return { key, value: value === true };
+  }
   if (key === 'form') {
     if (role !== 'Owner') throw new HttpError(403, 'Only an Owner can change the request form');
     const v = (value ?? {}) as Body;
     const ask = (x: unknown) => oneOf(x, ASKS, 'Each question', 'optional');
-    return { key, value: { note: longText(v.note, 500), city: ask(v.city), leave: ask(v.leave), notes: ask(v.notes), ages: v.ages !== false, family: v.family !== false } };
+    return { key, value: { note: longText(v.note, 500), city: ask(v.city), leave: ask(v.leave), notes: ask(v.notes), ages: v.ages !== false, family: v.family !== false, questions: checkQuestions(v.questions) } };
   }
   if (key === 'upi') {
     // Whoever changes this decides where the money goes
@@ -752,7 +896,7 @@ export const upiLink = (upi: Settings['upi'], amount: number, note: string) =>
     .map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/%40/g, '@')}`).join('&')}`;
 
 // ── Requests from the public page ─────────────────────────────────────────────
-export type RequestFields = Pick<GuestRequest, 'people' | 'contact' | 'city' | 'arrive' | 'leave' | 'roomType' | 'notes'>;
+export type RequestFields = Pick<GuestRequest, 'people' | 'contact' | 'city' | 'arrive' | 'leave' | 'roomType' | 'notes' | 'answers'>;
 
 /** `form` says what the page asked for. Anything it didn't ask is left out, whoever sends it. */
 export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, form: RequestForm, now = today()): RequestFields {
@@ -786,7 +930,7 @@ export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, form
   if (form.notes === 'must' && !notes) throw bad('Please fill in what we should know');
   const days = people.map(p => p.arrive).sort();
   const last = people.map(p => p.leave).sort();
-  return { people, contact, city, arrive: days[0], leave: last[0] ? last[last.length - 1] : '', roomType: '', notes };
+  return { people, contact, city, arrive: days[0], leave: last[0] ? last[last.length - 1] : '', roomType: '', notes, answers: checkAnswers(body.answers, form.questions) };
 }
 
 /** An approved request becomes a reservation for everyone on it, in one room or in one for each of them. */
@@ -796,7 +940,7 @@ export const requestBooking = (r: RequestFields, body: Body): Body => {
     guestName: p.guestName, contact: p.contact, gender: p.gender, ageCategory: p.ageCategory, estCheckIn: p.arrive, estCheckOut: p.leave, roomNo: rooms[i] ?? body.roomNo,
   }));
   return {
-    ...first, people, badge: body.badge, city: r.city, notes: r.notes, bookingType: 'Reservation',
+    ...first, people, badge: body.badge, city: r.city, notes: [r.notes, ...r.answers.map(a => `${a.question} ${a.answer}`)].filter(Boolean).join('\n'), bookingType: 'Reservation',
     force: body.force, paid: body.paid, amountPaid: body.amountPaid, paidVia: body.paidVia,
   };
 };
@@ -848,7 +992,7 @@ export function planRooms(rows: unknown, existing: Room[], update: boolean, gues
 export type NewBooking = BookingFields & Payment & { family: string };
 
 /** Checks every guest in the file against the rooms, counting the beds as they fill. */
-export function planGuests(rows: unknown, kind: unknown, rooms: Room[], guests: (InRoom & { roomNo: string })[], by: string, lists: Choices) {
+export function planGuests(rows: unknown, kind: unknown, rooms: Room[], guests: (InRoom & { roomNo: string })[], by: string, lists: Choices & Pick<Settings, 'bedsByDate'>) {
   const bookingType = oneOf(kind, ['Walk-In', 'Reservation'] as const, 'Kind', 'Reservation');
   const beds = new Map(rooms.map(r => [r.number.toLowerCase(), { room: r, here: guests.filter(g => g.roomNo === r.number) as InRoom[] }]));
   const bookings: NewBooking[] = [];
@@ -859,8 +1003,8 @@ export function planGuests(rows: unknown, kind: unknown, rooms: Room[], guests: 
     if (!place) throw bad(`There is no room ${b.roomNo}`);
     checkFits(place.room, [b]);
     const family = text(row.family, 50).toLowerCase();
-    const one: InRoom = { guestName: b.guestName, badge: b.badge, familyId: family || undefined };
-    askOnce(roomQuestions(place.room, place.here, [one]));
+    const one: InRoom = { ...b, familyId: family || undefined };
+    askOnce(roomQuestions(place.room, place.here, [one], lists.bedsByDate));
     const paid = row.amountPaid !== undefined && row.amountPaid !== null && row.amountPaid !== '';
     if (paid && !place.room.price) throw bad(`Room ${place.room.number} has no price, so it can’t have a payment`);
     const payment = checkPayment(unpaid(place.room.price), { paid, amountPaid: row.amountPaid, paidVia: row.paidVia, rest: 'later' }, by);

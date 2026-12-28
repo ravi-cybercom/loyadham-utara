@@ -162,7 +162,8 @@ const SCHEMA = `
   -- The public page for asking for a room: off until an Owner turns it on
   ALTER TABLE events
     ADD COLUMN IF NOT EXISTS request_token TEXT UNIQUE,
-    ADD COLUMN IF NOT EXISTS request_open BOOLEAN NOT NULL DEFAULT false;
+    ADD COLUMN IF NOT EXISTS request_open BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS backup_at TIMESTAMPTZ;
   CREATE TABLE IF NOT EXISTS requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -179,6 +180,7 @@ const SCHEMA = `
     sender TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE requests ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '[]';
   CREATE INDEX IF NOT EXISTS idx_requests_event ON requests(event_id, created_at DESC);
 
   CREATE TABLE IF NOT EXISTS staff (
@@ -433,6 +435,7 @@ export const toRequest = (r: Row): GuestRequest => ({
   leave: r.leave ?? '',
   roomType: r.room_type,
   notes: r.notes,
+  answers: r.answers,
   status: r.status,
   handledBy: r.handled_by,
   roomNo: r.room_no,

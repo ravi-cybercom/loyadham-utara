@@ -1,11 +1,13 @@
 // The settings of an event. The lists hold what rooms, tickets and bookings can choose from.
-import { changeList, checkSetting, checkUnused, DEFAULT_SETTINGS, noUses, type ListChange, type UsedBy, type Uses } from '../shared/rules.js';
+import { changeList, checkSetting, checkUnused, DEFAULT_SETTINGS, isOneSetting, noUses, type ListChange, type UsedBy, type Uses } from '../shared/rules.js';
 import type { Settings, User } from '../shared/types.js';
 import { audit, getPool, tx, type Db } from './db.js';
 
 export async function settings(event: string, db: Pick<Db, 'query'> = getPool()): Promise<Settings> {
   const { rows } = await db.query('SELECT key, value FROM settings WHERE event_id = $1', [event]);
-  return { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map(r => [r.key, r.value])) };
+  const stored: Partial<Settings> = Object.fromEntries(rows.map(r => [r.key, r.value]));
+  // A form saved before it could ask something new lacks that part
+  return { ...DEFAULT_SETTINGS, ...stored, form: { ...DEFAULT_SETTINGS.form, ...stored.form } };
 }
 
 /**
@@ -53,7 +55,7 @@ export async function storeAll(db: Db, event: string, values: Partial<Settings>)
 }
 
 export async function save(user: User, event: string, body: Record<string, unknown>) {
-  if (body.key === 'upi' || body.key === 'form') {
+  if (isOneSetting(body.key)) {
     const { key, value } = checkSetting(body, user.role);
     await store(getPool(), event, key, value);
     await audit(getPool(), event, user.email, 'update_settings', 'settings', key, null, value);

@@ -28,6 +28,7 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
   const [form, setForm] = useState(blank);
   const [people, setPeople] = useState<Member[]>([]);
   const [same, setSame] = useState(ALL_SAME);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const { busy, error, run } = useAction();
@@ -37,7 +38,7 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       <CheckCircle2 size={36} className="mb-3 text-(--green)" aria-hidden />
       <h2 className="text-[21px]">Your request is sent</h2>
       <p className="mt-2">This isn’t a booking yet. The team will answer you on {form.contact}.</p>
-      <Button className="mt-6" onClick={() => { setSent(false); setForm(blank); setPeople([]); setSame(ALL_SAME); }}>Send another request</Button>
+      <Button className="mt-6" onClick={() => { setSent(false); setForm(blank); setAnswers({}); setPeople([]); setSame(ALL_SAME); }}>Send another request</Button>
     </div>
   );
   const { guestName, gender, ageCategory, ...rest } = form;
@@ -47,7 +48,7 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       e.preventDefault();
       void run(async () => {
         await api('POST', `/api/public/${encodeURIComponent(token)}`, {
-          ...rest, people: [{ guestName, gender, ageCategory }, ...people.map(p => ({
+          ...rest, answers, people: [{ guestName, gender, ageCategory }, ...people.map(p => ({
             guestName: p.guestName, gender: p.gender, ageCategory: p.ageCategory, ...ownPhone(p, same), ...(same.dates ? {} : { arrive: p.arrive, leave: p.leave }),
           }))],
         });
@@ -65,6 +66,13 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
       <DateField label="Arrives on" required min={today()} max={page.endDate} value={form.arrive} onChange={v => set({ arrive: v })} />
       {asks.leave !== 'off' && <DateField label="Leaves on" required={asks.leave === 'must'} min={form.arrive || today()} value={form.leave} onChange={v => set({ leave: v })} />}
       {asks.family && <People choose ages={asks.ages} leaves={asks.leave} people={people} days={{ arrive: form.arrive, leave: form.leave }} same={same} onChange={setPeople} onSame={setSame} max={page.endDate} />}
+      {asks.questions.map(q => {
+        const own = { label: q.must ? q.text : `${q.text} (optional)`, wide: true, required: q.must, value: answers[q.id] ?? '' };
+        const answer = (v: string) => setAnswers(a => ({ ...a, [q.id]: v }));
+        return q.choices.length
+          ? <SelectField key={q.id} {...own} options={[{ value: '', label: 'Choose an answer' }, ...q.choices.map(c => ({ value: c, label: c }))]} onChange={answer} />
+          : <TextField key={q.id} {...own} maxLength={150} onChange={e => answer(e.target.value)} />;
+      })}
       {asks.notes !== 'off' && <TextArea label={asks.notes === 'must' ? 'What should we know?' : 'Anything we should know? (optional)'} required={asks.notes === 'must'} wide rows={2} maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} />}
       {/* People don't see this one; programs that fill in every form do */}
       <div className="sr-only" aria-hidden><input tabIndex={-1} autoComplete="off" name="website" value={form.website} onChange={e => set({ website: e.target.value })} /></div>

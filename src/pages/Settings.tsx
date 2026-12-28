@@ -5,7 +5,7 @@ import { upiLink, usedBy, type ListKey, type Uses } from '../../shared/rules';
 import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
 import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
-import { Button, Editable, IconButton, Loaded, Notice, PageHead, Segments, TextField, useAction } from '../components/ui';
+import { Button, Editable, IconButton, Loaded, Notice, PageHead, Segments, Switch, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -39,6 +39,7 @@ export default function Settings() {
         {canEdit && (
           <Loaded state={state} rows={3}>{s => <Editable><div className="space-y-5">
             {owner && <Upi key={s.upi.id + s.upi.name} upi={s.upi} />}
+            {owner && <BedsByDate on={s.bedsByDate} />}
             <ListEditor list="roomTypes" title="Room types" note="The choices when you add a room in this event" one="room type" items={s.roomTypes} uses={uses} />
             <ListEditor list="badges" title="Guest badges" note="Marks for important guests in this event, such as VIP. Their room shows the badge, and you’re asked before someone without a badge is added to it. With nothing here, badges don’t show anywhere."
               one="badge" items={s.badges} uses={uses} empty="No badges for this event" />
@@ -81,6 +82,32 @@ function Upi({ upi }: { upi: SettingsData['upi'] }) {
           <p className="min-w-0 flex-1 basis-48 text-muted">Check it once: scan this with your phone. It should show your account and ₹1.</p>
         </div>
       )}
+    </section>
+  );
+}
+
+/** How this event counts its beds. It saves at once, and can be turned back at any time. */
+function BedsByDate({ on }: { on: boolean }) {
+  const { error, run } = useAction();
+  const [shown, setShown] = useState(on);
+  return (
+    <section className="card p-5">
+      <h2 className="mb-2 text-[21px]">Beds</h2>
+      {error && <Notice tone="red">{error}</Notice>}
+      <Switch label="Count beds by date" checked={shown} onChange={value => {
+        setShown(value);
+        void run(async () => {
+          try {
+            await api('PUT', '/api/settings', { key: 'bedsByDate', value });
+          } catch (e) {
+            setShown(!value);
+            throw e;
+          }
+          refresh();
+          toast(value ? 'Beds are counted by date now' : 'Every booking takes a bed right away now');
+        });
+      }} hint={shown ? 'A bed is taken only on the days of the booking, and is free again on the day the guest leaves. Occupancy lets you choose a day.'
+        : 'Off: every guest and reservation takes a bed right away, whatever their dates are'} />
     </section>
   );
 }
@@ -164,7 +191,7 @@ const WORDS: Record<string, string> = {
   create_user: 'added user', update_user: 'edited user', add_user: 'added to the event', remove_user: 'removed from the event', delete_user: 'deleted the sign-in of',
   bedding_back: 'took bedding back from', add_bedding: 'added bedding', update_bedding: 'corrected bedding', delete_bedding: 'took bedding off the list', copy_event: 'copied rooms from',
   open_requests: 'opened the request link', close_requests: 'closed the request link', approve_request: 'approved the request of', refuse_request: 'refused the request of',
-  create_event: 'added event', update_event: 'edited event', delete_event: 'deleted event',
+  backup_event: 'saved a backup of', create_event: 'added event', update_event: 'edited event', delete_event: 'deleted event',
   change_password: 'changed their password', update_settings: 'changed the settings', add_option: 'added to the lists in Settings', rename_option: 'renamed in Settings', remove_option: 'removed from the lists in Settings',
 };
 

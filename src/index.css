@@ -230,6 +230,15 @@
     .table-cards tfoot { display: block; border-top: 1px solid var(--line-strong); }
     .table-cards .total-row td { border: 0; }
     .table-cards tfoot tr { border-bottom: 0; }
+    /* A long list: the name and its state on top, the rest side by side under it */
+    .table-short tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 11px 16px; }
+    .table-short td { order: 2; padding: 0; gap: 5px; justify-content: flex-start; text-align: left; font-size: 14px; }
+    .table-short td::before { font-size: 13px; }
+    .table-short td.lead { order: 0; flex: 1 1 60%; padding: 0; }
+    .table-short td.side { order: 1; margin-left: auto; }
+    .table-short td.side::before { content: none; }
+    .table-short td.actions { order: 3; margin-left: auto; padding: 0; }
+    .table-short .icon-btn { margin-block: -4px; }
   }
 
   dialog.dialog {
