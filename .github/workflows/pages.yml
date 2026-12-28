@@ -108,6 +108,12 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
+          # Its own name each time, so that running a failed release again works
+          name: github-pages-${{ github.run_attempt }}
           path: dist
+      # GitHub can take a moment to list what was just uploaded
+      - run: sleep 10
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

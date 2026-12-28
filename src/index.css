@@ -206,6 +206,11 @@
   .row-press { cursor: pointer; }
   .row-ticked { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
   @media (hover: hover) { .row-press:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); } }
+  /* A family opened under its request */
+  .row-open > td { border-bottom: 0; }
+  .family-row > td { padding: 0 16px 14px 53px; }
+  .family-row .table { font-size: 14px; border: 1px solid var(--line); border-radius: 12px; border-collapse: separate; border-spacing: 0; background: var(--sunken); }
+  .family-row .table :is(td, th) { padding: 8px 12px; }
   .room-rows td[rowspan] { border-bottom: 0; }
   .room-rows + .room-rows tr:first-child td { border-top: 1px solid var(--line-strong); }
   .table .num { text-align: right; }
@@ -239,6 +244,13 @@
     .table-short td.side::before { content: none; }
     .table-short td.actions { order: 3; margin-left: auto; padding: 0; }
     .table-short .icon-btn { margin-block: -4px; }
+    .table-short tr.row-open { border-bottom: 0; }
+    .table-short tr.family-row { padding: 0 12px 12px; }
+    .table-short .family-row > td { display: block; width: 100%; padding: 0; }
+    .table-short .family-row > td::before { content: none; }
+    .table-short .family-row td { padding: 0; }
+    .table-short .family-row td.lead { flex-basis: 100%; }
+    .table-short .family-row .table tr { padding: 9px 12px; }
   }
 
   dialog.dialog {

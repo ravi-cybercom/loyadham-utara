@@ -1,9 +1,9 @@
 // What guests asked for on the public page, and the link to that page.
-import { useState } from 'react';
-import { CheckCircle2, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, Plus, Trash2, X } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { CheckCircle2, ChevronRight, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
 import { showDate, showNear } from '../../shared/dates';
-import { MAX_QUESTIONS, nightsOf, rupees } from '../../shared/rules';
+import { MAX_QUESTIONS, nightsOf, rupees, staysWithin } from '../../shared/rules';
 import type { Ask, Booking, Question, GuestRequest, RequestForm, Requests, RoomWithCounts } from '../../shared/types';
 import { t } from '../i18n';
 import { api } from '../lib/api';
@@ -14,7 +14,7 @@ import { whatsApp } from '../lib/whatsapp';
 import { BadgeField, useBadges } from './badge';
 import { useForceable, WhatsAppLink } from './bookings';
 import { roomsOf } from './family';
-import { Filter, SearchBox } from './fields';
+import { DateField, Filter, SearchBox } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
@@ -47,34 +47,49 @@ type Kind = (typeof KINDS)[number]['value'];
 const NO_CITY = '-';
 const cityKey = (r: GuestRequest) => r.city.toLowerCase() || NO_CITY;
 const PER_PAGE = 50;
-const countPeople = (list: GuestRequest[]) => list.reduce((n, r) => n + r.people.length, 0);
+const NO_FILTER = { city: '', q: '', from: '', to: '' };
+type People = GuestRequest['people'];
+
+/** "2 men, 1 woman, 1 child", a part for each */
+function makeUp(people: People): string[] {
+  const n = (of: (p: People[number]) => boolean) => people.filter(of).length;
+  const [men, women, others] = (['Male', 'Female', 'Other'] as const).map(g => n(p => p.ageCategory !== 'Child' && p.gender === g));
+  const children = n(p => p.ageCategory === 'Child');
+  return [men && (men === 1 ? '1 man' : `${men} men`), women && (women === 1 ? '1 woman' : `${women} women`), children && (children === 1 ? '1 child' : `${children} children`),
+    others && (others === 1 ? '1 other' : `${others} others`)].filter(x => typeof x === 'string');
+}
+const MakeUp = ({ of }: { of: People }) => makeUp(of).map((m, i) => <span key={m}>{i > 0 && ', '}<span>{m}</span></span>);
 
 /** Everything guests asked for, in one table. The new ones come first, since they wait for an answer. */
 export function RequestList({ data: { open, requests }, rooms }: { data: Requests; rooms: RoomWithCounts[] }) {
   const owner = useCan(ROUTES['PUT /api/requests/link']);
-  const [f, setF] = useState({ kind: 'All' as Kind, city: '', q: '' });
+  const [f, setF] = useState({ kind: 'All' as Kind, ...NO_FILTER });
   const [page, setPage] = useState(1);
   const set = (patch: Partial<typeof f>) => { setF({ ...f, ...patch }); setPage(1); };
   const [approving, setApproving] = useState<GuestRequest | null>(null);
   const [refusing, setRefusing] = useState<GuestRequest | null>(null);
   const [seeing, setSeeing] = useState('');
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setOpened(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   const [approved, setApproved] = useState<Booking[]>([]);
 
+  // With dates, only those who stay on those days are left of a family, and every count goes by them
+  const shown = new Map(requests.map(r => [r.id, r.people.filter(p => staysWithin(p, f.from, f.to))]));
+  const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const inTime = requests.filter(r => {
+    const all = `${r.people.map(p => `${p.guestName} ${p.contact}`).join(' ')} ${r.contact} ${r.city} ${r.roomNo}`.toLowerCase();
+    return shown.get(r.id)!.length > 0 && words.every(w => all.includes(w));
+  });
   // One spelling for each city, with how many asked from there
   const cities = new Map<string, { name: string; n: number }>();
-  for (const r of requests) {
-    const c = cities.get(cityKey(r));
-    if (c) c.n++;
-    else cities.set(cityKey(r), { name: r.city || t('No city'), n: 1 });
-  }
+  for (const r of requests) if (!cities.has(cityKey(r))) cities.set(cityKey(r), { name: r.city || t('No city'), n: 0 });
+  for (const r of inTime) if (f.kind === 'All' || r.status === f.kind) cities.get(cityKey(r))!.n++;
   const city = cities.has(f.city) ? f.city : '';
-  const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = requests.filter(r => {
-    const all = `${r.people.map(p => `${p.guestName} ${p.contact}`).join(' ')} ${r.contact} ${r.city} ${r.roomNo}`.toLowerCase();
-    return (!city || cityKey(r) === city) && words.every(w => all.includes(w));
-  });
+  const found = city ? inTime.filter(r => cityKey(r) === city) : inTime;
   const of = (kind: Kind) => (kind === 'All' ? found : found.filter(r => r.status === kind));
   const list = of(f.kind);
+  const people = list.flatMap(r => shown.get(r.id)!);
+  const filtered = !!(city || f.q || f.from || f.to);
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   const at = Math.min(page, pages);
   const act = { approve: setApproving, refuse: setRefusing };
@@ -85,21 +100,29 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
       <div className="grid gap-2 sm:flex sm:flex-wrap sm:items-center">
         <Segments<Kind> label="Which requests" value={f.kind} onChange={kind => set({ kind })} options={KINDS.map(({ value, label }) => ({ value, label, count: of(value).length }))} />
         <SearchBox label="Name, phone or city" className="min-w-0 flex-1 basis-56" value={f.q} onChange={q => set({ q })} />
-        <Filter all="All cities" value={city} onChange={v => set({ city: v })}
+      </div>
+      <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
+        <DateField label="From date" max={f.to} value={f.from} onChange={from => set({ from })} />
+        <DateField label="To date" min={f.from} value={f.to} onChange={to => set({ to })} />
+        <Filter label="City" all="All cities" value={city} onChange={v => set({ city: v })}
           options={[...cities].sort(([a, x], [b, y]) => Number(a === NO_CITY) - Number(b === NO_CITY) || x.name.localeCompare(y.name)).map(([value, c]) => ({ value, label: `${c.name} (${c.n})` }))} />
+        {filtered && <Button icon={X} className="justify-self-start" onClick={() => set(NO_FILTER)}>Clear filters</Button>}
       </div>
       <div className="card overflow-hidden">
         {list.length ? <>
-          <p className="border-b border-line px-4 py-3 text-[14px] text-muted">{list.length === 1 ? '1 request' : `${list.length} requests`}, {countPeople(list) === 1 ? '1 person' : `${countPeople(list)} people`}</p>
+          <div className="border-b border-line px-4 py-3" aria-live="polite">
+            <p className="font-semibold">{list.length === 1 ? '1 request' : `${list.length} requests`}, {people.length === 1 ? '1 person' : `${people.length} people`}</p>
+            <p className="text-[14px] text-muted"><MakeUp of={people} /></p>
+          </div>
           <Scroll label="Requests">
             <table className="table table-cards table-short">
               <thead><tr><th>Guest</th><th>City</th><th>Family</th><th>Arrives</th><th>Leaves</th><th>Asked on</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{list.slice((at - 1) * PER_PAGE, at * PER_PAGE).map(r => <Row key={r.id} request={r} act={act} onSee={() => setSeeing(r.id)} />)}</tbody>
+              <tbody>{list.slice((at - 1) * PER_PAGE, at * PER_PAGE).map(r => <Row key={r.id} request={r} people={shown.get(r.id)!} open={opened.has(r.id)} onToggle={() => toggle(r.id)} act={act} onSee={() => setSeeing(r.id)} />)}</tbody>
             </table>
           </Scroll>
           <Pager page={at} pages={pages} total={list.length} onPage={setPage} />
         </> : requests.length || open
-          ? <Empty icon={Inbox} title={words.length || city ? 'No request matches' : KINDS.find(k => k.value === f.kind)!.none}>{requests.length ? undefined : 'They show here as soon as someone sends the form.'}</Empty>
+          ? <Empty icon={Inbox} title={filtered ? 'No request matches' : KINDS.find(k => k.value === f.kind)!.none}>{requests.length ? undefined : 'They show here as soon as someone sends the form.'}</Empty>
           : <Empty icon={Inbox} title="No requests yet">{owner ? 'Turn the page on under Form and link, then share its link.' : 'The page is off. An Owner can turn it on here.'}</Empty>}
       </div>
       {seen && !approving && !refusing && <RequestDialog request={seen} act={act} onClose={() => setSeeing('')} />}
@@ -253,28 +276,52 @@ function Steps({ request: r, act }: { request: GuestRequest; act: Act }) {
     href={whatsApp(r.contact, t(`${event?.name}: we’re sorry, we can’t give you a room for ${showDate(r.arrive)}.`))}><MessageCircle size={17} aria-hidden />Tell them</a> : null;
 }
 
-function Row({ request: r, act, onSee }: { request: GuestRequest; act: Act; onSee: () => void }) {
+/** `people` are those of the family who fit the filters */
+function Row({ request: r, people, open, onToggle, act, onSee }: { request: GuestRequest; people: People; open: boolean; onToggle: () => void; act: Act; onSee: () => void }) {
   const [first] = r.people;
-  const n = r.people.length;
-  const count = (g: 'Male' | 'Female') => r.people.filter(p => p.ageCategory !== 'Child' && p.gender === g).length;
-  const children = r.people.filter(p => p.ageCategory === 'Child').length;
-  const [men, women] = [count('Male'), count('Female')];
-  const made = [men && (men === 1 ? '1 man' : `${men} men`), women && (women === 1 ? '1 woman' : `${women} women`), children && (children === 1 ? '1 child' : `${children} children`)].filter(Boolean) as string[];
-  return (
-    <tr className="row-press" onClick={e => { if (pressed(e)) onSee(); }}>
-      <td className="lead"><div>
-        <button className="link py-0.5 text-left font-semibold [overflow-wrap:anywhere]" aria-label={`See ${first.guestName}’s request`} onClick={onSee}>{first.guestName}</button>
-        <div className="text-[13px] font-normal whitespace-nowrap text-muted">{r.contact}</div>
+  const n = people.length;
+  const arrive = people.map(p => p.arrive).sort()[0];
+  // Without a leaving date for everyone, nobody knows when the last one goes
+  const leave = people.every(p => p.leave) ? people.map(p => p.leave).sort()[n - 1] : '';
+  const list = `family-${r.id}`;
+  return <Fragment>
+    <tr className={`row-press ${open ? 'row-open' : ''}`} onClick={e => { if (pressed(e)) onSee(); }}>
+      <td className="lead"><div className="flex items-center gap-1">
+        {r.people.length > 1
+          ? <button type="button" className="icon-btn -ml-2 flex-none" aria-expanded={open} aria-controls={open ? list : undefined} aria-label={`Family of ${first.guestName}`} title={open ? 'Close the family' : 'Open the family'} onClick={onToggle}>
+            <ChevronRight size={19} className={`transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden />
+          </button>
+          : <span className="w-9 flex-none max-md:hidden" />}
+        <div className="min-w-0">
+          <button className="link py-0.5 text-left font-semibold [overflow-wrap:anywhere]" aria-label={`See ${first.guestName}’s request`} onClick={onSee}>{first.guestName}</button>
+          <div className="text-[13px] font-normal whitespace-nowrap text-muted">{r.contact}</div>
+        </div>
       </div></td>
       <td data-label="City" className={`[overflow-wrap:anywhere] ${r.city ? '' : 'max-md:hidden'}`}>{r.city || <span className="text-muted">–</span>}</td>
-      <td data-label="Family"><div className="max-md:flex max-md:gap-x-1.5"><strong>{n}</strong><div className="text-[13px] whitespace-nowrap text-muted">{made.map((m, i) => <span key={m}>{i > 0 && ', '}<span>{m}</span></span>)}</div></div></td>
-      <td data-label="Arrives" className="whitespace-nowrap">{showDate(r.arrive)}</td>
-      <td data-label="Leaves" className={`whitespace-nowrap ${r.leave ? '' : 'max-md:hidden'}`}>{r.leave ? showDate(r.leave) : <span className="text-muted">–</span>}</td>
+      <td data-label="Family"><div className="max-md:flex max-md:gap-x-1.5"><div className="whitespace-nowrap"><strong>{n}</strong>{n < r.people.length && <span className="text-muted">{` of ${r.people.length}`}</span>}</div><div className="text-[13px] whitespace-nowrap text-muted"><MakeUp of={people} /></div></div></td>
+      <td data-label="Arrives" className="whitespace-nowrap">{showDate(arrive)}</td>
+      <td data-label="Leaves" className={`whitespace-nowrap ${leave ? '' : 'max-md:hidden'}`}>{leave ? showDate(leave) : <span className="text-muted">–</span>}</td>
       <td data-label="Asked on" className="whitespace-nowrap">{showDate(r.createdAt.slice(0, 10))}</td>
       <td data-label="Status" className="side"><RequestChip of={r} /></td>
       <td className={`actions ${r.status === 'Approved' ? 'max-md:hidden' : ''}`}><div className="flex items-center gap-2 md:justify-end"><Steps request={r} act={act} /></div></td>
     </tr>
-  );
+    {open && <tr id={list} className="family-row"><td colSpan={8}>
+      <table className="table table-cards table-short" aria-label={`Family of ${first.guestName}`}>
+        <thead><tr><th>Name</th><th>Relation</th><th>Gender</th><th>Age group</th><th>Phone</th><th>Arrives</th><th>Leaves</th></tr></thead>
+        <tbody>{people.map((p, i) => (
+          <tr key={i}>
+            <td className="lead"><span className="font-semibold [overflow-wrap:anywhere]" translate="no">{p.guestName}</span></td>
+            <td data-label="Relation" className={p === first || p.relation ? '' : 'max-md:hidden'}>{p === first ? 'Main guest' : p.relation || <span className="text-muted">–</span>}</td>
+            <td data-label="Gender">{p.gender}</td>
+            <td data-label="Age group">{p.ageCategory}</td>
+            <td data-label="Phone" className={`whitespace-nowrap ${p.contact ? '' : 'max-md:hidden'}`}>{p.contact || <span className="text-muted">–</span>}</td>
+            <td data-label="Arrives" className="whitespace-nowrap">{showDate(p.arrive)}</td>
+            <td data-label="Leaves" className={`whitespace-nowrap ${p.leave ? '' : 'max-md:hidden'}`}>{p.leave ? showDate(p.leave) : <span className="text-muted">–</span>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </td></tr>}
+  </Fragment>;
 }
 
 /** Everything one request says */

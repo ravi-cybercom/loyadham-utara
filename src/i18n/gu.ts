@@ -246,6 +246,8 @@ export const GU: Record<string, string> = {
   'Please choose how {a} is related to you': '{1} સાથે તમારો સંબંધ પસંદ કરો', 'No city': 'શહેર નથી', Arrives: 'આગમન', Leaves: 'વિદાય', 'See {a}’s request': '{1} ની વિનંતી જુઓ', 'Would like {a}': '{1} જોઈએ છે',
   '{n} request(s), {n} people': '{1} વિનંતી, {2} લોકો', '{n} request(s), 1 person': '{1} વિનંતી, 1 વ્યક્તિ',
 
+  'From date': 'તારીખથી', 'To date': 'તારીખ સુધી', 'Clear filters': 'ફિલ્ટર કાઢો', 'Family of {a}': '{1}નો પરિવાર', 'Open the family': 'પરિવાર ખોલો', 'Close the family': 'પરિવાર બંધ કરો', 'Main guest': 'મુખ્ય મહેમાન', ' of {n}': ' / {1}',
+
   // ── Questions of the Owner's own
   'Your own questions': 'તમારા પોતાના પ્રશ્નો', 'The answers show with the request, and go into the notes of the booking.': 'જવાબો વિનંતી સાથે દેખાય છે, અને બુકિંગની નોંધમાં ઉમેરાય છે.',
   Question: 'પ્રશ્ન', 'Question {n}': 'પ્રશ્ન {1}', 'Remove question {n}': 'પ્રશ્ન {1} કાઢો', 'Add a question': 'પ્રશ્ન ઉમેરો', 'How will you travel here?': 'તમે અહીં કેવી રીતે આવશો?', 'Like: Car, Bus, Train': 'જેમ કે: કાર, બસ, ટ્રેન',
