@@ -240,9 +240,15 @@ export const GU: Record<string, string> = {
   '{n} for each guest, {n} of {n} beds taken on {a}, so you’ll be asked before adding more': 'દરેક મહેમાનના {1}, {4}એ {3}માંથી {2} બેડ ભરેલા, એટલે વધુ ઉમેરતાં પહેલાં પૂછવામાં આવશે', 'No charge, {n} of {n} beds taken on {a}, so you’ll be asked before adding more': 'મફત, {3}એ {2}માંથી {1} બેડ ભરેલા, એટલે વધુ ઉમેરતાં પહેલાં પૂછવામાં આવશે',
   'Room {a} has {n} free beds for {n} people on {a}': '{4}એ રૂમ {1}માં {3} લોકો માટે {2} બેડ ખાલી છે', 'Room {a} is full on {a} ({n} of {n} beds taken)': '{2}એ રૂમ {1} ભરેલો છે ({4}માંથી {3} બેડ ભરેલા)',
 
+  // ── All requests in one table, and how a family is related
+  'Relation to you': 'તમારી સાથે સંબંધ', Relation: 'સંબંધ', Husband: 'પતિ', Wife: 'પત્ની', Father: 'પિતા', Mother: 'માતા', Son: 'પુત્ર', Daughter: 'પુત્રી', Brother: 'ભાઈ', Sister: 'બહેન',
+  Grandfather: 'દાદા/નાના', Grandmother: 'દાદી/નાની', Grandson: 'પૌત્ર/દોહિત્ર', Granddaughter: 'પૌત્રી/દોહિત્રી', 'Other relative': 'અન્ય સંબંધી', Friend: 'મિત્ર',
+  'Please choose how {a} is related to you': '{1} સાથે તમારો સંબંધ પસંદ કરો', 'No city': 'શહેર નથી', Arrives: 'આગમન', Leaves: 'વિદાય', 'See {a}’s request': '{1}ની વિનંતી જુઓ', 'Would like {a}': '{1} જોઈએ છે',
+  '{n} request(s), {n} people': '{1} વિનંતી, {2} લોકો', '{n} request(s), 1 person': '{1} વિનંતી, 1 વ્યક્તિ',
+
   // ── Questions of the Owner's own
   'Your own questions': 'તમારા પોતાના પ્રશ્નો', 'The answers show with the request, and go into the notes of the booking.': 'જવાબો વિનંતી સાથે દેખાય છે, અને બુકિંગની નોંધમાં ઉમેરાય છે.',
-  Question: 'પ્રશ્ન', 'Question {n}': 'પ્રશ્ન {1}', 'Remove question {n}': 'પ્રશ્ન {1} કાઢો', 'Add a question': 'પ્રશ્ન ઉમેરો', 'How will you travel here?': 'તમે અહીં કેવી રીતે આવશો?', 'Car, Bus, Train': 'કાર, બસ, ટ્રેન',
+  Question: 'પ્રશ્ન', 'Question {n}': 'પ્રશ્ન {1}', 'Remove question {n}': 'પ્રશ્ન {1} કાઢો', 'Add a question': 'પ્રશ્ન ઉમેરો', 'How will you travel here?': 'તમે અહીં કેવી રીતે આવશો?', 'Like: Car, Bus, Train': 'જેમ કે: કાર, બસ, ટ્રેન',
   'Answers to choose from (optional)': 'પસંદ કરવાના જવાબો (મરજિયાત)', 'Put a comma between them. Leave it empty to let guests write their own answer.': 'વચ્ચે અલ્પવિરામ મૂકો. મહેમાનો પોતે જવાબ લખે તે માટે ખાલી રાખો.', 'Choose an answer': 'જવાબ પસંદ કરો', Answers: 'જવાબો', '{a} (optional)': '{1} (મરજિયાત)',
   'The form can have at most {n} questions of your own': 'ફોર્મમાં તમારા વધુમાં વધુ {1} પ્રશ્નો હોઈ શકે', 'Please write every question, or remove the empty one': 'દરેક પ્રશ્ન લખો, અથવા ખાલી પ્રશ્ન કાઢી નાખો',
   '{a}: give at least 2 answers to choose from, or none': '{1}: પસંદ કરવા ઓછામાં ઓછા 2 જવાબ આપો, અથવા એક પણ નહીં', '{a}: give at most 12 answers to choose from': '{1}: પસંદ કરવા વધુમાં વધુ 12 જવાબ આપો', '{a} is on the form twice': '{1} ફોર્મમાં બે વાર છે',

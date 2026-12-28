@@ -135,7 +135,8 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await choose(page, 'Gender', 'Female');
   await page.getByRole('button', { name: 'Add a family member' }).click();
   await page.getByLabel('Name of guest 2').fill('Bharat Patel');
-  await choose(page.getByRole('group', { name: 'Family member 2' }), 'Gender', 'Male');
+  await choose(page.getByRole('group', { name: 'Family member 2' }), 'Relation to you', 'Husband');
+  await expect(page.getByRole('group', { name: 'Family member 2' }).getByRole('combobox', { name: 'Gender' })).toHaveText('Male'); // that says it already
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   await page.getByLabel('City', { exact: true }).fill('Surat');
   await page.getByRole('button', { name: 'Open the calendar for Arrives on' }).click();
@@ -149,6 +150,9 @@ test('dialogs fit the screen and pass the same checks', async ({ page }, info) =
   await check(page, 'public-page-sent', info.project.name);
   await open(page, '/requests', 'Requests');
   await check(page, 'requests', info.project.name);
+  await page.getByRole('button', { name: 'See Asha Patel’s request' }).click();
+  await shot('request');
+  await close();
   await page.getByRole('button', { name: /^Approve / }).click();
   await shot('approve');
   await close();

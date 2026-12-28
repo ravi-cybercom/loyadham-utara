@@ -13,8 +13,11 @@ const stored = (): Theme => {
 
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
 
+/** The page where guests ask for a room is always light */
+const alwaysLight = () => window.location.hash.startsWith('#/request/');
+
 function apply(theme: Theme) {
-  const on = theme === 'dark' || (theme === 'system' && dark.matches);
+  const on = !alwaysLight() && (theme === 'dark' || (theme === 'system' && dark.matches));
   if (on) document.documentElement.dataset.theme = 'dark';
   else delete document.documentElement.dataset.theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#141415' : '#f5f5f7');
@@ -33,4 +36,7 @@ export const useTheme = create<{ theme: Theme; /** what is on the screen now */ 
   },
 }));
 
-dark.addEventListener('change', () => useTheme.setState(s => ({ dark: apply(s.theme) })));
+const again = () => useTheme.setState(s => ({ dark: apply(s.theme) }));
+dark.addEventListener('change', again);
+// Someone who signs in after they looked at that page gets their own theme back
+window.addEventListener('hashchange', again);

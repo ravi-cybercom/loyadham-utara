@@ -12,7 +12,8 @@
       // Before the first paint, so a dark screen never flashes white
       try {
         var t = localStorage.getItem('utara-theme');
-        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+        // The page where guests ask for a room is always light
+        if (location.hash.indexOf('#/request/') !== 0 && (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)))
           document.documentElement.dataset.theme = 'dark';
       } catch (e) {}
     </script>

@@ -51,7 +51,7 @@ export async function send(token: string, body: Body, address: string) {
 export async function list(event: string): Promise<Requests> {
   const [{ rows: [e] }, { rows }] = await Promise.all([
     getPool().query('SELECT request_token, request_open FROM events WHERE id = $1', [event]),
-    getPool().query(`SELECT * FROM requests WHERE event_id = $1 ORDER BY status <> 'New', created_at DESC LIMIT 300`, [event]),
+    getPool().query(`SELECT * FROM requests WHERE event_id = $1 ORDER BY status <> 'New', created_at DESC LIMIT 3000`, [event]),
   ]);
   return { open: e.request_open, token: e.request_token ?? '', requests: rows.map(toRequest) };
 }

@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS: Settings = {
 const ASKS = ['off', 'optional', 'must'] as const;
 export const GENDERS = ['Male', 'Female', 'Other'] as const;
 export const AGES = ['Adult', 'Child'] as const;
+/** How someone on a request is related to the person who sends it */
+export const RELATIONS = ['Husband', 'Wife', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Grandfather', 'Grandmother', 'Grandson', 'Granddaughter', 'Other relative', 'Friend'] as const;
 export const BOOKING_STATUSES = ['Checked In', 'Reserved', 'Checked Out', 'Cancelled'] as const;
 export const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'] as const;
 export const TICKET_STATUSES = ['Reported', 'In Process', 'Completed'] as const;
@@ -141,13 +143,13 @@ export function newBooking(body: Body, lists: Choices, now = today()): BookingFi
 
 /**
  * Everyone on one form: they share the city, and the phone, room and days unless
- * someone has their own, and the badge too. The bedding and notes stay with the first.
+ * someone has their own, and the badge too. The bedding stays with the first, and so do the notes.
  */
 export function familyBookings(body: Body, lists: Choices, now = today()): BookingFields[] {
   const people = body.people ?? [];
   if (!Array.isArray(people) || people.length >= MAX_FAMILY) throw bad(`A family can have at most ${MAX_FAMILY} people`);
   return [newBooking(body, lists, now), ...people.map((p: Body) => newBooking({
-    ...body, guestName: p?.guestName, contact: p?.contact ?? body.contact, gender: p?.gender, ageCategory: p?.ageCategory, bedding: {}, notes: '',
+    ...body, guestName: p?.guestName, contact: p?.contact ?? body.contact, gender: p?.gender, ageCategory: p?.ageCategory, bedding: {}, notes: p?.notes ?? '',
     roomNo: p?.roomNo || body.roomNo, estCheckIn: p?.estCheckIn || body.estCheckIn, estCheckOut: p?.estCheckOut ?? body.estCheckOut, badge: p?.badge ?? body.badge,
   }, lists, now))];
 }
@@ -910,10 +912,12 @@ export function checkRequest(body: Body, event: Pick<EventInfo, 'endDate'>, form
     if (!guestName) throw bad('Please enter everyone’s name');
     // Rooms go by it, so nobody gets one by default
     if (!p.gender) throw bad('Please choose a gender for everyone');
+    if (i && !p.relation) throw bad(`Please choose how ${guestName} is related to you`);
     return {
       guestName, gender: oneOf(p.gender, GENDERS, 'Gender', 'Male'), ageCategory: form.ages ? oneOf(p.ageCategory, AGES, 'Age group', 'Adult') : 'Adult',
       contact: i && p.contact !== undefined ? checkPhone(p.contact) : contact,
       arrive: date(p.arrive || body.arrive, 'The arrival date'), leave: form.leave === 'off' ? '' : date(p.leave ?? body.leave, 'The departure date'),
+      relation: i ? oneOf(p.relation, RELATIONS, 'Relation', 'Other relative') : '',
     };
   });
   if (!people.length) throw bad('Please enter your name');
@@ -938,6 +942,7 @@ export const requestBooking = (r: RequestFields, body: Body): Body => {
   const rooms = Array.isArray(body.roomNos) ? body.roomNos : [];
   const [first, ...people] = r.people.map((p, i) => ({
     guestName: p.guestName, contact: p.contact, gender: p.gender, ageCategory: p.ageCategory, estCheckIn: p.arrive, estCheckOut: p.leave, roomNo: rooms[i] ?? body.roomNo,
+    ...(p.relation ? { notes: `${p.relation} of ${r.people[0].guestName}` } : {}),
   }));
   return {
     ...first, people, badge: body.badge, city: r.city, notes: [r.notes, ...r.answers.map(a => `${a.question} ${a.answer}`)].filter(Boolean).join('\n'), bookingType: 'Reservation',

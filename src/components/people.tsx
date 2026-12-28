@@ -1,13 +1,13 @@
 import { UserPlus, X } from 'lucide-react';
 import { today } from '../../shared/dates';
-import { AGES, GENDERS, MAX_FAMILY } from '../../shared/rules';
+import { AGES, GENDERS, MAX_FAMILY, RELATIONS } from '../../shared/rules';
 import type { Ask } from '../../shared/types';
 import { BadgeField } from './badge';
 import { DateField, SelectField } from './fields';
 import { Button, IconButton, PhoneField, TextField } from './ui';
 
 /** Someone who came with the first guest. Their own phone and days count only when the family doesn't share them. */
-export interface Member { guestName: string; gender: string; ageCategory: string; contact: string; arrive: string; leave: string; badge: string }
+export interface Member { guestName: string; gender: string; ageCategory: string; contact: string; arrive: string; leave: string; badge: string; /** asked on the public page only */ relation?: string }
 /** What everyone has the same as the first guest */
 export interface Same { phone: boolean; dates: boolean; badge: boolean }
 export const ALL_SAME: Same = { phone: true, dates: true, badge: true };
@@ -25,13 +25,15 @@ const SameBox = ({ label, hint, checked, onChange }: { label: string; hint: stri
  * Everyone who came with the first guest. They share the city, and what `same` says.
  * `choose` leaves the gender open until someone picks it.
  */
-export function People({ people, days, same, onChange, onSame, arrives = true, max, choose, badges = [], badge = '', ages = true, leaves = 'optional' }: {
+export function People({ people, days, same, onChange, onSame, arrives = true, max, choose, badges = [], badge = '', ages = true, leaves = 'optional', open = false }: {
   people: Member[]; /** the first guest's */ days: { arrive: string; leave: string }; same: Same; onChange: (p: Member[]) => void; onSame: (same: Same) => void;
   /** off when they all arrive now */ arrives?: boolean; /** the last day to arrive */ max?: string; choose?: boolean;
   /** whether to ask who is a child, and when they leave */ ages?: boolean; leaves?: Ask;
+  /** the public page: a wide form that also asks how they are related */ open?: boolean;
   /** the event's badges, and the first guest's */ badges?: string[]; badge?: string;
 }) {
   const set = (i: number, patch: Partial<Member>) => onChange(people.map((p, n) => (n === i ? { ...p, ...patch } : p)));
+  const takeOff = (i: number) => <IconButton icon={X} label={`Take guest ${i + 2} off`} onClick={() => onChange(people.filter((_, n) => n !== i))} />;
   return (
     <div className="col-span-full space-y-3">
       {people.length > 0 && (
@@ -49,12 +51,14 @@ export function People({ people, days, same, onChange, onSame, arrives = true, m
         </div>
       )}
       {people.map((p, i) => (
-        <fieldset key={i} className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 rounded-[14px] border border-line p-4">
+        <fieldset key={i} className={`grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 rounded-[14px] border border-line p-4 ${open ? 'lg:grid-cols-4' : ''}`}>
           <legend className="sr-only">Family member {i + 2}</legend>
-          <div className="col-span-full flex items-end gap-1">
+          {open && <div className="col-span-full -mb-1 flex items-center justify-between gap-3"><span className="font-semibold">Guest {i + 2}</span>{takeOff(i)}</div>}
+          <div className={open ? 'col-span-2' : 'col-span-full flex items-end gap-1'}>
             <div className="min-w-0 flex-1"><TextField label={`Name of guest ${i + 2}`} required maxLength={100} autoFocus={!p.guestName} value={p.guestName} onChange={e => set(i, { guestName: e.target.value })} /></div>
-            <IconButton icon={X} label={`Take guest ${i + 2} off`} onClick={() => onChange(people.filter((_, n) => n !== i))} />
+            {!open && takeOff(i)}
           </div>
+          {open && <SelectField label="Relation to you" options={RELATED} value={p.relation ?? ''} onChange={relation => set(i, { relation, ...(p.gender || !GENDER_OF[relation] ? {} : { gender: GENDER_OF[relation] }) })} />}
           <SelectField label="Gender" options={choose ? CHOOSE : GENDERS} value={p.gender} onChange={v => set(i, { gender: v })} />
           {ages && <SelectField label="Age group" options={AGES} value={p.ageCategory} onChange={v => set(i, { ageCategory: v })} />}
           {!same.phone && <PhoneField wide autoComplete="off" value={p.contact} onChange={contact => set(i, { contact })} />}
@@ -69,6 +73,13 @@ export function People({ people, days, same, onChange, onSame, arrives = true, m
     </div>
   );
 }
+
+const RELATED = [{ value: '', label: 'Choose' }, ...RELATIONS.map(value => ({ value: value as string, label: value as string }))];
+/** What some relations already say */
+const GENDER_OF: Record<string, string> = {
+  Husband: 'Male', Father: 'Male', Son: 'Male', Brother: 'Male', Grandfather: 'Male', Grandson: 'Male',
+  Wife: 'Female', Mother: 'Female', Daughter: 'Female', Sister: 'Female', Grandmother: 'Female', Granddaughter: 'Female',
+};
 
 /** For the public page, where rooms go by it and nobody should get one by default */
 export const CHOOSE = [{ value: '', label: 'Choose' }, ...GENDERS.map(value => ({ value: value as string, label: value as string }))];
