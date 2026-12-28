@@ -1256,7 +1256,7 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await till('To date', -1);
   await expect(page.getByText('No request matches')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Which requests' })).toContainText('All 0');
+  await expect(page.getByRole('group', { name: 'Which requests' })).toContainText('All0');
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await arrow.click();
   await expect(family).toHaveCount(0);

@@ -281,7 +281,8 @@ function Row({ request: r, people, open, onToggle, act, onSee }: { request: Gues
   const [first] = r.people;
   const n = people.length;
   const arrive = people.map(p => p.arrive).sort()[0];
-  const leave = people.map(p => p.leave).sort()[n - 1];
+  // Without a leaving date for everyone, nobody knows when the last one goes
+  const leave = people.every(p => p.leave) ? people.map(p => p.leave).sort()[n - 1] : '';
   const list = `family-${r.id}`;
   return <Fragment>
     <tr className={`row-press ${open ? 'row-open' : ''}`} onClick={e => { if (pressed(e)) onSee(); }}>

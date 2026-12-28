@@ -249,6 +249,7 @@
     .table-short .family-row > td { display: block; width: 100%; padding: 0; }
     .table-short .family-row > td::before { content: none; }
     .table-short .family-row td { padding: 0; }
+    .table-short .family-row td.lead { flex-basis: 100%; }
     .table-short .family-row .table tr { padding: 9px 12px; }
   }
 
