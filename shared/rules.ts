@@ -950,6 +950,9 @@ export const requestBooking = (r: RequestFields, body: Body): Body => {
   };
 };
 
+/** Whether someone stays on any of these days. The day they leave counts too, and without one they are still there. */
+export const staysWithin = (p: Pick<Asking, 'arrive' | 'leave'>, from: string, to: string) => (!to || p.arrive <= to) && (!from || !p.leave || p.leave >= from);
+
 export const requestPage = ({ name, place, startDate, endDate }: EventInfo, form: RequestForm): RequestPage => ({ name, place, startDate, endDate, form });
 
 // ── Rows from an Excel file ───────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import readExcel, { readSheet } from 'read-excel-file/node';
 import writeExcel from 'write-excel-file/node';
@@ -1204,6 +1205,9 @@ test('lists every request in one table, by city, and keeps the form light', asyn
       await page.getByRole('button', { name: 'Add a family member' }).click();
       await page.getByLabel('Name of guest 2').fill('Hetal Rana');
       await choose(page, 'Relation to you', 'Wife');
+      await page.getByRole('checkbox', { name: /^Same dates/ }).uncheck();
+      await page.getByRole('group', { name: 'Family member 2' }).getByLabel('Leaves on', { exact: true }).fill(showDate(addDays(today(), 2)));
+      await page.getByRole('group', { name: 'Family member 2' }).getByLabel('Leaves on', { exact: true }).press('Tab');
       await page.screenshot({ path: `screens/${info.project.name}/form-family.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
     }
     await page.getByRole('button', { name: 'Send request' }).click();
@@ -1224,6 +1228,39 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   await expect(page.getByRole('row', { name: /Kiran Rana/ })).toContainText('1 man, 1 woman');
   await page.getByRole('button', { name: 'See Kiran Rana’s request' }).click();
   await expect(dialog(page)).toContainText('Hetal Rana (Wife)');
+  await page.keyboard.press('Escape');
+
+  // The family opens under its request; dates leave out who isn't there then, and the counts follow
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  const shot = (name: string) => page.screenshot({ path: `screens/${info.project.name}/${name}.jpg`, fullPage: true, type: 'jpeg', quality: 60, scale: 'css' });
+  const family = page.getByRole('table', { name: 'Family of Kiran Rana' });
+  await expect(family).toHaveCount(0);
+  const arrow = page.getByRole('button', { name: 'Family of Kiran Rana' });
+  await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+  await arrow.click();
+  await expect(family).toContainText('Hetal Rana');
+  await expect(family).toContainText('Wife');
+  await expect(family).toContainText('Main guest');
+  await expect(page.getByRole('button', { name: 'Family of Jigar Soni' })).toHaveCount(0); // came alone
+  await shot('requests-family');
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map(v => `${v.id}: ${v.nodes[0].target.join(' ')}`)).toEqual([]);
+  const till = async (label: string, n: number) => { await page.getByLabel(label, { exact: true }).fill(showDate(addDays(today(), n))); await page.getByLabel(label, { exact: true }).press('Tab'); };
+  await till('From date', 3);
+  await expect(page.getByText('3 requests, 3 people')).toBeVisible(); // Hetal left on the second day
+  await expect(family).not.toContainText('Hetal Rana');
+  await expect(page.getByRole('row', { name: /^Family of Kiran Rana/ }).first()).toContainText('1 of 2');
+  await shot('requests-dates');
+  await till('From date', 1);
+  await expect(page.getByText('3 requests, 4 people')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await till('To date', -1);
+  await expect(page.getByText('No request matches')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Which requests' })).toContainText('All 0');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await arrow.click();
+  await expect(family).toHaveCount(0);
+  await page.getByRole('button', { name: 'See Kiran Rana’s request' }).click();
   await dialog(page).getByRole('button', { name: 'Refuse Kiran Rana’s request' }).click();
   await dialog(page).getByRole('button', { name: 'Refuse', exact: true }).click();
   await expect(dialog(page).getByRole('link', { name: 'Tell them' })).toBeVisible();
