@@ -1014,7 +1014,7 @@ test('takes a room request from the public page and approves it', async ({ page,
   await signInAs(page, 'Test Front Desk');
   await open(page, '/', 'Today');
   // The menu says that one waits
-  await expect(page.getByRole('navigation', { name: isMobile ? 'Main pages' : 'Pages', exact: true }).getByRole(isMobile ? 'button' : 'link', { name: isMobile ? /^More/ : 'Requests' })).toContainText(isMobile ? 'waiting' : '1 new');
+  await expect(page.getByRole('navigation', { name: isMobile ? 'Main pages' : 'Pages', exact: true }).getByRole(isMobile ? 'button' : 'link', { name: isMobile ? /More$/ : 'Requests' })).toContainText(isMobile ? 'waiting' : '1 new');
   await page.getByRole('link', { name: '1 new room request is waiting' }).click();
   await page.getByRole('button', { name: 'Approve Public Guest’s request' }).click();
   await pickRoom(page, 's201', 'S-201');
@@ -1146,7 +1146,7 @@ test('gives men and women of a family their own rooms and dates', async ({ page 
   await expect(page.getByText('Hari Joshi and family have beds in Pair-M, Pair-W')).toBeVisible();
 
   // Only those who are due today are ticked to come in
-  await page.getByRole('button', { name: /^Reservations/ }).click();
+  await open(page, '/bookings?tab=reservations', 'Bookings');
   await page.getByRole('searchbox', { name: 'Name, room, city or phone' }).fill('Joshi');
   await page.getByRole('button', { name: 'Check in Hari Joshi' }).click();
   await expect(dialog(page).getByRole('checkbox', { name: /^Harsh Joshi/ })).toBeChecked();
