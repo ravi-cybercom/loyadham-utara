@@ -13,7 +13,7 @@ async function collect(page: Page) {
     // Words that the test data holds only as field names or choices, so they must be translated
     for (const word of ['room', 'rooms', 'guest', 'booking', 'bookings', 'paid', 'status', 'notes', 'open', 'type', 'floor', 'price', 'staff', 'event', 'events', 'place', 'check', 'checked', 'in', 'out', 'reserved', 'cancelled',
       'contact', 'user', 'male', 'female', 'adult', 'child', 'gender', 'city', 'phone', 'email', 'walk', 'reservation', 'cash', 'capacity', 'today', 'reports', 'services', 'occupancy', 'history', 'details', 'mattress', 'pillow', 'blanket']) data.delete(word);
-    for (const word of ['excel', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'dd', 'mm', 'yyyy', 'name', 'bank', 'test', 'editor']) data.add(word);
+    for (const word of ['excel', 'pdf', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'dd', 'mm', 'yyyy', 'name', 'bank', 'test', 'editor']) data.add(word);
     const seen = (globalThis as unknown as { seen: Set<string> }).seen;
     const texts: string[] = [document.title];
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

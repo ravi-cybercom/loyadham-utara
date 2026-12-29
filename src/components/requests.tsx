@@ -90,7 +90,11 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
   });
   // One spelling for each city, with how many asked from there
   const cities = new Map<string, { name: string; n: number }>();
-  for (const r of requests) if (!cities.has(cityKey(r))) cities.set(cityKey(r), { name: r.city || t('No city'), n: 0 });
+  for (const r of requests) {
+    const c = cities.get(cityKey(r));
+    if (!c) cities.set(cityKey(r), { name: r.city || t('No city'), n: 0 });
+    else if (c.name === c.name.toLowerCase()) c.name = r.city; // Surat rather than surat
+  }
   for (const r of inTime) if (f.kind === 'All' || r.status === f.kind) cities.get(cityKey(r))!.n++;
   const city = cities.has(f.city) ? f.city : '';
   const found = city ? inTime.filter(r => cityKey(r) === city) : inTime;
@@ -111,7 +115,7 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
   ];
   // What the file says it holds
   const dates = f.from && f.to ? showDays(f.from, f.to) : f.from ? `from ${showDate(f.from)}` : f.to ? `until ${showDate(f.to)}` : '';
-  const chosen = [f.kind !== 'All' && t(f.kind), city && cities.get(city)!.name, dates && `${t(DATES_FOR.find(d => d.value === f.by)!.label)}: ${t(dates)}`, words.length && `“${f.q.trim()}”`].filter(x => typeof x === 'string' && x !== '');
+  const chosen = [f.kind !== 'All' && t(f.kind), city && `${t('City')}: ${cities.get(city)!.name}`, dates && `${t(DATES_FOR.find(d => d.value === f.by)!.label)}: ${t(dates)}`, words.length && `“${f.q.trim()}”`].filter(x => typeof x === 'string' && x !== '');
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   const at = Math.min(page, pages);
   const act = { approve: setApproving, refuse: setRefusing };
@@ -146,7 +150,7 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
           <Scroll label="Requests">
             <table className="table table-cards table-short">
               <thead><tr><th>Guest</th><th>City</th><th>Family</th><th>Arrives</th><th>Leaves</th><th>Asked on</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{list.slice((at - 1) * PER_PAGE, at * PER_PAGE).map(r => <Row key={r.id} request={r} people={shown.get(r.id)!} open={opened.has(r.id)} onToggle={() => toggle(r.id)} act={act} onSee={() => setSeeing(r.id)} />)}</tbody>
+              <tbody>{list.slice((at - 1) * PER_PAGE, at * PER_PAGE).map(r => <Row key={r.id} request={r} city={r.city && cities.get(cityKey(r))!.name} people={shown.get(r.id)!} open={opened.has(r.id)} onToggle={() => toggle(r.id)} act={act} onSee={() => setSeeing(r.id)} />)}</tbody>
             </table>
           </Scroll>
           <Pager page={at} pages={pages} total={list.length} onPage={setPage} />
@@ -187,7 +191,7 @@ function ExportDialog({ list, totals, chosen, onClose }: { list: Asked[]; totals
           sheet<[string, string | number]>('Totals', [['Total', 24, x => t(x[0])], ['Number', 40, x => x[1]]], [...totals.map(([label, n]): [string, number] => [label, n]), ...(chosen ? [['Filters', chosen] as [string, string]] : [])]),
         ]))}>Excel</Button>
         <Button icon={FileText} busy={busy && what === 'pdf'} disabled={busy} onClick={() => save('pdf', () => savePdf(file, {
-          title: file, under: event ? `${event.place}, ${t(showDays(event.startDate, event.endDate))}` : '',
+          title: `${event?.name}: ${t('Requests')}`, under: event ? `${event.place}, ${t(showDays(event.startDate, event.endDate))}` : '',
           lines: [totals.map(([label, n]) => `${t(label)}: ${n}`).join('   '), chosen ? `${t('Filters')}: ${chosen}` : t('All requests')],
           sheet: requestPaper(list), starts: list.map((x, i) => x.r !== list[i - 1]?.r),
         }))}>PDF</Button>
@@ -336,7 +340,7 @@ function Steps({ request: r, act }: { request: GuestRequest; act: Act }) {
 }
 
 /** `people` are those of the family who fit the filters */
-function Row({ request: r, people, open, onToggle, act, onSee }: { request: GuestRequest; people: People; open: boolean; onToggle: () => void; act: Act; onSee: () => void }) {
+function Row({ request: r, city, people, open, onToggle, act, onSee }: { request: GuestRequest; /** in one spelling */ city: string; people: People; open: boolean; onToggle: () => void; act: Act; onSee: () => void }) {
   const [first] = r.people;
   const n = people.length;
   const arrive = people.map(p => p.arrive).sort()[0];
@@ -356,7 +360,7 @@ function Row({ request: r, people, open, onToggle, act, onSee }: { request: Gues
           <div className="text-[13px] font-normal whitespace-nowrap text-muted">{r.contact}</div>
         </div>
       </div></td>
-      <td data-label="City" className={`[overflow-wrap:anywhere] ${r.city ? '' : 'max-md:hidden'}`}>{r.city || <span className="text-muted">–</span>}</td>
+      <td data-label="City" className={`[overflow-wrap:anywhere] ${r.city ? '' : 'max-md:hidden'}`}>{city || <span className="text-muted">–</span>}</td>
       <td data-label="Family"><div className="max-md:flex max-md:gap-x-1.5"><div className="whitespace-nowrap"><strong>{n}</strong>{n < r.people.length && <span className="text-muted">{` of ${r.people.length}`}</span>}</div><div className="text-[13px] whitespace-nowrap text-muted"><MakeUp of={people} /></div></div></td>
       <td data-label="Arrives" className="whitespace-nowrap">{showDate(arrive)}</td>
       <td data-label="Leaves" className={`whitespace-nowrap ${leave ? '' : 'max-md:hidden'}`}>{leave ? showDate(leave) : <span className="text-muted">–</span>}</td>
