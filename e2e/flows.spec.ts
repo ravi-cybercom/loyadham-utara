@@ -1342,6 +1342,53 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   await file.saveAs(`screens/${info.project.name}/requests-long.pdfbin`);
 });
 
+test('goes on when a translator has changed the page', async ({ page }) => {
+  await signInAs(page, 'Test Owner');
+  await expect(page.locator('html')).toHaveAttribute('translate', 'no');
+  await open(page, '/requests?tab=form', 'Requests');
+  await page.getByText('Let guests ask for a room online').click();
+  const link = (await page.getByRole('link', { name: 'See the page' }).getAttribute('href'))!;
+  await page.goto(link);
+  for (const name of ['Asha Mehta', 'Bina Mehta']) {
+    await page.getByLabel('Your name').fill(name);
+    await choose(page, 'Gender', 'Female');
+    await page.getByLabel('Phone', { exact: true }).fill(name.startsWith('A') ? '90000 20001' : '90000 20002');
+    await page.getByLabel('Arrives on', { exact: true }).fill(showDate(today()));
+    await page.getByRole('button', { name: 'Send request' }).click();
+    await page.getByRole('button', { name: 'Send another request' }).click();
+  }
+  await open(page, '/requests', 'Requests');
+  // As Chrome's translator does: each text goes into elements of its own
+  const translate = () => page.evaluate(() => {
+    const walk = document.createTreeWalker(document.getElementById('root')!, NodeFilter.SHOW_TEXT);
+    const all: Text[] = [];
+    while (walk.nextNode()) if (walk.currentNode.nodeValue?.trim() && walk.currentNode.parentElement?.tagName !== 'FONT') all.push(walk.currentNode as Text);
+    for (const text of all) {
+      const outer = document.createElement('font');
+      const inner = document.createElement('font');
+      inner.textContent = text.nodeValue;
+      outer.append(inner);
+      text.replaceWith(outer);
+    }
+  });
+  await translate();
+  await page.getByRole('searchbox', { name: 'Name, phone or city' }).fill('Asha');
+  await expect(page.getByRole('row', { name: /Bina Mehta/ })).toHaveCount(0);
+  for (const kind of ['Excel', 'PDF']) {
+    await translate();
+    await page.getByRole('button', { name: 'Export' }).click();
+    await translate();
+    const saved = page.waitForEvent('download');
+    await dialog(page).getByRole('button', { name: kind }).click();
+    await saved;
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await translate();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('row', { name: /Bina Mehta/ })).toHaveCount(1);
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
+
 test('gives men and women of a family their own rooms and dates', async ({ page }) => {
   const day = (n: number) => new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10).split('-').reverse().join('/');
   await signInAs(page, 'Test Owner');
