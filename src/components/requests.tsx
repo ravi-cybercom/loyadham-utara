@@ -138,12 +138,14 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
       <div className="card overflow-hidden">
         {requests.length > 0 && <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line px-5 py-4">
           <p className="sr-only" role="status">{list.length === 1 ? '1 request' : `${list.length} requests`}, {people.length === 1 ? '1 person' : `${people.length} people`}</p>
-          {totals.map(([label, n, all], i) => (
-            <div key={label} className={i ? '' : 'max-sm:w-full'}>
-              <div className={`leading-tight font-semibold tracking-tight ${i ? 'text-[24px]' : 'text-[34px]'}`}>{n}{all > n && <span className="text-[15px] font-normal text-muted">{` of ${all}`}</span>}</div>
-              <div className="text-[14px] text-muted">{label}</div>
-            </div>
-          ))}
+          <div className="grid grid-cols-3 gap-x-8 gap-y-3 max-sm:w-full sm:flex sm:flex-wrap">
+            {totals.map(([label, n, all]) => (
+              <div key={label} className={label === 'People' ? 'text-accent' : ''}>
+                <div className="text-[26px] leading-tight font-semibold tracking-tight">{n}{all > n && <span className="text-[15px] font-normal text-muted">{` of ${all}`}</span>}</div>
+                <div className={`text-[14px] ${label === 'People' ? 'font-semibold' : 'text-muted'}`}>{label}</div>
+              </div>
+            ))}
+          </div>
           <Button icon={Download} className="sm:ml-auto" disabled={!list.length} onClick={() => setExporting(true)}>Export</Button>
         </div>}
         {list.length ? <>
