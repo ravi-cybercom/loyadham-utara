@@ -293,7 +293,8 @@ function readDate(text: string, shortYear: boolean): string | null {
 /** Puts the slashes in, so a phone's number keys are enough. */
 function withSlashes(text: string, before: string): string {
   if (text.length <= before.length || !/^[\d/.\- ]*$/.test(text) || /^\d{4}-/.test(text)) return text;
-  return text.replace(/[.\- ]/g, '/')
+  // Someone who types the slash too gets one, not two
+  return text.replace(/[.\- ]/g, '/').replace(/\/{2,}/g, '/')
     .replace(/^(\d)\//, '0$1/').replace(/^(\d\d)\/(\d)\//, '$1/0$2/')
     .replace(/^(\d\d)(?=\d)/, '$1/').replace(/^(\d\d\/\d\d)(?=\d)/, '$1/')
     .replace(/^(\d\d|\d\d\/\d\d)$/, '$1/').slice(0, 10);

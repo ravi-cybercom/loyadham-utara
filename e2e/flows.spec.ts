@@ -1261,6 +1261,13 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   }
   await expect(all).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
+  // Typed with its slashes, as the desk writes it, and in digits only
+  for (const typed of [showDate(addDays(today(), 1)), showDate(addDays(today(), 1)).replaceAll('/', '')]) {
+    await page.getByLabel('From date', { exact: true }).pressSequentially(typed);
+    await expect(page.getByLabel('From date', { exact: true })).toHaveValue(showDate(addDays(today(), 1)));
+    await expect(page.getByText('No request matches')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+  }
   // A short date and Enter
   await page.getByLabel('From date', { exact: true }).pressSequentially(showDate(addDays(today(), 1)).replace(/\d\d(\d\d)$/, '$1'));
   await page.getByLabel('From date', { exact: true }).press('Enter');
