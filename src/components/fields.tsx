@@ -332,7 +332,12 @@ export function DateField({ label, hint, wide, value, onChange, min, max, requir
             const date = readDate(next, false);
             if (date) { setText(null); onChange(date); } else { setText(next); if (!next) onChange(''); }
           }}
-          onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen('calendar'); } }} />
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setOpen('calendar'); }
+            // 1/1/27 is a date once they say they're done
+            const date = e.key === 'Enter' && text && readDate(text, true);
+            if (date) { setText(null); onChange(date); setOpen(null); }
+          }} />
         <button type="button" className="absolute top-0 right-0 grid size-11 place-items-center rounded-[11px] text-muted hover:text-ink" aria-label={`Open the calendar for ${label}`} aria-expanded={!!open}
           onClick={() => { if (open) close(true); else setOpen('calendar'); }}><CalendarDays size={18} aria-hidden /></button>
         {open && <Calendar anchor={box} label={label} value={value} min={min} max={max} focus={open === 'calendar'} onPick={pick} clear={!required} />}

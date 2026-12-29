@@ -1077,7 +1077,8 @@ test('takes a room request from the public page and approves it', async ({ page,
   await page.evaluate(() => localStorage.removeItem('utara-session'));
   await page.goto('about:blank');
   await page.goto(link!);
-  await expect(page.getByRole('heading', { name: 'Ask for a room' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Test event' })).toBeVisible();
+  await expect(page.getByText('Ask for a room')).toHaveCount(0);
   await expect(page.getByText(/^(Kind of room|Room)$/)).toHaveCount(0);
   await page.getByLabel('Your name').fill('Public Guest');
   await choose(page, 'Gender', 'Female');
@@ -1246,13 +1247,38 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map(v => `${v.id}: ${v.nodes[0].target.join(' ')}`)).toEqual([]);
   const till = async (label: string, n: number) => { await page.getByLabel(label, { exact: true }).fill(showDate(addDays(today(), n))); await page.getByLabel(label, { exact: true }).press('Tab'); };
+  // By arrival at first: everyone came today, so a later From leaves nobody, whether they have a leaving date or not
+  const all = page.getByText('3 requests, 4 people');
+  await till('From date', 1);
+  await expect(page.getByText('No request matches')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(all).toBeVisible();
+  // From the calendar, with the mouse
+  for (const label of ['From date', 'To date']) {
+    await page.getByRole('button', { name: `Open the calendar for ${label}` }).click();
+    await page.getByRole('dialog', { name: `Calendar for ${label}` }).getByRole('button', { name: 'Today', exact: true }).click();
+    await expect(page.getByLabel(label, { exact: true })).toHaveValue(showDate(today()));
+  }
+  await expect(all).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  // A short date and Enter
+  await page.getByLabel('From date', { exact: true }).pressSequentially(showDate(addDays(today(), 1)).replace(/\d\d(\d\d)$/, '$1'));
+  await page.getByLabel('From date', { exact: true }).press('Enter');
+  await expect(page.getByText('No request matches')).toBeVisible();
+  // Leaving: only Hetal has a day
+  await choose(page, 'Dates are for', 'Leaving');
+  await expect(page.getByText('1 request, 1 person')).toBeVisible();
+  // Staying: Hetal left on the second day
+  await choose(page, 'Dates are for', 'Staying');
+  await expect(all).toBeVisible();
   await till('From date', 3);
-  await expect(page.getByText('3 requests, 3 people')).toBeVisible(); // Hetal left on the second day
+  await expect(page.getByText('3 requests, 3 people')).toBeVisible();
   await expect(family).not.toContainText('Hetal Rana');
   await expect(page.getByRole('row', { name: /^Family of Kiran Rana/ }).first()).toContainText('1 of 2');
   await shot('requests-dates');
-  await till('From date', 1);
-  await expect(page.getByText('3 requests, 4 people')).toBeVisible();
+  await choose(page, 'Dates are for', 'Asked on');
+  await expect(page.getByText('No request matches')).toBeVisible();
+  await choose(page, 'Dates are for', 'Arriving');
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await till('To date', -1);
   await expect(page.getByText('No request matches')).toBeVisible();
