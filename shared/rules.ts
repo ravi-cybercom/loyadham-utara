@@ -877,8 +877,11 @@ export const noUses = (): Uses => ({ roomTypes: {}, maintCategories: {}, bedding
 export const usedBy = (uses: Partial<Record<UsedBy, number>> = {}): string => (['room', 'ticket', 'booking', 'lot'] as const)
   .filter(k => uses[k]).map(k => `${uses[k]} ${k === 'lot' ? (uses[k] === 1 ? 'lot of stock' : 'lots of stock') : uses[k] === 1 ? k : `${k}s`}`).join(' and ');
 
+/** Bedding can leave the list at any time: whoever has some keeps it until it is back, and old bookings still show it. */
+export const canGo = (key: ListKey) => key === 'beddingKinds';
+
 export function checkUnused(change: ListChange, uses: Uses) {
-  const by = change.step === 'remove' && usedBy(uses[change.key][change.name]);
+  const by = change.step === 'remove' && !canGo(change.key) && usedBy(uses[change.key][change.name]);
   if (by) throw new HttpError(409, `${change.name} is used by ${by}, so it can’t be removed. You can rename it.`);
 }
 

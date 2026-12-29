@@ -249,7 +249,9 @@ function copyInto(store: Store, user: User, to: Data, from: unknown, staff: bool
   to.rooms.push(...rooms);
   if (isNew) to.settings = structuredClone(source.settings);
   else Object.assign(to.settings, joinLists(to.settings, source.settings), { upi: to.settings.upi.id ? to.settings.upi : { ...source.settings.upi } });
-  if (source.lots.length && !to.lots.length) to.lots = [{ id: newId(), date: today(), note: '', createdBy: user.email, items: stockOf(source.lots) }];
+  // Without the kinds that left its list
+  const stock = Object.fromEntries(Object.entries(stockOf(source.lots)).filter(([kind]) => source.settings.beddingKinds.includes(kind)));
+  if (beddingCount(stock) && !to.lots.length) to.lots = [{ id: newId(), date: today(), note: '', createdBy: user.email, items: stock }];
   const people = staff ? source.staff.filter(p => !to.staff.some(x => x.name.toLowerCase() === p.name.toLowerCase())).map(p => ({ ...p, id: newId() })) : [];
   to.staff.push(...people);
   log({ data: to, user }, 'copy_event', 'events', to.id, source.name);

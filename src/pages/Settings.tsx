@@ -1,11 +1,11 @@
 import { lazy, Suspense, useState } from 'react';
 import { Check, ChevronDown, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { upiLink, usedBy, type ListKey, type Uses } from '../../shared/rules';
+import { canGo, upiLink, usedBy, type ListKey, type Uses } from '../../shared/rules';
 import type { AuditEntry, Settings as SettingsData } from '../../shared/types';
 import LangSwitch from '../components/LangSwitch';
 import { toast } from '../components/toast';
-import { Button, Editable, IconButton, Loaded, Notice, PageHead, Segments, Switch, TextField, useAction } from '../components/ui';
+import { Button, Confirm, Editable, IconButton, Loaded, Notice, PageHead, Segments, Switch, TextField, useAction } from '../components/ui';
 import { api } from '../lib/api';
 import { refresh, useApi } from '../lib/data';
 import { useCan } from '../lib/session';
@@ -112,20 +112,23 @@ function BedsByDate({ on }: { on: boolean }) {
   );
 }
 
-/** Each change saves at once, so there is no Save button to forget. What is in use can get another name, but can't go. */
+/** Each change saves at once, so there is no Save button to forget. What is in use can get another name, but only bedding can go then. */
 function ListEditor({ list, title, note, one, items, uses, empty }: {
   list: ListKey; title: string; note: string; one: string; items: string[]; uses?: Uses; /** what an empty list says; without it, one entry must stay */ empty?: string;
 }) {
   const [text, setText] = useState('');
   const [renaming, setRenaming] = useState({ item: '', to: '' });
+  const [removing, setRemoving] = useState('');
   const { busy, error, setError, run } = useAction();
-  const save = (change: { add: string } | { remove: string } | { rename: string; to: string }, done: string) => run(async () => {
+  const send = async (change: { add: string } | { remove: string } | { rename: string; to: string }, done: string) => {
     await api('PUT', '/api/settings', { key: list, ...change });
     if ('add' in change) setText('');
     if ('rename' in change) setRenaming({ item: '', to: '' });
     refresh();
     toast(done);
-  });
+  };
+  const save = (...change: Parameters<typeof send>) => run(() => send(...change));
+  const inUse = uses?.[list][removing];
   const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
   const taken = (name: string, except = '') => items.some(i => i !== except && i.toLowerCase() === name.toLowerCase());
   const add = () => {
@@ -168,7 +171,7 @@ function ListEditor({ list, title, note, one, items, uses, empty }: {
                     <span className="text-[14px] text-muted">{!uses ? '' : by ? `Used by ${by}` : last ? 'One must stay in the list' : 'Not used yet'}</span>
                   </div>
                   <IconButton icon={Pencil} label={`Rename ${item}`} disabled={busy} onClick={() => { setError(''); setRenaming({ item, to: item }); }} />
-                  {uses && !by && !last && <IconButton icon={Trash2} label={`Remove ${item}`} disabled={busy} onClick={() => save({ remove: item }, `${item} is removed`)} />}
+                  {uses && (!by || canGo(list)) && !last && <IconButton icon={Trash2} label={`Remove ${item}`} disabled={busy} onClick={() => { setError(''); if (by) setRemoving(item); else void save({ remove: item }, `${item} is removed`); }} />}
                 </div>
               )}
             </li>
@@ -179,6 +182,15 @@ function ListEditor({ list, title, note, one, items, uses, empty }: {
         <input className="input" aria-label={`New ${one}`} placeholder={`New ${one}`} maxLength={30} value={text} onChange={e => setText(e.target.value)} />
         <Button type="submit" icon={Plus} busy={busy} disabled={!text.trim()}>Add</Button>
       </form>
+      {removing && (
+        <Confirm title={`Remove ${removing}?`} action="Remove" look="danger" onClose={() => setRemoving('')} onConfirm={() => send({ remove: removing }, `${removing} is removed`)}>
+          <div className="space-y-2">
+            <p>New bookings and check-in won’t ask for it any more.</p>
+            {inUse?.lot && <p>Its stock no longer shows in Services. It comes back if you add the same name again.</p>}
+            {inUse?.booking && <p>Bookings that had it keep it. Services shows it until every guest has given it back.</p>}
+          </div>
+        </Confirm>
+      )}
     </section>
   );
 }
