@@ -117,6 +117,9 @@ export const GU: Record<string, string> = {
   '{a} isn’t in this event’s service kinds. Add it in Settings, or load the page again.': '{1} આ ઇવેન્ટના સેવાના પ્રકારમાં નથી. સેટિંગ્સમાં ઉમેરો, અથવા પેજ ફરી લોડ કરો.',
   'This list can have at most {n} entries': 'આ યાદીમાં વધુમાં વધુ {1} હોઈ શકે', 'This page is out of date. Please load it again.': 'આ પેજ જૂનું છે. ફરી લોડ કરો.', '{a} is no longer in the list. Please load the page again.': '{1} હવે યાદીમાં નથી. પેજ ફરી લોડ કરો.',
   '{a} is used by {a}, so it can’t be removed. You can rename it.': '{1} વપરાય છે ({2}), એટલે કાઢી શકાશે નહીં. તમે નામ બદલી શકો છો.', '{n} lot(s) of stock': 'સ્ટોકના {1} લોટ', '{n} booking(s) and {n} lot(s) of stock': '{1} બુકિંગ અને સ્ટોકના {2} લોટ', '{n} ticket(s)': '{1} ટિકિટ',
+  'New bookings and check-in won’t ask for it any more.': 'નવા બુકિંગ અને ચેક-ઇનમાં હવે તે પુછાશે નહીં.',
+  'Its stock no longer shows in Services. It comes back if you add the same name again.': 'તેનો સ્ટોક હવે સેવાઓમાં દેખાશે નહીં. એ જ નામ ફરી ઉમેરશો તો પાછો દેખાશે.',
+  'Bookings that had it keep it. Services shows it until every guest has given it back.': 'જે બુકિંગમાં તે હતું તેમાં રહેશે. બધા મહેમાન પાછું આપે ત્યાં સુધી સેવાઓમાં દેખાશે.',
   'Used by {a}': 'વપરાય છે: {1}', 'Not used yet': 'હજી વપરાયું નથી', 'One must stay in the list': 'યાદીમાં એક રહેવું જોઈએ', 'Rename {a}': '{1}નું નામ બદલો', 'New name for {a}': '{1} માટે નવું નામ', 'Save the new name of {a}': '{1}નું નવું નામ સેવ કરો', 'Keep the old name': 'જૂનું નામ રાખો', '{a} is now called {a}': '{1}નું નામ હવે {2} છે',
   'added to the lists in Settings': 'સેટિંગ્સની યાદીમાં ઉમેર્યું', 'renamed in Settings': 'સેટિંગ્સમાં નામ બદલ્યું', 'removed from the lists in Settings': 'સેટિંગ્સની યાદીમાંથી કાઢ્યું',
 

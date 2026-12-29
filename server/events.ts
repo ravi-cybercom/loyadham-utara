@@ -82,12 +82,12 @@ async function copyInto(db: Db, user: User, to: string, from: unknown, staff: bo
      ON CONFLICT (event_id, number) DO NOTHING`, [source, to]);
   // An event that is under way keeps its lists, and gets what the rooms and bedding from the other one need
   await storeAll(db, to, isNew ? theirs : { ...joinLists(ours, theirs), upi: ours.upi.id ? ours.upi : theirs.upi });
-  // All of its bedding goes along as the first lot
+  // All of its bedding goes along as the first lot, without the kinds that left its list
   await db.query(
     `INSERT INTO bedding_lots (event_id, items, created_by)
      SELECT $2, jsonb_object_agg(kind, n), $3 FROM (
-       SELECT kind, SUM(n::int) AS n FROM bedding_lots, jsonb_each_text(items) AS x(kind, n) WHERE event_id = $1 GROUP BY kind) stock
-     WHERE NOT EXISTS (SELECT 1 FROM bedding_lots WHERE event_id = $2) HAVING COUNT(*) > 0`, [source, to, user.email]);
+       SELECT kind, SUM(n::int) AS n FROM bedding_lots, jsonb_each_text(items) AS x(kind, n) WHERE event_id = $1 AND kind = ANY($4) GROUP BY kind) stock
+     WHERE NOT EXISTS (SELECT 1 FROM bedding_lots WHERE event_id = $2) HAVING COUNT(*) > 0`, [source, to, user.email, theirs.beddingKinds]);
   const people = staff ? await db.query(
     `INSERT INTO staff (event_id, name, role, department, email, phone, shift, status, join_date)
      SELECT $2, name, role, department, email, phone, shift, status, join_date FROM staff s WHERE event_id = $1

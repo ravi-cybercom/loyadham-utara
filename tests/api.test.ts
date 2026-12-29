@@ -818,9 +818,8 @@ describe.each(backends)('%s', (name, make) => {
     expect((await here('POST', '/api/bookings/import', { rows: [{ roomNo: 'BK-1', guestName: 'Filed too', arrive: now, bedding: { Pillow: 1, 'Mosquito net': '' } }] })).saved).toBe(1);
     await here('POST', '/api/bedding', { items: { Pillow: 20 } });
 
-    // In use: it can't go, and a new name shows everywhere at once
+    // In use: a new name shows everywhere at once
     expect((await here('GET', '/api/settings/uses')).beddingKinds).toEqual({ Pillow: { booking: 2, lot: 1 }, 'Mosquito net': { booking: 1 } });
-    expect(await set({ remove: 'Pillow' })).toMatchObject({ status: 409, body: { error: 'Pillow is used by 2 bookings and 1 lot of stock, so it can’t be removed. You can rename it.' } });
     expect((await set({ rename: 'Pillow', to: 'mosquito NET' })).status).toBe(409);
     expect((await set({ rename: 'Pillow', to: 'Cushion' })).body.value).toEqual(['Cushion', 'Mosquito net']);
     expect(await here('GET', '/api/bedding')).toMatchObject({ stock: { Cushion: 20 }, out: { Cushion: 2, 'Mosquito net': 1 } });
@@ -833,6 +832,25 @@ describe.each(backends)('%s', (name, make) => {
     expect((await set({ remove: 'Sheet' })).body.value).toEqual(['cushion', 'Mosquito net']);
     for (let i = 3; i <= 10; i++) expect((await set({ add: `Kind ${i}` })).status).toBe(200);
     expect((await set({ add: 'Eleventh' })).status).toBe(400);
+
+    // One that guests have can go too. They keep it until it is back, and new bookings can't have it.
+    for (let i = 3; i <= 10; i++) await set({ remove: `Kind ${i}` });
+    await here('POST', '/api/bedding', { items: { cushion: 1, 'Mosquito net': 5 } });
+    const late = await here('POST', '/api/bookings', guest({ roomNo: 'BK-1', guestName: 'Late Guest', bedding: { cushion: 2, 'Mosquito net': 1 } }));
+    expect((await set({ remove: 'cushion' })).body.value).toEqual(['Mosquito net']);
+    expect((await api.call('owner', 'POST', '/api/bookings', guest({ roomNo: 'BK-1', bedding: { cushion: 1 } }), event.id)).status).toBe(400);
+    expect((await here('GET', '/api/bedding')).out).toEqual({ cushion: 2, 'Mosquito net': 1 });
+    expect((await here('PUT', `/api/bookings/${late.id}`, { notes: 'By the door' })).bedding).toEqual({ cushion: 2, 'Mosquito net': 1 });
+    expect((await here('POST', `/api/bookings/${late.id}/check-out`, { missing: { cushion: 1 } })).owes).toEqual({ cushion: 1 });
+    await here('POST', `/api/bookings/${late.id}/bedding-back`);
+    // Its stock doesn't go along to another event, and is there again when the kind is
+    const after = await ok('owner', 'POST', '/api/events', { name: 'After it', place: 'Surat', startDate: now, endDate: now });
+    await ok('owner', 'POST', `/api/events/${after.id}/copy`, { from: event.id });
+    expect((await ok('owner', 'GET', '/api/settings', undefined, after.id)).beddingKinds).toEqual(['Mosquito net']);
+    expect((await ok('owner', 'GET', '/api/bedding', undefined, after.id)).stock).toEqual({ 'Mosquito net': 5 });
+    await ok('owner', 'DELETE', `/api/events/${after.id}`, { name: after.name });
+    expect((await set({ add: 'cushion' })).body.value).toEqual(['Mosquito net', 'cushion']);
+    expect((await here('GET', '/api/bedding')).stock).toEqual({ cushion: 21, 'Mosquito net': 5 });
 
     // Another event takes the list and the stock over
     const next = await ok('owner', 'POST', '/api/events', { name: 'Next one', place: 'Surat', startDate: now, endDate: now });

@@ -283,11 +283,10 @@ test('each event has its own bedding, or none', async ({ page }) => {
   await dialog(page).getByRole('button', { name: 'Add stock' }).click();
   await expect(page.getByRole('region', { name: 'Mosquito net' })).toContainText('left of 20');
 
-  // What is in use can get another name, and what isn't can go
+  // What is in use can get another name
   await open(page, '/settings', 'Settings');
   await expect(page.getByRole('button', { name: 'Rename Pillow' })).toBeVisible();
   await expect(page.getByText(/^Used by \d+ bookings and 3 lots of stock$/).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Remove Pillow' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Rename Mosquito net' }).click();
   await page.getByRole('textbox', { name: 'New name for Mosquito net' }).fill('Net');
   await page.getByRole('textbox', { name: 'New name for Mosquito net' }).press('Enter');
@@ -305,6 +304,29 @@ test('each event has its own bedding, or none', async ({ page }) => {
   await expect(page.getByText(/Net Guest is checked out/)).toBeVisible();
   await open(page, '/services?tab=bedding', 'Services');
   await expect(page.getByRole('region', { name: 'Net', exact: true })).toContainText('left of 20');
+
+  // Bedding can go at any time, also when there is stock of it or a guest had it
+  await open(page, '/settings', 'Settings');
+  await page.getByRole('button', { name: 'Remove Net' }).click();
+  await expect(dialog(page)).toContainText('New bookings and check-in won’t ask for it any more.');
+  await page.screenshot({ path: `screens/${test.info().project.name}/remove-bedding.jpg`, type: 'jpeg', scale: 'css' });
+  await dialog(page).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('Net is removed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename Net' })).toHaveCount(0);
+  for (const kind of ['Mattress', 'Pillow', 'Blanket']) {
+    await page.getByRole('button', { name: `Remove ${kind}` }).click();
+    await dialog(page).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.getByText(`${kind} is removed`)).toBeVisible();
+  }
+  await expect(page.getByText('No bedding for this event')).toBeVisible();
+  await open(page, '/bookings', 'Bookings');
+  await expect(page.getByLabel('Guest’s name')).toBeVisible();
+  await expect(page.getByText('Bedding given')).toHaveCount(0);
+  await open(page, '/services?tab=bedding', 'Services');
+  await expect(page.getByRole('region', { name: 'Net', exact: true })).toHaveCount(0);
+  // Guests in this event still have some
+  await expect(page.getByRole('region', { name: 'Pillow' })).toContainText('with guests');
+  await page.screenshot({ path: `screens/${test.info().project.name}/bedding-gone.jpg`, type: 'jpeg', scale: 'css', fullPage: true });
 
   // An event that never had any
   await changeEvent(page, 'Youth shibir');
