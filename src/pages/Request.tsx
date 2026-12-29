@@ -29,7 +29,6 @@ export default function Request() {
         </div>
       </header>
       <main className="mx-auto max-w-[1440px] px-5 py-7 lg:px-10 lg:py-10">
-        <h1 className="mb-1 text-[28px] lg:text-[34px]">Ask for a room</h1>
         <Loaded state={state}>{page => <Form page={page} token={token} />}</Loaded>
       </main>
     </div>
@@ -48,18 +47,22 @@ function Form({ page, token }: { page: RequestPage; token: string }) {
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const { busy, error, run } = useAction();
 
-  if (sent) return (
-    <div role="status" className="card mt-5 p-6 lg:p-10">
+  const event = <>
+    <h1 className="text-[28px] lg:text-[34px]" translate="no">{page.name}</h1>
+    <p className="mt-1 mb-5 text-muted"><span translate="no">{page.place}</span>, {showDays(page.startDate, page.endDate)}</p>
+  </>;
+  if (sent) return <>{event}
+    <div role="status" className="card p-6 lg:p-10">
       <CheckCircle2 size={36} className="mb-3 text-(--green)" aria-hidden />
       <h2 className="text-[21px]">Your request is sent</h2>
       <p className="mt-2">This isn’t a booking yet. The team will answer you on {form.contact}.</p>
       <Button className="mt-6" onClick={() => { setSent(false); setForm(blank); setAnswers({}); setPeople([]); setSame(ALL_SAME); }}>Send another request</Button>
     </div>
-  );
+  </>;
   const { guestName, gender, ageCategory, ...rest } = form;
   const asks = page.form;
   return <>
-    <p className="mb-5 text-muted"><strong className="text-ink" translate="no">{page.name}</strong>, <span translate="no">{page.place}</span>, {showDays(page.startDate, page.endDate)}</p>
+    {event}
     {asks.note && <p className="mb-5 rounded-[14px] bg-sunken px-5 py-4 whitespace-pre-line [overflow-wrap:anywhere]" translate="no">{asks.note}</p>}
     <form className="card grid grid-cols-2 gap-x-3 gap-y-4 p-5 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-5 lg:p-8" onSubmit={e => {
       e.preventDefault();

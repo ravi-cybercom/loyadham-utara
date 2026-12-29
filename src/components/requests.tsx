@@ -2,8 +2,8 @@
 import { Fragment, useState } from 'react';
 import { CheckCircle2, ChevronRight, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { showDate, showNear } from '../../shared/dates';
-import { MAX_QUESTIONS, nightsOf, rupees, staysWithin } from '../../shared/rules';
+import { showDate, showNear, today } from '../../shared/dates';
+import { fitsDates, MAX_QUESTIONS, nightsOf, rupees, type DatesFor } from '../../shared/rules';
 import type { Ask, Booking, Question, GuestRequest, RequestForm, Requests, RoomWithCounts } from '../../shared/types';
 import { t } from '../i18n';
 import { api } from '../lib/api';
@@ -14,7 +14,7 @@ import { whatsApp } from '../lib/whatsapp';
 import { BadgeField, useBadges } from './badge';
 import { useForceable, WhatsAppLink } from './bookings';
 import { roomsOf } from './family';
-import { DateField, Filter, SearchBox } from './fields';
+import { DateField, Filter, SearchBox, SelectField } from './fields';
 import { NOT_PAID, type Pay, payBody, PaymentFields, payNote } from './payments';
 import { RoomPlanFields, useRoomPlan } from './roomplan';
 import { toast } from './toast';
@@ -47,6 +47,11 @@ type Kind = (typeof KINDS)[number]['value'];
 const NO_CITY = '-';
 const cityKey = (r: GuestRequest) => r.city.toLowerCase() || NO_CITY;
 const PER_PAGE = 50;
+const DATES_FOR: { value: DatesFor; label: string }[] = [
+  { value: 'arrive', label: 'Arriving' }, { value: 'leave', label: 'Leaving' }, { value: 'stay', label: 'Staying' }, { value: 'asked', label: 'Asked on' },
+];
+/** The day it was sent, in India */
+const askedOn = (r: GuestRequest) => today(new Date(r.createdAt));
 const NO_FILTER = { city: '', q: '', from: '', to: '' };
 type People = GuestRequest['people'];
 
@@ -63,7 +68,7 @@ const MakeUp = ({ of }: { of: People }) => makeUp(of).map((m, i) => <span key={m
 /** Everything guests asked for, in one table. The new ones come first, since they wait for an answer. */
 export function RequestList({ data: { open, requests }, rooms }: { data: Requests; rooms: RoomWithCounts[] }) {
   const owner = useCan(ROUTES['PUT /api/requests/link']);
-  const [f, setF] = useState({ kind: 'All' as Kind, ...NO_FILTER });
+  const [f, setF] = useState({ kind: 'All' as Kind, by: 'arrive' as DatesFor, ...NO_FILTER });
   const [page, setPage] = useState(1);
   const set = (patch: Partial<typeof f>) => { setF({ ...f, ...patch }); setPage(1); };
   const [approving, setApproving] = useState<GuestRequest | null>(null);
@@ -73,8 +78,8 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
   const toggle = (id: string) => setOpened(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   const [approved, setApproved] = useState<Booking[]>([]);
 
-  // With dates, only those who stay on those days are left of a family, and every count goes by them
-  const shown = new Map(requests.map(r => [r.id, r.people.filter(p => staysWithin(p, f.from, f.to))]));
+  // With dates, only those who fit them are left of a family, and every count goes by them
+  const shown = new Map(requests.map(r => [r.id, r.people.filter(p => fitsDates(p, askedOn(r), f.by, f.from, f.to))]));
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const inTime = requests.filter(r => {
     const all = `${r.people.map(p => `${p.guestName} ${p.contact}`).join(' ')} ${r.contact} ${r.city} ${r.roomNo}`.toLowerCase();
@@ -101,11 +106,12 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
         <Segments<Kind> label="Which requests" value={f.kind} onChange={kind => set({ kind })} options={KINDS.map(({ value, label }) => ({ value, label, count: of(value).length }))} />
         <SearchBox label="Name, phone or city" className="min-w-0 flex-1 basis-56" value={f.q} onChange={q => set({ q })} />
       </div>
-      <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
-        <DateField label="From date" max={f.to} value={f.from} onChange={from => set({ from })} />
-        <DateField label="To date" min={f.from} value={f.to} onChange={to => set({ to })} />
+      <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-4 xl:grid-cols-5">
         <Filter label="City" all="All cities" value={city} onChange={v => set({ city: v })}
           options={[...cities].sort(([a, x], [b, y]) => Number(a === NO_CITY) - Number(b === NO_CITY) || x.name.localeCompare(y.name)).map(([value, c]) => ({ value, label: `${c.name} (${c.n})` }))} />
+        <SelectField<DatesFor> label="Dates are for" options={DATES_FOR} value={f.by} onChange={by => set({ by })} />
+        <DateField label="From date" max={f.to} value={f.from} onChange={from => set({ from })} />
+        <DateField label="To date" min={f.from} value={f.to} onChange={to => set({ to })} />
         {filtered && <Button icon={X} className="justify-self-start" onClick={() => set(NO_FILTER)}>Clear filters</Button>}
       </div>
       <div className="card overflow-hidden">
@@ -301,7 +307,7 @@ function Row({ request: r, people, open, onToggle, act, onSee }: { request: Gues
       <td data-label="Family"><div className="max-md:flex max-md:gap-x-1.5"><div className="whitespace-nowrap"><strong>{n}</strong>{n < r.people.length && <span className="text-muted">{` of ${r.people.length}`}</span>}</div><div className="text-[13px] whitespace-nowrap text-muted"><MakeUp of={people} /></div></div></td>
       <td data-label="Arrives" className="whitespace-nowrap">{showDate(arrive)}</td>
       <td data-label="Leaves" className={`whitespace-nowrap ${leave ? '' : 'max-md:hidden'}`}>{leave ? showDate(leave) : <span className="text-muted">–</span>}</td>
-      <td data-label="Asked on" className="whitespace-nowrap">{showDate(r.createdAt.slice(0, 10))}</td>
+      <td data-label="Asked on" className="whitespace-nowrap">{showDate(askedOn(r))}</td>
       <td data-label="Status" className="side"><RequestChip of={r} /></td>
       <td className={`actions ${r.status === 'Approved' ? 'max-md:hidden' : ''}`}><div className="flex items-center gap-2 md:justify-end"><Steps request={r} act={act} /></div></td>
     </tr>
@@ -340,7 +346,7 @@ function RequestDialog({ request: r, act, onClose }: { request: GuestRequest; ac
         {r.roomType && <p className="text-[14px]">Would like {r.roomType}</p>}
         <Answers of={r.answers} />
         {r.notes && <p className="text-[14px] whitespace-pre-line [overflow-wrap:anywhere]" translate="no">{r.notes}</p>}
-        <p className="text-[13px] text-muted">Sent {showDate(r.createdAt.slice(0, 10))}{r.handledBy && `, answered by ${who(r.handledBy)}`}</p>
+        <p className="text-[13px] text-muted">Sent {showDate(askedOn(r))}{r.handledBy && `, answered by ${who(r.handledBy)}`}</p>
       </div>
     </Dialog>
   );

@@ -950,8 +950,18 @@ export const requestBooking = (r: RequestFields, body: Body): Body => {
   };
 };
 
-/** Whether someone stays on any of these days. The day they leave counts too, and without one they are still there. */
-export const staysWithin = (p: Pick<Asking, 'arrive' | 'leave'>, from: string, to: string) => (!to || p.arrive <= to) && (!from || !p.leave || p.leave >= from);
+/** What the dates above the list of requests are about */
+export type DatesFor = 'arrive' | 'leave' | 'stay' | 'asked';
+/**
+ * Whether someone on a request fits the dates, both ends included. An empty date has no limit.
+ * With "stay", someone without a leaving date is there from their arrival on.
+ */
+export function fitsDates(p: Pick<Asking, 'arrive' | 'leave'>, asked: string, by: DatesFor, from: string, to: string): boolean {
+  if (!from && !to) return true;
+  if (by === 'stay') return (!to || p.arrive <= to) && (!from || !p.leave || p.leave >= from);
+  const day = by === 'asked' ? asked : p[by];
+  return !!day && (!from || day >= from) && (!to || day <= to);
+}
 
 export const requestPage = ({ name, place, startDate, endDate }: EventInfo, form: RequestForm): RequestPage => ({ name, place, startDate, endDate, form });
 

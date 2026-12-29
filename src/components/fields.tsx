@@ -293,7 +293,8 @@ function readDate(text: string, shortYear: boolean): string | null {
 /** Puts the slashes in, so a phone's number keys are enough. */
 function withSlashes(text: string, before: string): string {
   if (text.length <= before.length || !/^[\d/.\- ]*$/.test(text) || /^\d{4}-/.test(text)) return text;
-  return text.replace(/[.\- ]/g, '/')
+  // Someone who types the slash too gets one, not two
+  return text.replace(/[.\- ]/g, '/').replace(/\/{2,}/g, '/')
     .replace(/^(\d)\//, '0$1/').replace(/^(\d\d)\/(\d)\//, '$1/0$2/')
     .replace(/^(\d\d)(?=\d)/, '$1/').replace(/^(\d\d\/\d\d)(?=\d)/, '$1/')
     .replace(/^(\d\d|\d\d\/\d\d)$/, '$1/').slice(0, 10);
@@ -332,7 +333,12 @@ export function DateField({ label, hint, wide, value, onChange, min, max, requir
             const date = readDate(next, false);
             if (date) { setText(null); onChange(date); } else { setText(next); if (!next) onChange(''); }
           }}
-          onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen('calendar'); } }} />
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setOpen('calendar'); }
+            // 1/1/27 is a date once they say they're done
+            const date = e.key === 'Enter' && text && readDate(text, true);
+            if (date) { setText(null); onChange(date); setOpen(null); }
+          }} />
         <button type="button" className="absolute top-0 right-0 grid size-11 place-items-center rounded-[11px] text-muted hover:text-ink" aria-label={`Open the calendar for ${label}`} aria-expanded={!!open}
           onClick={() => { if (open) close(true); else setOpen('calendar'); }}><CalendarDays size={18} aria-hidden /></button>
         {open && <Calendar anchor={box} label={label} value={value} min={min} max={max} focus={open === 'calendar'} onPick={pick} clear={!required} />}
