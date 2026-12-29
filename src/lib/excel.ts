@@ -66,6 +66,20 @@ export const staffSheet = (list: StaffMember[]) => sheet<StaffMember>('Staff', [
   ['Name', 26, s => s.name], ['Job', 20, s => s.role], ['Department', 18, s => s.department], ['Phone', 16, s => s.phone], ['Email', 28, s => s.email],
   ['Shift', 10, s => t(s.shift)], ['Status', 11, s => t(s.status)], ['Joined on', 13, s => day(s.joinDate)],
 ], list);
+/** One person on a request */
+export interface Asked { r: GuestRequest; p: Asking }
+const asked = (r: GuestRequest) => today(new Date(r.createdAt));
+export const requestSheet = (list: Asked[], who: Who) => sheet<Asked>('Requests', [
+  ['Guest name', 26, x => x.p.guestName], ['Relation', 16, x => t(x.p.relation || (x.p === x.r.people[0] ? 'Main guest' : ''))], ['Main guest', 26, x => x.r.people[0].guestName], ['Gender', 10, x => t(x.p.gender)], ['Age group', 11, x => t(x.p.ageCategory)],
+  ['City', 16, x => x.r.city], ['Phone', 16, x => x.p.contact || x.r.contact], ['Arrives on', 13, x => day(x.p.arrive)], ['Leaves on', 13, x => day(x.p.leave)], ['Status', 13, x => t(x.r.status)],
+  ['Room number', 14, x => x.r.roomNo], ['Asked on', 13, x => day(asked(x.r))], ['Handled by', 24, x => x.r.handledBy && who(x.r.handledBy)], ['Notes', 30, x => x.r.notes], ['Answers', 40, x => x.r.answers.map(a => `${a.question} ${a.answer}`).join('\n')],
+], list);
+/** The same with what fits on paper: a family stays together, so its main guest stands above it */
+export const requestPaper = (list: Asked[]) => sheet<Asked>('Requests', [
+  ['Guest name', 24, x => x.p.guestName], ['Relation', 22, x => (x.p === x.r.people[0] ? t('Main guest') : `${t(x.p.relation || 'Family member')} (${x.r.people[0].guestName})`)], ['Gender', 9, x => t(x.p.gender)], ['Age group', 11, x => t(x.p.ageCategory)],
+  ['City', 14, x => x.r.city], ['Phone', 14, x => x.p.contact || x.r.contact], ['Arrives on', 12, x => day(x.p.arrive)], ['Leaves on', 12, x => day(x.p.leave)], ['Status', 11, x => t(x.r.status)], ['Room number', 13, x => x.r.roomNo],
+], list);
+
 /** `show` leaves out what the page doesn't show */
 export const roomGuestSheet = (rooms: RoomWithGuests[], show: { badge: boolean; payment: boolean }) => {
   const list = rooms.flatMap(r => r.guests.map(g => ({ r, g })));
@@ -122,9 +136,7 @@ export function backupSheets(b: Backup): Sheet[] {
       ['Not returned', 20, x => beddingText(x.owes, kinds)], ['Added on', 13, x => day(x.createdAt.slice(0, 10))], ['Added by', 24, x => who(x.createdBy)]], b.bookings),
     sheet<(typeof paid)[number]>('Payments', [['Date', 13, x => day(x.r.date)], ['Booking', 10, x => x.x.bookingId], ['Guest name', 26, x => x.x.guestName], ['Room number', 14, x => x.x.roomNo],
       ['Amount paid', 13, x => x.r.amount], ['Paid by', 10, x => x.r.via], ['Taken by', 24, x => x.r.by && who(x.r.by)]], paid),
-    sheet<{ r: GuestRequest; p: Asking }>('Requests', [['Asked on', 13, x => day(x.r.createdAt.slice(0, 10))], ['Guest name', 26, x => x.p.guestName], ['Relation', 16, x => t(x.p.relation ?? '')], ['Gender', 10, x => t(x.p.gender)], ['Age group', 11, x => t(x.p.ageCategory)],
-      ['City', 16, x => x.r.city], ['Phone', 16, x => x.p.contact || x.r.contact], ['Arrives on', 13, x => day(x.p.arrive)], ['Leaves on', 13, x => day(x.p.leave)], ['Status', 13, x => t(x.r.status)],
-      ['Room number', 14, x => x.r.roomNo], ['Handled by', 24, x => x.r.handledBy && who(x.r.handledBy)], ['Notes', 30, x => x.r.notes], ['Answers', 40, x => x.r.answers.map(a => `${a.question} ${a.answer}`).join('\n')]], b.requests.flatMap(r => r.people.map(p => ({ r, p })))),
+    requestSheet(b.requests.flatMap(r => r.people.map(p => ({ r, p }))), who),
     sheet<Ticket>('Services', [['Reported on', 13, x => day(x.dateReported)], ['Room number', 14, x => x.roomNo], ['Kind', 16, x => x.category], ['What’s wrong?', 36, x => x.description], ['Priority', 10, x => t(x.priority)], ['Status', 13, x => t(x.status)],
       ['Reported by', 22, x => x.reportedBy], ['Assigned to', 22, x => x.assignedTo], ['Work started', 13, x => day(x.startDate)], ['Work finished', 13, x => day(x.endDate)], ['Comments', 30, x => x.comments]], b.tickets),
     sheet<BeddingLot>('Bedding', [['Date', 13, x => day(x.date)], ...withOwn(s.beddingKinds, ...b.lots.map(x => x.items)).map((k): Column<BeddingLot> => [k, 12, x => x.items[k] ?? 0]), ['Notes', 30, x => x.note], ['Added by', 24, x => who(x.createdBy)]], b.lots),

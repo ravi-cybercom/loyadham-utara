@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import readExcel, { readSheet } from 'read-excel-file/node';
@@ -1227,6 +1228,28 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   await expect(page.getByText('2 requests, 3 people')).toBeVisible();
   await expect(page.getByRole('button', { name: 'See Jigar Soni’s request' })).toHaveCount(0);
   await expect(page.getByRole('row', { name: /Kiran Rana/ })).toContainText('1 man, 1 woman');
+  // The file holds what the filters leave, as Excel and as PDF
+  const get = async (kind: 'Excel' | 'PDF') => {
+    await page.getByRole('button', { name: 'Export' }).click();
+    await expect(dialog(page)).toContainText(/Only what the filters show: surat/i);
+    const saved = page.waitForEvent('download');
+    await dialog(page).getByRole('button', { name: kind }).click();
+    const file = await saved;
+    await expect(page.getByText('The file is in your downloads').last()).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    return file;
+  };
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `screens/${info.project.name}/export-dialog.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
+  await page.keyboard.press('Escape');
+  const [asked, totals] = await readExcel(await (await get('Excel')).path());
+  expect(asked.data.slice(1).map(x => x[0])).toEqual(['Mina Rana', 'Kiran Rana', 'Hetal Rana']);
+  expect(totals.data.slice(1).map(x => x.slice(0, 2))).toEqual([['People', 3], ['Requests', 2], ['Men', 2], ['Women', 1], ['Children', 0], ['Filters', 'Surat']].map(x => (x[1] === 'Surat' ? [x[0], expect.stringMatching(/surat/i)] : x)));
+  const pdf = await get('PDF');
+  expect(pdf.suggestedFilename()).toMatch(/^Test event Requests, \d{4}-\d\d-\d\d\.pdf$/);
+  expect(readFileSync(await pdf.path()).subarray(0, 5).toString()).toBe('%PDF-');
+  await pdf.saveAs(`screens/${info.project.name}/requests.pdfbin`);
   await page.getByRole('button', { name: 'See Kiran Rana’s request' }).click();
   await expect(dialog(page)).toContainText('Hetal Rana (Wife)');
   await page.keyboard.press('Escape');

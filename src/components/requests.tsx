@@ -1,12 +1,14 @@
 // What guests asked for on the public page, and the link to that page.
 import { Fragment, useState } from 'react';
-import { CheckCircle2, ChevronRight, Copy, ExternalLink, Inbox, Mail, MessageCircle, Phone, Plus, Trash2, X } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Copy, Download, FileSpreadsheet, FileText, ExternalLink, Inbox, Mail, MessageCircle, Phone, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../shared/access';
-import { showDate, showNear, today } from '../../shared/dates';
+import { showDate, showDays, showNear, today } from '../../shared/dates';
 import { fitsDates, MAX_QUESTIONS, nightsOf, rupees, type DatesFor } from '../../shared/rules';
 import type { Ask, Booking, Question, GuestRequest, RequestForm, Requests, RoomWithCounts } from '../../shared/types';
 import { t } from '../i18n';
 import { api } from '../lib/api';
+import { requestPaper, requestSheet, saveExcel, sheet, type Asked } from '../lib/excel';
+import { savePdf } from '../lib/pdf';
 import { refresh } from '../lib/data';
 import { useCan, useEvent } from '../lib/session';
 import { useWho } from '../lib/who';
@@ -77,6 +79,7 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => setOpened(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   const [approved, setApproved] = useState<Booking[]>([]);
+  const [exporting, setExporting] = useState(false);
 
   // With dates, only those who fit them are left of a family, and every count goes by them
   const shown = new Map(requests.map(r => [r.id, r.people.filter(p => fitsDates(p, askedOn(r), f.by, f.from, f.to))]));
@@ -95,6 +98,20 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
   const list = of(f.kind);
   const people = list.flatMap(r => shown.get(r.id)!);
   const filtered = !!(city || f.q || f.from || f.to);
+  const everyone = requests.flatMap(r => r.people);
+  const count = (from: People, of: (p: People[number]) => boolean) => from.filter(of).length;
+  const kinds: [string, (p: People[number]) => boolean][] = [
+    ['Men', p => p.ageCategory !== 'Child' && p.gender === 'Male'], ['Women', p => p.ageCategory !== 'Child' && p.gender === 'Female'],
+    ['Children', p => p.ageCategory === 'Child'], ['Others', p => p.ageCategory !== 'Child' && p.gender === 'Other'],
+  ];
+  /** What the filters leave, and how many there are without them */
+  const totals: [string, number, number][] = [
+    ['People', people.length, everyone.length], ['Requests', list.length, requests.length],
+    ...kinds.map(([label, of]): [string, number, number] => [label, count(people, of), count(everyone, of)]).filter(([label, , all]) => label !== 'Others' || all > 0),
+  ];
+  // What the file says it holds
+  const dates = f.from && f.to ? showDays(f.from, f.to) : f.from ? `from ${showDate(f.from)}` : f.to ? `until ${showDate(f.to)}` : '';
+  const chosen = [f.kind !== 'All' && t(f.kind), city && cities.get(city)!.name, dates && `${t(DATES_FOR.find(d => d.value === f.by)!.label)}: ${t(dates)}`, words.length && `“${f.q.trim()}”`].filter(x => typeof x === 'string' && x !== '');
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   const at = Math.min(page, pages);
   const act = { approve: setApproving, refuse: setRefusing };
@@ -115,11 +132,17 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
         {filtered && <Button icon={X} className="justify-self-start" onClick={() => set(NO_FILTER)}>Clear filters</Button>}
       </div>
       <div className="card overflow-hidden">
+        {requests.length > 0 && <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line px-5 py-4">
+          <p className="sr-only" role="status">{list.length === 1 ? '1 request' : `${list.length} requests`}, {people.length === 1 ? '1 person' : `${people.length} people`}</p>
+          {totals.map(([label, n, all], i) => (
+            <div key={label} className={i ? '' : 'max-sm:w-full'}>
+              <div className={`leading-tight font-semibold tracking-tight ${i ? 'text-[24px]' : 'text-[34px]'}`}>{n}{all > n && <span className="text-[15px] font-normal text-muted">{` of ${all}`}</span>}</div>
+              <div className="text-[14px] text-muted">{label}</div>
+            </div>
+          ))}
+          <Button icon={Download} className="sm:ml-auto" disabled={!list.length} onClick={() => setExporting(true)}>Export</Button>
+        </div>}
         {list.length ? <>
-          <div className="border-b border-line px-4 py-3" aria-live="polite">
-            <p className="font-semibold">{list.length === 1 ? '1 request' : `${list.length} requests`}, {people.length === 1 ? '1 person' : `${people.length} people`}</p>
-            <p className="text-[14px] text-muted"><MakeUp of={people} /></p>
-          </div>
           <Scroll label="Requests">
             <table className="table table-cards table-short">
               <thead><tr><th>Guest</th><th>City</th><th>Family</th><th>Arrives</th><th>Leaves</th><th>Asked on</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -131,6 +154,7 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
           ? <Empty icon={Inbox} title={filtered ? 'No request matches' : KINDS.find(k => k.value === f.kind)!.none}>{requests.length ? undefined : 'They show here as soon as someone sends the form.'}</Empty>
           : <Empty icon={Inbox} title="No requests yet">{owner ? 'Turn the page on under Form and link, then share its link.' : 'The page is off. An Owner can turn it on here.'}</Empty>}
       </div>
+      {exporting && <ExportDialog list={list.flatMap(r => shown.get(r.id)!.map(p => ({ r, p })))} totals={totals} chosen={chosen.join(', ')} onClose={() => setExporting(false)} />}
       {seen && !approving && !refusing && <RequestDialog request={seen} act={act} onClose={() => setSeeing('')} />}
       {approving && <ApproveDialog request={approving} rooms={rooms} onSaved={guests => { setApproved(guests); setSeeing(''); }} onClose={() => setApproving(null)} />}
       {refusing && (
@@ -141,6 +165,35 @@ export function RequestList({ data: { open, requests }, rooms }: { data: Request
         }}>They aren’t told by themselves. You can message them on WhatsApp afterwards.</Confirm>
       )}
     </div>
+  );
+}
+
+/** The list as the filters leave it, in a file to send to someone. */
+function ExportDialog({ list, totals, chosen, onClose }: { list: Asked[]; totals: [string, number, number][]; chosen: string; onClose: () => void }) {
+  const event = useEvent();
+  const who = useWho();
+  const { busy, error, run } = useAction();
+  const [what, setWhat] = useState('');
+  const file = `${event?.name} ${t('Requests')}`;
+  const save = (kind: string, make: () => Promise<void>) => { setWhat(kind); void run(async () => { await make(); toast('The file is in your downloads'); onClose(); }); };
+  return (
+    <Dialog title="Export requests" width={460} onClose={onClose}>
+      {error && <Notice tone="red">{error}</Notice>}
+      <p>{totals[1][1] === 1 ? '1 request' : `${totals[1][1]} requests`}, {totals[0][1] === 1 ? '1 person' : `${totals[0][1]} people`}</p>
+      <p className="mt-1 mb-5 text-[14px] text-muted [overflow-wrap:anywhere]">{chosen ? <>Only what the filters show: <span translate="no">{chosen}</span></> : 'Every request, as no filter is on'}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Button icon={FileSpreadsheet} busy={busy && what === 'excel'} disabled={busy} onClick={() => save('excel', () => saveExcel(file, [
+          requestSheet(list, who),
+          sheet<[string, string | number]>('Totals', [['Total', 24, x => t(x[0])], ['Number', 40, x => x[1]]], [...totals.map(([label, n]): [string, number] => [label, n]), ...(chosen ? [['Filters', chosen] as [string, string]] : [])]),
+        ]))}>Excel</Button>
+        <Button icon={FileText} busy={busy && what === 'pdf'} disabled={busy} onClick={() => save('pdf', () => savePdf(file, {
+          title: file, under: event ? `${event.place}, ${t(showDays(event.startDate, event.endDate))}` : '',
+          lines: [totals.map(([label, n]) => `${t(label)}: ${n}`).join('   '), chosen ? `${t('Filters')}: ${chosen}` : t('All requests')],
+          sheet: requestPaper(list), starts: list.map((x, i) => x.r !== list[i - 1]?.r),
+        }))}>PDF</Button>
+      </div>
+      <p className="mt-4 text-[13px] text-muted">The file holds names and phone numbers, so send it only to someone who needs them.</p>
+    </Dialog>
   );
 }
 

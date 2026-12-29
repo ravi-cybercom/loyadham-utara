@@ -212,6 +212,13 @@ test('every page in Gujarati', async ({ page }, info) => {
   const back = page.url();
   await go('/requests');
   await check('requests-table');
+  await page.getByRole('button', { name: 'એક્સપોર્ટ', exact: true }).click();
+  const pdf = page.waitForEvent('download');
+  await page.getByRole('dialog').getByRole('button', { name: 'PDF' }).click();
+  await (await pdf).saveAs(`screens/${info.project.name}/requests-gu.pdfbin`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'એક્સપોર્ટ', exact: true }).click();
+  await shot('export');
   await page.getByRole('button', { name: 'આશા પટેલ ની વિનંતી જુઓ' }).click();
   await shot('request');
   await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
