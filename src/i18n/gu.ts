@@ -246,6 +246,9 @@ export const GU: Record<string, string> = {
   'Please choose how {a} is related to you': '{1} સાથે તમારો સંબંધ પસંદ કરો', 'No city': 'શહેર નથી', Arrives: 'આગમન', Leaves: 'વિદાય', 'See {a}’s request': '{1} ની વિનંતી જુઓ', 'Would like {a}': '{1} જોઈએ છે',
   '{n} request(s), {n} people': '{1} વિનંતી, {2} લોકો', '{n} request(s), 1 person': '{1} વિનંતી, 1 વ્યક્તિ',
 
+  'from {a}': '{1} થી', 'until {a}': '{1} સુધી', People: 'લોકો', Children: 'બાળકો', Others: 'અન્ય', Export: 'એક્સપોર્ટ', 'Export requests': 'વિનંતીઓ એક્સપોર્ટ કરો', PDF: 'PDF', Totals: 'કુલ સંખ્યા', 'All requests': 'બધી વિનંતીઓ', 'Family member': 'પરિવારના સભ્ય', 'Made on': 'બનાવ્યું',
+  'The file is in your downloads': 'ફાઇલ તમારા ડાઉનલોડ્સમાં છે', 'Only what the filters show:': 'ફક્ત ફિલ્ટર બતાવે છે તે:', 'Every request, as no filter is on': 'બધી વિનંતીઓ, કારણ કે કોઈ ફિલ્ટર નથી', 'The PDF couldn’t be made': 'PDF બની શકી નહીં',
+  'The file holds names and phone numbers, so send it only to someone who needs them.': 'ફાઇલમાં નામ અને ફોન નંબર છે, એટલે જેને જરૂર હોય તેને જ મોકલો.',
   'Dates are for': 'તારીખ શેની', 'From date': 'તારીખથી', 'To date': 'તારીખ સુધી', 'Clear filters': 'ફિલ્ટર કાઢો', 'Family of {a}': '{1}નો પરિવાર', 'Open the family': 'પરિવાર ખોલો', 'Close the family': 'પરિવાર બંધ કરો', 'Main guest': 'મુખ્ય મહેમાન', ' of {n}': ' / {1}',
 
   // ── Questions of the Owner's own

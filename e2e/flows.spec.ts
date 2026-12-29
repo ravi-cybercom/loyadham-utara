@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import readExcel, { readSheet } from 'read-excel-file/node';
@@ -1227,6 +1228,28 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   await expect(page.getByText('2 requests, 3 people')).toBeVisible();
   await expect(page.getByRole('button', { name: 'See Jigar Soni’s request' })).toHaveCount(0);
   await expect(page.getByRole('row', { name: /Kiran Rana/ })).toContainText('1 man, 1 woman');
+  // The file holds what the filters leave, as Excel and as PDF
+  const get = async (kind: 'Excel' | 'PDF') => {
+    await page.getByRole('button', { name: 'Export' }).click();
+    await expect(dialog(page)).toContainText('Only what the filters show: City: Surat');
+    const saved = page.waitForEvent('download');
+    await dialog(page).getByRole('button', { name: kind }).click();
+    const file = await saved;
+    await expect(page.getByText('The file is in your downloads').last()).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    return file;
+  };
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `screens/${info.project.name}/export-dialog.jpg`, type: 'jpeg', quality: 60, scale: 'css' });
+  await page.keyboard.press('Escape');
+  const [asked, totals] = await readExcel(await (await get('Excel')).path());
+  expect(asked.data.slice(1).map(x => x[0])).toEqual(['Mina Rana', 'Kiran Rana', 'Hetal Rana']);
+  expect(totals.data.slice(1).map(x => x.slice(0, 2))).toEqual([['People', 3], ['Requests', 2], ['Men', 2], ['Women', 1], ['Children', 0], ['Filters', 'City: Surat']]);
+  const pdf = await get('PDF');
+  expect(pdf.suggestedFilename()).toMatch(/^Test event Requests, \d{4}-\d\d-\d\d\.pdf$/);
+  expect(readFileSync(await pdf.path()).subarray(0, 5).toString()).toBe('%PDF-');
+  await pdf.saveAs(`screens/${info.project.name}/requests.pdfbin`);
   await page.getByRole('button', { name: 'See Kiran Rana’s request' }).click();
   await expect(dialog(page)).toContainText('Hetal Rana (Wife)');
   await page.keyboard.press('Escape');
@@ -1297,6 +1320,26 @@ test('lists every request in one table, by city, and keeps the form light', asyn
   await dialog(page).getByRole('button', { name: 'Refuse Kiran Rana’s request' }).click();
   await dialog(page).getByRole('button', { name: 'Refuse', exact: true }).click();
   await expect(dialog(page).getByRole('link', { name: 'Tell them' })).toBeVisible();
+
+  // A long list goes on more pages
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('utara-test-data'))!;
+    const store = JSON.parse(localStorage.getItem(key)!);
+    const event = store.events.find((e: { requests: unknown[] }) => e.requests.length);
+    const family = event.requests.find((r: { people: unknown[] }) => r.people.length > 1);
+    for (let i = 0; i < 40; i++) event.requests.push({ ...family, id: `more-${i}`, notes: '' });
+    localStorage.setItem(key, JSON.stringify(store));
+  });
+  await page.reload();
+  await expect(page.getByText('43 requests, 84 people')).toBeVisible();
+  await page.getByRole('button', { name: 'Export' }).click();
+  await expect(dialog(page)).toContainText('Every request, as no filter is on');
+  const long = page.waitForEvent('download');
+  await dialog(page).getByRole('button', { name: 'PDF' }).click();
+  const file = await long;
+  const pages = Number(/\/Count (\d+)/.exec(readFileSync(await file.path()).toString('latin1'))![1]);
+  expect(pages).toBe(4);
+  await file.saveAs(`screens/${info.project.name}/requests-long.pdfbin`);
 });
 
 test('gives men and women of a family their own rooms and dates', async ({ page }) => {

@@ -13,7 +13,7 @@ async function collect(page: Page) {
     // Words that the test data holds only as field names or choices, so they must be translated
     for (const word of ['room', 'rooms', 'guest', 'booking', 'bookings', 'paid', 'status', 'notes', 'open', 'type', 'floor', 'price', 'staff', 'event', 'events', 'place', 'check', 'checked', 'in', 'out', 'reserved', 'cancelled',
       'contact', 'user', 'male', 'female', 'adult', 'child', 'gender', 'city', 'phone', 'email', 'walk', 'reservation', 'cash', 'capacity', 'today', 'reports', 'services', 'occupancy', 'history', 'details', 'mattress', 'pillow', 'blanket']) data.delete(word);
-    for (const word of ['excel', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'dd', 'mm', 'yyyy', 'name', 'bank', 'test', 'editor']) data.add(word);
+    for (const word of ['excel', 'pdf', 'whatsapp', 'upi', 'qr', 'xlsx', 'english', 'dd', 'mm', 'yyyy', 'name', 'bank', 'test', 'editor']) data.add(word);
     const seen = (globalThis as unknown as { seen: Set<string> }).seen;
     const texts: string[] = [document.title];
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -212,6 +212,13 @@ test('every page in Gujarati', async ({ page }, info) => {
   const back = page.url();
   await go('/requests');
   await check('requests-table');
+  await page.getByRole('button', { name: 'એક્સપોર્ટ', exact: true }).click();
+  const pdf = page.waitForEvent('download');
+  await page.getByRole('dialog').getByRole('button', { name: 'PDF' }).click();
+  await (await pdf).saveAs(`screens/${info.project.name}/requests-gu.pdfbin`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'એક્સપોર્ટ', exact: true }).click();
+  await shot('export');
   await page.getByRole('button', { name: 'આશા પટેલ ની વિનંતી જુઓ' }).click();
   await shot('request');
   await page.getByRole('button', { name: 'આશા પટેલની વિનંતી મંજૂર કરો' }).click();
