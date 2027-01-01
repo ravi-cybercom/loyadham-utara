@@ -1,0 +1,6 @@
+# No other site may show this one inside its own page, and search engines leave it out
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  X-Robots-Tag: noindex

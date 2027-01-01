@@ -43,18 +43,20 @@ Each payment is noted as cash or UPI, and the reports count them apart. With a U
 | --- | --- | --- |
 | Data | Made up, kept in one browser | Shared by everyone, in PostgreSQL |
 | Sign-in | Pick a test user | Email and password |
-| Needs | Only GitHub Pages | A free Neon project too |
+| Needs | Only Cloudflare Pages | A free Neon project too |
 
-GitHub Pages can only serve files, so the site there runs as the test version until Neon is connected.
+Cloudflare Pages only serves files here, so the site runs as the test version until Neon is connected.
 
 ## Put it online
 
-GitHub Pages serves the site, and [Neon](https://neon.com) holds the database and runs the server next to it. No password or connection string goes into this repository.
+[Cloudflare Pages](https://pages.cloudflare.com) serves the site, and [Neon](https://neon.com) holds the database and runs the server next to it. No password or connection string goes into this repository.
 
 1. **Neon:** make a project in Singapore (or N. Virginia, Ohio or Frankfurt, where Neon also runs servers). Open its **Integrations** page, press **Add** on the GitHub card and choose this repository. Neon then adds `NEON_API_KEY` and `NEON_PROJECT_ID` here by itself.
 2. **GitHub:** in **Settings > Secrets and variables > Actions**, add the secrets `OWNER_EMAIL` and `OWNER_PASSWORD` (at least 8 characters). They make the first Owner, who sets a new password at the first sign-in.
-3. **Pages:** in **Settings > Pages**, set **Source** to **GitHub Actions**. On GitHub's free plan the repository must be public.
+3. **Cloudflare:** make an API token with the permission **Account > Cloudflare Pages > Edit**. Add it in the same place as the secret `CLOUDFLARE_API_TOKEN`, and the account's ID as `CLOUDFLARE_ACCOUNT_ID`. The first run makes the project, named like this repository, and says its address.
 4. Run **Put online** under **Actions**, or push to `main`. It tests everything first and stops if anything fails.
+
+While the repository is public and **Settings > Pages** has **GitHub Actions** as its source, GitHub Pages gets the same site. In a private repository, GitHub's free plan has no Pages and about 2,000 minutes a month for **Actions**.
 
 Without step 1 the site runs as the test version, on made-up data.
 
