@@ -76,5 +76,6 @@ jobs:
           path: |
             screens
             playwright-report
-          retention-days: 7
+          # A private repository has 500 MB for these
+          retention-days: 1
           if-no-files-found: ignore

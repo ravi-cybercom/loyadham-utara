@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  // Relative addresses, so the site works at any path (GitHub Pages serves it from /loyadham-utara/)
+  // Relative addresses, so the site works at any path (Cloudflare serves it from /, GitHub Pages from /loyadham-utara/)
   base: './',
   // Every element goes through the site's own JSX runtime, which shows it in Gujarati when asked
   plugins: [react({ jsxImportSource: '@i18n' }), tailwindcss()],

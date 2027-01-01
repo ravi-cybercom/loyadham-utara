@@ -1,6 +1,7 @@
 name: Put online
 
-# After every change to main: test, then the server on Neon, then the site on GitHub Pages.
+# After every change to main: test, then the server on Neon, then the site on Cloudflare Pages.
+# GitHub Pages gets the same site for as long as the repository is public.
 # Until Neon is connected the site runs on test data in the browser.
 on:
   push:
@@ -23,8 +24,27 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  server:
+  # Where the site will be on Cloudflare, so that the server lets it in. Nothing when Cloudflare isn't connected.
+  address:
     needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      site: ${{ steps.find.outputs.site }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          site=$(./cloudflare/address.sh "${GITHUB_REPOSITORY#*/}")
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+          echo "The site on Cloudflare: $site"
+
+  server:
+    needs: [test, address]
     if: ${{ vars.NEON_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -34,6 +54,8 @@ jobs:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
       HAS_OWNER: ${{ secrets.OWNER_EMAIL != '' }}
+      ON_CLOUDFLARE: ${{ needs.address.outputs.site }}
+      ON_GITHUB: ${{ !github.event.repository.private && format('https://{0}.github.io', github.repository_owner) || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,9 +67,10 @@ jobs:
       - name: Put the server on Neon
         id: deploy
         run: |
+          sites=$(echo "$ON_CLOUDFLARE $ON_GITHUB" | xargs | tr ' A-Z' ',a-z')
           branch=$(neon branches list --project-id "$NEON_PROJECT_ID" -o json | jq -r '[.[] | select(.default)][0].name')
           neon functions deploy api --project-id "$NEON_PROJECT_ID" --branch "$branch" --src server/neon.ts \
-            --config-var "ALLOWED_ORIGINS=https://${GITHUB_REPOSITORY_OWNER,,}.github.io"
+            --config-var "ALLOWED_ORIGINS=$sites"
           url=$(neon functions list --project-id "$NEON_PROJECT_ID" --branch "$branch" -o json | jq -r '.[] | select(.slug == "api").invocation_url')
           echo "url=${url%/}" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
@@ -74,19 +97,55 @@ jobs:
             echo "$path without signing in: $code"
             [ "$code" = 401 ]
           done
-          site="https://${GITHUB_REPOSITORY_OWNER,,}.github.io"
           allowed() { curl --silent --request OPTIONS --header "Origin: $1" --dump-header - --output /dev/null "$URL/api/auth/login" | grep -ic "^access-control-allow-origin: $1" || true; }
-          [ "$(allowed "$site")" = 1 ]; echo "$site may use the server"
+          for site in $ON_CLOUDFLARE ${ON_GITHUB,,}; do
+            [ "$(allowed "$site")" = 1 ]; echo "$site may use the server"
+          done
           [ "$(allowed https://elsewhere.example)" = 0 ]; echo "other sites may not"
           curl --silent --header 'Accept-Encoding: gzip' --dump-header - --output /dev/null "$URL/api/rooms" | grep -i '^content-encoding: gzip' || echo 'answers are not compressed: check, because Neon counts what it sends'
           tag=$(curl --silent --dump-header - --output /dev/null "$URL/api/health" | tr -d '\r' | sed -n 's/^etag: //Ip'); echo "mark: $tag"
           echo "the same answer again: $(curl --silent --output /dev/null --write-out '%{http_code}' --header "If-None-Match: $tag" "$URL/api/health") (304 means it is not sent twice)"
           curl --silent --output /dev/null --write-out 'answer time: %{time_total}s\n' "$URL/api/health"
 
+  cloudflare:
+    needs: [test, address, server]
+    if: ${{ !cancelled() && needs.address.outputs.site != '' && (needs.server.result == 'success' || vars.NEON_PROJECT_ID == '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build && cp cloudflare/_headers cloudflare/404.html dist/
+        env:
+          VITE_API_URL: ${{ needs.server.outputs.url }}
+      - run: npx --yes wrangler@4.177.0 pages deploy dist --project-name "${GITHUB_REPOSITORY#*/}" --branch main --commit-hash "$GITHUB_SHA"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Check that the address shows this version
+        env:
+          SITE: ${{ needs.address.outputs.site }}
+        run: |
+          script=$(grep -o 'assets/index-[^"]*\.js' dist/index.html | head -1)
+          # A new address can take a few minutes the first time
+          for n in $(seq 40); do
+            if curl --silent --max-time 10 "$SITE/" | grep -qF "$script"; then
+              curl --fail --silent --output /dev/null "$SITE/$script"
+              echo "$SITE shows this version"; exit 0
+            fi
+            sleep 6
+          done
+          echo "$SITE doesn't show this version yet" >&2; exit 1
+
   site:
-    needs: [test, server]
-    # Pages needs a public repository on the free plan
-    if: ${{ !cancelled() && needs.test.result == 'success' && needs.server.result != 'failure' && !github.event.repository.private }}
+    needs: [test, address, server]
+    # GitHub Pages needs a public repository on the free plan
+    if: ${{ !cancelled() && needs.address.result == 'success' && (needs.server.result == 'success' || vars.NEON_PROJECT_ID == '') && !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
