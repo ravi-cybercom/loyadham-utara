@@ -2,6 +2,11 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+// Cloudflare builds the site by itself, so it has to know where the server is. This address is no secret:
+// every browser that opens the site calls it. Without one, a build is the test version.
+const SERVER = 'https://br-quiet-recipe-biganbci-api.compute.c-5.ap-southeast-1.aws.neon.tech';
+if (process.env.WORKERS_CI || process.env.CF_PAGES) process.env.VITE_API_URL ||= SERVER;
+
 export default defineConfig({
   // Relative addresses, so the site works at any path (Cloudflare serves it from /, GitHub Pages from /loyadham-utara/)
   base: './',

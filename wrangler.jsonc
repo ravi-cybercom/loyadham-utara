@@ -1,0 +1,9 @@
+// Cloudflare reads this when it builds the site after each change to main. It only serves files:
+// the server is on Neon. Its address is in vite.config.ts.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "loyadham-utara",
+  "compatibility_date": "2026-12-31",
+  "build": { "command": "npm run build" },
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
+}
